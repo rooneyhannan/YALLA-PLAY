@@ -5,7 +5,7 @@
 export const RATE = 22050;
 
 /** A repeatable pseudo-random generator, so every run hears the same noise. */
-function random(seed) {
+export function random(seed) {
   let s = seed >>> 0;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -13,9 +13,9 @@ function random(seed) {
   };
 }
 
-const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
+export const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 
-class Mix {
+export class Mix {
   constructor(seconds, seed = 1) {
     this.out = new Float32Array(Math.ceil(seconds * RATE));
     this.rand = random(seed);
@@ -89,9 +89,9 @@ class Mix {
 
 const TRIADS = { '': [0, 4, 7], m: [0, 3, 7] };
 /** Maqsum in eighths: doum, tek, –, tek, doum, –, tek, –. */
-const MAQSUM = [[0, true], [1, false], [3, false], [4, true], [6, false]];
+export const MAQSUM = [[0, true], [1, false], [3, false], [4, true], [6, false]];
 /** `Dm` → {root: 2, tones: [0, 3, 7]} */
-function chord(name) {
+export function chord(name) {
   const roots = { C: 0, 'C#': 1, Db: 1, D: 2, Eb: 3, E: 4, F: 5, 'F#': 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
   const m = /^([A-G][b#]?)(m?)$/.exec(name);
   return { root: roots[m[1]], tones: TRIADS[m[2]] };

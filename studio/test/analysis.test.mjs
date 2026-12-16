@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { analyzeFeatures, analyzeSong, frameFeatures, gridOf, report } from '../analysis.js';
+import { riffSong, stringsSong, voiceSong } from './melodies.mjs';
 import { hijazSong, popSong, waltz } from './synth.mjs';
 
 /** How far the bars found lie from the true bar lines, at most (s). */
@@ -77,4 +78,12 @@ test('the report names what was found', async () => {
   assert.match(text, /Tonart G Ajam/);
   assert.match(text, /1\. Takt (9|25|33)–(16|32|40) .* 3× im Lied .*← gewählt/);
   assert.match(text, /120 Töne gehört · Melodie 40 Noten/);
+});
+
+test('the hook where verse and chorus end alike: it begins on a line of four bars', async () => {
+  for (const song of [stringsSong({ bpm: 84, seed: 3 }), voiceSong({ bpm: 92, seed: 5 }), riffSong()]) {
+    const analysis = await analyzeSong(song.samples, song.rate);
+    assert.deepEqual(analysis.hooks[0].occurrences, song.truth.hookStarts);
+    assert.equal(analysis.hooks[0].bars, song.truth.hookBars);
+  }
 });

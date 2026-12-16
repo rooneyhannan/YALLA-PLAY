@@ -588,11 +588,13 @@ export function transpose(grid, semitones = 0) {
 
 /**
  * The whole way from detected notes to chart notes {t, s, f, d, finger}:
- * mode as in pickMelody, simplify level 0–2, transpose in semitones.
+ * mode as in pickMelody, simplify level 0–2, transpose in semitones;
+ * [melody], a melody already read on the grid, is taken for mode 'song'.
  */
-export function chartNotes(detected, { bpm, offset, ticksPerBeat = 4, mode = 'single', simplify: level = 0, transpose: shift = 0 }) {
-  const melody = pickMelody(detected, mode);
-  const grid = transpose(simplify(quantize(melody, { bpm, offset, ticksPerBeat }), level, { ticksPerBeat }), shift);
+export function chartNotes(detected, { bpm, offset, ticksPerBeat = 4, mode = 'single', simplify: level = 0, transpose: shift = 0, melody: read = null }) {
+  // A melody read already on the grid (melody.js) stands for 'song'.
+  const gridded = read && mode === 'song' ? read.map((n) => ({ ...n })) : quantize(pickMelody(detected, mode), { bpm, offset, ticksPerBeat });
+  const grid = transpose(simplify(gridded, level, { ticksPerBeat }), shift);
   if (!grid.length) return [];
   const tab = fingerTab(assignTab(grid.map((n) => n.midi)));
   return grid.map((n, i) => ({ t: n.tick, s: tab[i].s, f: tab[i].f, d: n.length, finger: tab[i].finger }));

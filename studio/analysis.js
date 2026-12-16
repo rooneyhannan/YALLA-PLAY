@@ -358,6 +358,7 @@ export function findHooks(barVectors, barLoudness, { count = 3, lengths = [4, 8,
   const loudest = Math.max(...barLoudness);
   const silent = barLoudness.map((l) => l < loudest - 30);
   const typical = median(barLoudness.filter((_, i) => !silent[i]));
+  const firstBar = Math.max(0, silent.indexOf(false));
   const segment = (i, j, length) => {
     let s = 0;
     for (let k = 0; k < length; k++) s += sim[i + k][j + k];
@@ -397,7 +398,13 @@ export function findHooks(barVectors, barLoudness, { count = 3, lengths = [4, 8,
       const others = occ.filter((o) => o.j !== i);
       const similarity = others.length ? mean(others.map((o) => o.s)) : 0;
       const loud = mean(barLoudness.slice(i, i + length)) - typical;
-      const score = others.length * similarity + 0.4 * Math.max(-1, Math.min(1, loud / 6)) + 0.3 * novelty(i) + (prior[length] ?? 0);
+      // Repeats count by how exactly they repeat: the same chords alone
+      // (a verse ending like the chorus) count less than the same music.
+      const exact = others.reduce((sum, o) => sum + Math.max(0, (o.s - threshold) / (1 - threshold)), 0);
+      // Songs are built in groups of four and eight bars from where the
+      // music starts: a hook begins on such a line far more often.
+      const phrase = (i - firstBar) % 8 === 0 ? 0.45 : (i - firstBar) % 4 === 0 ? 0.35 : 0;
+      const score = others.length * similarity + exact + phrase + 0.4 * Math.max(-1, Math.min(1, loud / 6)) + 0.3 * novelty(i) + (prior[length] ?? 0);
       all.push({ startBar: i, bars: length, occurrences: occ.map((o) => o.j), repeats: occ.length, similarity, loudness: Math.round(loud * 10) / 10, score });
     }
   }
@@ -407,17 +414,20 @@ export function findHooks(barVectors, barLoudness, { count = 3, lengths = [4, 8,
   for (const h of all) {
     if (hooks.length >= count) break;
     if (h.repeats < 2 && hooks.length) continue;
+    // A chorus of two equal halves, or a stretch that comes back nearly as
+    // often with what follows it (the intro playing the chorus's first
+    // chords only): the stretch twice as long is the hook when it repeats
+    // too and fits beside the hooks taken.
+    const overlaps = (c) => c.occurrences.some((o) => Array.from({ length: c.bars }, (_, k) => o + k).some((b) => taken.has(b)));
     let hook = h;
-    // A chorus of two equal halves: the stretch twice as long, whose second
-    // half is its first again, is the hook when it repeats too.
     while (hook.bars < 16) {
       const longer = all.find((o) => o.startBar === hook.startBar && o.bars === hook.bars * 2);
-      if (!longer || longer.repeats < 2 || !alike(hook.startBar, hook.startBar + hook.bars, hook.bars)) break;
+      if (!longer || longer.repeats < 2 || overlaps(longer)) break;
+      if (!alike(hook.startBar, hook.startBar + hook.bars, hook.bars) && longer.repeats < hook.repeats - 1) break;
       hook = longer;
     }
-    const bars = hook.occurrences.flatMap((o) => Array.from({ length: hook.bars }, (_, k) => o + k));
-    if (bars.some((b) => taken.has(b))) continue;
-    bars.forEach((b) => taken.add(b));
+    if (overlaps(hook)) continue;
+    hook.occurrences.forEach((o) => { for (let k = 0; k < hook.bars; k++) taken.add(o + k); });
     hooks.push(hook);
   }
   return hooks.map(({ score, ...h }) => ({ ...h, score: Math.round(score * 100) / 100 }));
