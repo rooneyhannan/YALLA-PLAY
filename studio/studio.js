@@ -108,7 +108,7 @@ async function openAudio(file, { asked = false, mode: given = null } = {}) {
       if (!choice) return hideProgress();
       const chosen = choice.analysis;
       beatsPerBar = chosen.beatsPerBar;
-      let read = null;
+      let read = null, raw = null;
       if (choice.hook == null) {
         detected = await recognize(samples, 0, decoded.duration);
         // The melody read over the whole song, on its beats; too short for
@@ -130,9 +130,14 @@ async function openAudio(file, { asked = false, mode: given = null } = {}) {
           // A little before and after, so notes at its edges are heard whole.
           const heard = await recognize(samples, Math.max(0, start - 0.3), Math.min(decoded.duration, end + 0.3),
             order.length > 1 ? `Wiederholung ${k + 1} von ${order.length}` : 'Ausschnitt');
-          occurrences.push({ notes: heard.filter((n) => n.start >= start - 0.3 && n.start < end), ...grid });
+          // The grid follows the beats heard, from the hook's first downbeat on.
+          const pace = 60 / grid.bpm;
+          const beats = chosen.beats.filter((b) => b >= start - 0.05 && b <= end + 1.5 * pace);
+          occurrences.push({ notes: heard.filter((n) => n.start >= start - 0.3 && n.start < end), ...grid,
+            ...(beats.length >= hook.bars * beatsPerBar ? { beats } : {}) });
         }
         read = readMelody(occurrences, { key: chosen.key, bars: hook.bars, beatsPerBar });
+        raw = { bars: hook.bars, occurrences };
         tempo = { bpm: Math.round(read.bpm * 10) / 10, offset: read.offset };
         const beat = 60 / tempo.bpm;
         detected = occurrences[0].notes.filter((n) => n.start >= tempo.offset - 0.15 * beat);
@@ -140,7 +145,7 @@ async function openAudio(file, { asked = false, mode: given = null } = {}) {
         part = ` · Takt ${hook.pick + 1}–${hook.pick + hook.bars}${order.length > 1 ? `, aus ${order.length} Wiederholungen` : ''}`;
       }
       if (read) diagnose(false, `Melodie gelesen: ${read.notes.length} Noten`);
-      state.song = { analysis: chosen, choice: choice.hook ?? 'all', file: file.name, grid: tempo, melody: read?.notes ?? null };
+      state.song = { analysis: chosen, choice: choice.hook ?? 'all', file: file.name, grid: tempo, melody: read?.notes ?? null, raw };
     } else {
       detected = await recognize(samples, 0, decoded.duration);
     }
@@ -710,9 +715,46 @@ $('show-report').addEventListener('click', () => {
       `\nRaster: ${song.grid.bpm} BPM ab ${song.grid.offset.toFixed(2)} s · jetzt ${state.meta.bpm} BPM, ${state.notes.length} Noten`
     : `Yalla Studio ${VERSION.replace('?v=', '') || 'dev'} · ${state.meta.title} · ${state.meta.bpm} BPM · ${state.notes.length} Noten`) +
     `\n${browser()}\nAblauf: ${steps.join(' → ')}`;
-  $('report-text').value = text;
+  $('report-text').value = text + melodyLines(song);
   $('report-dialog').showModal();
+  // The raw data comes packed: what was heard, to read again without the audio.
+  if (song?.raw) packed(song).then((data) => { $('report-text').value = text + melodyLines(song) + data; });
 });
+
+/** The melody as read and as it stands now (corrected by hand), one bar a line: tick:note/length. */
+function melodyLines(song) {
+  const bar = state.meta.ticksPerBeat * state.meta.beatsPerBar;
+  const lines = (notes) => {
+    const out = [];
+    for (const n of notes) (out[Math.floor(n.tick / bar)] ??= []).push(`${n.tick % bar}:${noteName(n.midi)}/${n.length}`);
+    return Array.from(out, (l, i) => `  T${i + 1} ${l ? l.join(' ') : '–'}`).join('\n');
+  };
+  const now = state.notes.map((n) => ({ tick: n.t, midi: midiOf(n.s, n.f), length: n.d }))
+    .sort((a, b) => a.tick - b.tick);
+  return (song?.melody ? `\n\nMelodie gelesen (Takt: Tick:Ton/Länge, ${bar} Ticks je Takt):\n${lines(song.melody)}` : '') +
+    `\n\nNoten jetzt im Editor:\n${lines(now)}`;
+}
+
+/** The detected notes and beats of every occurrence, deflated and in base64. */
+async function packed(song) {
+  const r = (x) => Math.round(x * 1000) / 1000;
+  const data = {
+    v: 1, key: song.analysis.key, beatsPerBar: song.analysis.beatsPerBar, bars: song.raw.bars,
+    occurrences: song.raw.occurrences.map((o) => ({
+      offset: r(o.offset), bpm: r(o.bpm), beats: o.beats?.map(r),
+      notes: o.notes.map((n) => [r(n.start), r(n.duration), n.midi, Math.round(n.amplitude * 100) / 100]),
+    })),
+  };
+  try {
+    const stream = new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return `\n\nRohdaten (yalla-raw/1, deflate+base64):\n${btoa(text).replace(/.{1,76}/g, '$&\n')}`;
+  } catch {
+    return `\n\nRohdaten (yalla-raw/1, json):\n${JSON.stringify(data)}`;
+  }
+}
 $('copy-report').addEventListener('click', async () => {
   const text = $('report-text');
   try {

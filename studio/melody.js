@@ -9,36 +9,54 @@ import { MAQAMS } from './transcribe.js';
 
 const LOW = 48, HIGH = 88; // C3 … E6: where melodies lie
 
+// ---------------------------------------------------------------- beats
+// An occurrence's grid is its beats (s): the first is the hook's first
+// downbeat. A song's tempo wanders; the grid follows the beats heard.
+
+/** Where [time] lies among [beats], in beats (between them in proportion, beyond them at the nearest pace). */
+export function position(beats, time) {
+  const last = beats.length - 1;
+  if (time <= beats[0]) return (time - beats[0]) / (beats[1] - beats[0]);
+  if (time >= beats[last]) return last + (time - beats[last]) / (beats[last] - beats[last - 1]);
+  let lo = 0, hi = last;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (beats[mid] <= time) lo = mid;
+    else hi = mid;
+  }
+  return lo + (time - beats[lo]) / (beats[lo + 1] - beats[lo]);
+}
+
+/** The time at [pos] beats: the inverse of position. */
+export function timeAt(beats, pos) {
+  const last = beats.length - 1;
+  const k = Math.max(0, Math.min(last - 1, Math.floor(pos)));
+  return beats[k] + (pos - k) * (beats[k + 1] - beats[k]);
+}
+
+/** The beats moved by [shift] beats and played [rate] times as fast: new position = (old − shift) × rate. */
+const remap = (beats, shift, rate = 1) => beats.map((_, k) => timeAt(beats, k / rate + shift));
+
+/** An occurrence with its beats: those heard, or a steady tempo from offset and bpm. */
+function withBeats(o, count) {
+  if (o.beats?.length >= 2) return o;
+  return { ...o, beats: Array.from({ length: count + 2 }, (_, k) => o.offset + (k * 60) / o.bpm) };
+}
+
 /**
  * What was heard on the grid of the hook, over all its occurrences: per
  * tick and pitch how strongly a note sounds (sustain) and starts there
  * (onset), 0–1, as the share of occurrences that heard it, weighted by
  * loudness. Notes an octave apart sounding together (a string section in
  * octaves, an overtone) count as the louder of the two.
- * occurrences: [{notes: [{start, duration, midi, amplitude}], offset, bpm,
- * beats (optional, s: the beats heard from the first downbeat on)}].
+ * occurrences: [{notes: [{start, duration, midi, amplitude}], beats}].
  */
 export function evidence(occurrences, { ticks, ticksPerBeat = 4 }) {
   const P = HIGH - LOW + 1;
   const sustain = Array.from({ length: ticks }, () => new Float64Array(P));
   const onset = Array.from({ length: ticks }, () => new Float64Array(P));
   for (const occ of occurrences) {
-    const tick = 60 / occ.bpm / ticksPerBeat;
-    // Where a time lies on the grid: along the beats heard, when given (a
-    // whole song, whose tempo wanders), else on a steady tempo.
-    const beats = occ.beats;
-    const at = (time) => {
-      if (!beats || beats.length < 2) return (time - occ.offset) / tick;
-      let lo = 0, hi = beats.length - 1;
-      if (time <= beats[0]) return ((time - beats[0]) / (beats[1] - beats[0])) * ticksPerBeat;
-      if (time >= beats[hi]) return (hi + (time - beats[hi]) / (beats[hi] - beats[hi - 1])) * ticksPerBeat;
-      while (hi - lo > 1) {
-        const mid = (lo + hi) >> 1;
-        if (beats[mid] <= time) lo = mid;
-        else hi = mid;
-      }
-      return (lo + (time - beats[lo]) / (beats[lo + 1] - beats[lo])) * ticksPerBeat;
-    };
+    const at = (time) => position(occ.beats, time) * ticksPerBeat;
     const loud = occ.notes.map((n) => n.amplitude).sort((a, b) => a - b);
     const typical = loud[Math.floor(loud.length * 0.75)] || 1;
     const s = Array.from({ length: ticks }, () => new Float64Array(P));
@@ -254,14 +272,15 @@ function motifEcho(shape, { ticks, ticksPerBeat, beatsPerBar }) {
  * beat may have been counted half a beat off in one of them, or a little
  * too fast. Tries shifts up to a beat and small changes of tempo and keeps
  * the one under which the same pitches start at the same places. Returns
- * the occurrences with offset and bpm corrected.
+ * the occurrences with their beats corrected.
  */
-export function align(occurrences) {
+export function align(given, { count = 64 } = {}) {
+  const occurrences = given.map((o) => withBeats(o, count));
   if (occurrences.length < 2) return occurrences;
   const [ref, ...rest] = occurrences;
   if (rest.length === 0) return occurrences;
   const beats = (o) => o.notes.filter((n) => n.midi >= LOW && n.midi <= HIGH)
-    .map((n) => ({ b: ((n.start - o.offset) * o.bpm) / 60, midi: n.midi, a: n.amplitude }));
+    .map((n) => ({ b: position(o.beats, n.start), midi: n.midi, a: n.amplitude }));
   const target = beats(ref);
   const byPitch = new Map();
   for (const e of target) (byPitch.get(e.midi) ?? byPitch.set(e.midi, []).get(e.midi)).push(e);
@@ -285,7 +304,7 @@ export function align(occurrences) {
         if (s > best.s) best = { s, shift, rate };
       }
     }
-    return { ...o, offset: o.offset + (best.shift * 60) / o.bpm, bpm: o.bpm * best.rate };
+    return best.shift || best.rate !== 1 ? { ...o, beats: remap(o.beats, best.shift, best.rate) } : o;
   })];
 }
 
@@ -300,14 +319,14 @@ export function scaleOf(key) {
  * The melody of a hook from all its occurrences: {notes: [{tick, midi,
  * length}] on a grid of [ticksPerBeat] per beat from the hook's first
  * downbeat, offset and bpm: that grid in the first occurrence, put right}.
- * occurrences: [{notes, offset (s of the first downbeat), bpm}]; key: {tonic,
- * maqam} of the song. Two passes: the second follows the motifs the first
+ * occurrences: [{notes, beats (s, from the first downbeat on)} or {notes,
+ * offset (s of the first downbeat), bpm}]; key: {tonic, maqam} of the song. Two passes: the second follows the motifs the first
  * found.
  */
 export function readMelody(occurrences, { key = null, bars, beatsPerBar = 4, ticksPerBeat = 4 }) {
   const ticks = bars * beatsPerBar * ticksPerBeat;
-  let lined = align(occurrences);
-  let ev = evidence(lined, { ticks, ticksPerBeat });
+  let lined = align(occurrences, { count: bars * beatsPerBar });
+  const ev = evidence(lined, { ticks, ticksPerBeat });
   const scale = key ? scaleOf(key) : null;
   const read = (e) => {
     const first = decode(e, { ticks, ticksPerBeat, beatsPerBar, scale });
@@ -325,11 +344,17 @@ export function readMelody(occurrences, { key = null, bars, beatsPerBar = 4, tic
   let best = { score: onBeat(notes) + 0.15 };
   // (Not over a whole song: its grid follows the beats heard.)
   for (const shift of ticks <= 512 ? [-0.5, 0.5] : []) {
-    const moved = lined.map((o) => ({ ...o, offset: o.offset + (shift * 60) / o.bpm }));
+    const moved = lined.map((o) => ({ ...o, beats: remap(o.beats, shift) }));
     const other = read(evidence(moved, { ticks, ticksPerBeat }));
     const score = onBeat(other);
     if (score > best.score) best = { score, notes: other, lined: moved };
   }
   if (best.notes) ({ notes, lined } = best);
-  return { notes, offset: lined[0].offset, bpm: lined[0].bpm };
+  // The chart's steady grid: the first occurrence's beats, as a line.
+  const beats = lined[0].beats.slice(0, bars * beatsPerBar + 1);
+  const n = beats.length, mean = (n - 1) / 2, mt = beats.reduce((a, b) => a + b, 0) / n;
+  let sxy = 0, sxx = 0;
+  beats.forEach((t, k) => { sxy += (k - mean) * (t - mt); sxx += (k - mean) ** 2; });
+  const slope = sxy / sxx;
+  return { notes, offset: mt - slope * mean, bpm: 60 / slope, beats: lined[0].beats };
 }

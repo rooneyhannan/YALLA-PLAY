@@ -65,7 +65,7 @@ test('an occurrence counted half a beat off is lined up by its notes', () => {
   const beat = 60 / second.bpm;
   const off = { ...second, offset: second.offset + beat / 2 };
   const [, lined] = align([first, off]);
-  assert.ok(Math.abs(lined.offset - second.offset) < 0.03, `offset ${lined.offset} for ${second.offset}`);
+  assert.ok(Math.abs(lined.beats[0] - second.offset) < 0.03, `offset ${lined.beats[0]} for ${second.offset}`);
   assert.ok(f1(read(song, [first, off, ...song.occurrences.slice(2)]).notes, song.truth) >= 0.85);
 });
 
@@ -83,5 +83,25 @@ test('the melody stays in the key and moves mostly by steps', () => {
     const notes = read(song).notes;
     const leaps = notes.slice(1).filter((n, i) => Math.abs(n.midi - notes[i].midi) > 7).length;
     assert.ok(leaps <= 2, `${song.name}: ${leaps} leaps over a fifth`);
+  }
+});
+
+// Sung maqam hooks (maqamSong in melodies.mjs): a voice that changes its
+// vowels and its ornaments each time, strings answering, qanun, darbuka, and
+// a tempo that breathes; each occurrence with the beats the analysis heard.
+const maqam = JSON.parse(readFileSync(new URL('./basic_pitch_maqam.json', import.meta.url))).map((song) => ({
+  ...song,
+  occurrences: song.occurrences.map((o) => ({
+    offset: o.offset, bpm: o.bpm, beats: o.beats,
+    notes: o.notes.map(([start, duration, midi, amplitude]) => ({ start, duration, midi, amplitude })),
+  })),
+}));
+
+test('an ornamented maqam hook over a breathing tempo is read on its beats', () => {
+  for (const song of maqam) {
+    const onBeats = f1(read(song).notes, song.truth);
+    const steady = f1(read(song, song.occurrences.map(({ beats, ...o }) => o)).notes, song.truth);
+    assert.ok(onBeats >= 0.95, `${song.name}: F1 ${onBeats.toFixed(2)} on the beats`);
+    assert.ok(steady >= 0.9, `${song.name}: F1 ${steady.toFixed(2)} on a steady grid`);
   }
 });

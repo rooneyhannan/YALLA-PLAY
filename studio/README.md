@@ -98,7 +98,12 @@ it as JSON and put it into `assets/songs/`.
 
 **📋 Analyse-Bericht** shows what the Studio found (tempo, how steady, metre, first downbeat, key,
 the hook suggestions with their bars and times, how many notes were heard and kept, the steps
-taken) as text to copy and send back with what was wrong.
+taken) as text to copy and send back with what was wrong. For a hook it adds the melody as read
+and as it stands in the editor now, one bar a line (`tick:note/length`), and the raw data: the
+notes Basic Pitch heard in every occurrence and the beats under them, deflated and in base64
+(`yalla-raw/1`). Correct the melody in the editor before copying, and the report carries the
+truth beside what was heard; `node studio/test/raw.mjs report.txt` reads it again without the
+audio. The grid of each occurrence follows the beats heard, not one steady tempo.
 
 **JSON öffnen** loads a song file again for editing.
 
