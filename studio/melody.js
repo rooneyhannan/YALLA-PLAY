@@ -73,6 +73,7 @@ export function evidence(occurrences, { ticks, ticksPerBeat = 4 }) {
         s[t][m - LOW] = Math.max(s[t][m - LOW], a);
       }
     }
+    if (occ.posteriors) heard(occ.posteriors, at, s, o, { ticks, P });
     for (let t = 0; t < ticks; t++) {
       for (let p = 0; p < P; p++) {
         sustain[t][p] += s[t][p] / occurrences.length;
@@ -107,6 +108,70 @@ export function evidence(occurrences, { ticks, ticksPerBeat = 4 }) {
   return { sustain, onset, low: LOW };
 }
 
+/** Basic Pitch's frame at [r] in seconds from the start of what it heard. */
+export const frameTime = (r) => (r * 256) / 22050 - 0.0103 * Math.floor(r / 172);
+
+/**
+ * Basic Pitch's posteriors made smaller: [hop] frames to a row (how likely
+ * each pitch sounds on average, starts at most), on [levels] steps, what
+ * is below 0.1 silent. Is what the melody is read from and what a report
+ * carries, so both read the same.
+ */
+export function coarse({ sounding, starting, pitches, low }, { hop = 4, levels = 16 } = {}) {
+  const frames = sounding.length / pitches, rows = Math.ceil(frames / hop);
+  const s = new Uint8Array(rows * pitches), o = new Uint8Array(rows * pitches);
+  const step = (v) => (v < 0.1 ? 0 : Math.min(levels - 1, Math.round(v * (levels - 1))));
+  for (let r = 0; r < rows; r++) {
+    const to = Math.min(frames, r * hop + hop);
+    for (let p = 0; p < pitches; p++) {
+      let sum = 0, top = 0;
+      for (let f = r * hop; f < to; f++) {
+        sum += sounding[f * pitches + p];
+        top = Math.max(top, starting[f * pitches + p]);
+      }
+      s[r * pitches + p] = step(sum / (to - r * hop));
+      o[r * pitches + p] = step(top);
+    }
+  }
+  return { sounding: s, starting: o, pitches, low, hop, levels };
+}
+
+/**
+ * Adds what the model heard frame by frame (how likely each pitch sounds
+ * and starts) to an occurrence's sustain [s] and onset [o]: notes too short
+ * or too quiet to be made notes of still count here.
+ * posteriors: coarse ones, with start (s): where what Basic Pitch heard began.
+ */
+function heard(posteriors, at, s, o, { ticks, P }) {
+  const { sounding, starting, pitches, low: first, start, hop, levels } = posteriors;
+  const frames = sounding.length / pitches, scale = 1 / (levels - 1);
+  const sum = Array.from({ length: ticks }, () => new Float64Array(P));
+  const count = new Float64Array(ticks);
+  for (let r = 0; r < frames; r++) {
+    const time = start + frameTime(r * hop + (hop - 1) / 2);
+    const tick = Math.round(at(time) - 0.5);
+    if (tick < 0) continue;
+    if (tick >= ticks) break;
+    count[tick]++;
+    for (let i = 0; i < pitches; i++) {
+      const p = first + i - LOW;
+      if (p < 0 || p >= P) continue;
+      sum[tick][p] += sounding[r * pitches + i] * scale;
+      const on = starting[r * pitches + i] * scale;
+      // Attacks are heard a little late: towards the earlier tick.
+      const t = Math.round(at(time) - 0.15);
+      if (on > 0.1 && t >= 0 && t < ticks) o[t][p] = Math.max(o[t][p], Math.min(1, on / 0.4));
+    }
+  }
+  for (let t = 0; t < ticks; t++) {
+    if (!count[t]) continue;
+    for (let p = 0; p < P; p++) {
+      const v = sum[t][p] / count[t];
+      if (v > 0.1) s[t][p] = Math.max(s[t][p], Math.min(1, v / 0.5));
+    }
+  }
+}
+
 /** How a melody moves from one pitch to the next: steps cost nothing,
  * leaps more the larger they are. */
 function moveCost(a, b) {
@@ -124,14 +189,14 @@ function placeCost(t, ticksPerBeat) {
   const inBeat = t % ticksPerBeat;
   if (inBeat === 0) return 0;
   if (2 * inBeat === ticksPerBeat) return 0.05;
-  return 0.3;
+  return 0.2;
 }
 
 /** How long notes are: an eighth, a quarter, a dotted quarter, a half … */
 function lengthCost(d, ticksPerBeat) {
   const beats = d / ticksPerBeat;
   if ([0.5, 1, 1.5, 2, 3, 4].includes(beats)) return 0;
-  if (beats === 0.25 || beats === 0.75) return 0.2;
+  if (beats === 0.25 || beats === 0.75) return 0.1;
   return 0.12;
 }
 
