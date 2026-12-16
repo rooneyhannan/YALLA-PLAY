@@ -5,6 +5,7 @@ import {
   hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks,
 } from './transcribe.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
+import { readMelody } from './melody.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
 
@@ -80,7 +81,7 @@ document.addEventListener('drop', (e) => {
   else openAudio(file);
 });
 
-async function openAudio(file, { asked = false } = {}) {
+async function openAudio(file, { asked = false, mode: given = null } = {}) {
   if (!asked && state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
   diagnose(true, `${browser()} · ${file.name} (${(file.size / 1e6).toFixed(1)} MB)`);
   showProgress('Lese die Aufnahme …', 0);
@@ -94,7 +95,7 @@ async function openAudio(file, { asked = false } = {}) {
     }
     state.audio = decoded;
     state.song = null;
-    const mode = document.querySelector('input[name="open-mode"]:checked')?.value ?? 'single';
+    const mode = given ?? document.querySelector('input[name="open-mode"]:checked')?.value ?? 'song';
     const samples = await prepare(decoded);
     const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
     let detected, tempo, beatsPerBar = 4, part = '';
@@ -107,20 +108,39 @@ async function openAudio(file, { asked = false } = {}) {
       if (!choice) return hideProgress();
       const chosen = choice.analysis;
       beatsPerBar = chosen.beatsPerBar;
+      let read = null;
       if (choice.hook == null) {
-        // Too short for bars: the grid comes from the melody, as for one voice.
-        if (chosen.bars.length >= 2) tempo = gridOf(chosen, 0, chosen.bars.length);
         detected = await recognize(samples, 0, decoded.duration);
+        // The melody read over the whole song, on its beats; too short for
+        // bars, the grid comes from the melody, as for one voice.
+        if (chosen.bars.length >= 2) {
+          tempo = gridOf(chosen, 0, chosen.bars.length);
+          read = readMelody([{ notes: detected, ...tempo, beats: chosen.beats.filter((b) => b >= tempo.offset - 0.05) }],
+            { key: chosen.key, bars: chosen.bars.length, beatsPerBar });
+        }
       } else {
+        // Every time the hook comes (up to four), the chosen one first: the
+        // melody is what sounds the same each time.
         const hook = chosen.hooks[choice.hook];
-        tempo = gridOf(chosen, hook.pick, hook.bars);
-        // A little before and after, so notes at its edges are heard whole.
-        const heard = await recognize(samples, Math.max(0, hook.start - 0.3), Math.min(decoded.duration, hook.end + 0.3));
+        const order = [hook.pick, ...hook.occurrences.filter((o) => o !== hook.pick)].slice(0, 4);
+        const occurrences = [];
+        for (const [k, bar] of order.entries()) {
+          const grid = gridOf(chosen, bar, hook.bars);
+          const start = chosen.bars[bar].start, end = chosen.bars[Math.min(chosen.bars.length - 1, bar + hook.bars - 1)].end;
+          // A little before and after, so notes at its edges are heard whole.
+          const heard = await recognize(samples, Math.max(0, start - 0.3), Math.min(decoded.duration, end + 0.3),
+            order.length > 1 ? `Wiederholung ${k + 1} von ${order.length}` : 'Ausschnitt');
+          occurrences.push({ notes: heard.filter((n) => n.start >= start - 0.3 && n.start < end), ...grid });
+        }
+        read = readMelody(occurrences, { key: chosen.key, bars: hook.bars, beatsPerBar });
+        tempo = { bpm: Math.round(read.bpm * 10) / 10, offset: read.offset };
         const beat = 60 / tempo.bpm;
-        detected = heard.filter((n) => n.start >= tempo.offset - 0.15 * beat && n.start < hook.end - 0.15 * beat);
-        part = ` · Takt ${hook.pick + 1}–${hook.pick + hook.bars}`;
+        detected = occurrences[0].notes.filter((n) => n.start >= tempo.offset - 0.15 * beat);
+        diagnose(false, `${occurrences.map((o) => o.notes.length).join(' + ')} Töne in ${occurrences.length} Wiederholungen`);
+        part = ` · Takt ${hook.pick + 1}–${hook.pick + hook.bars}${order.length > 1 ? `, aus ${order.length} Wiederholungen` : ''}`;
       }
-      state.song = { analysis: chosen, choice: choice.hook ?? 'all', file: file.name, grid: tempo };
+      if (read) diagnose(false, `Melodie gelesen: ${read.notes.length} Noten`);
+      state.song = { analysis: chosen, choice: choice.hook ?? 'all', file: file.name, grid: tempo, melody: read?.notes ?? null };
     } else {
       detected = await recognize(samples, 0, decoded.duration);
     }
@@ -132,7 +152,7 @@ async function openAudio(file, { asked = false } = {}) {
     tempo ??= detectTempo(melody, { ticksPerBeat: 4 });
     state.meta = { id: slug(title), title, artist: '', bpm: tempo.bpm, ticksPerBeat: 4, beatsPerBar };
     state.offset = tempo.offset;
-    setNotes(chartNotes(detected, { ...tempo, ticksPerBeat: 4, ...state.arrange }).map((n) => ({ ...n, fingerAuto: true })));
+    setNotes(chartNotes(detected, { ...tempo, ticksPerBeat: 4, ...state.arrange, melody: state.song?.melody }).map((n) => ({ ...n, fingerAuto: true })));
     if (state.song) Object.assign(state.song, { heard: detected.length, notes: state.notes.length });
     state.chords = [];
     state.backing = { ...DEFAULT_BACKING };
@@ -464,7 +484,8 @@ $('rec-convert').addEventListener('click', () => {
   rec.converted = true;
   const file = new File([rec.blob], `Aufnahme.${recExtension(rec.blob.type)}`, { type: rec.blob.type });
   closeRecorder();
-  openAudio(file, { asked: true });
+  // Recorded here: the guitar alone.
+  openAudio(file, { asked: true, mode: 'single' });
 });
 $('rec-close').addEventListener('click', () => {
   if (recording() || (rec.blob && !rec.converted)) {
@@ -651,14 +672,14 @@ function chooseHook(first, fileName) {
 /** Runs Basic Pitch on [from, to] s of the prepared recording, in a worker on
  * WebAssembly: the page keeps responding, and no graphics card is
  * involved. Note times are in the whole recording. */
-async function recognize(all, from, to) {
+async function recognize(all, from, to, label = null) {
   const samples = all.slice(Math.floor(from * RATE), Math.ceil(to * RATE));
   const onsets = onsetEnergy(samples, RATE);
   const minutes = clock(samples.length / RATE);
   let engine = 'wird gestartet', shown = '';
   const progress = (p) => {
     if (engine !== shown) diagnose(false, `Erkennung: ${(shown = engine)}`);
-    showProgress(`Erkenne Noten … ${Math.round(p * 100)} % · ${from > 0 || to < all.length / RATE - 0.5 ? 'Ausschnitt' : 'Aufnahme'} ${minutes} min · ${engine}`, p);
+    showProgress(`Erkenne Noten … ${Math.round(p * 100)} % · ${label ?? (from > 0 || to < all.length / RATE - 0.5 ? 'Ausschnitt' : 'Aufnahme')} ${minutes} min · ${engine}`, p);
   };
   progress(0);
   const worker = new Worker(new URL(`./transcribe.worker.js${VERSION}`, import.meta.url), { type: 'module' });
@@ -917,7 +938,7 @@ $('requantize').addEventListener('click', () => {
   if (!state.detected) return;
   if (state.edited && !confirm('Die Noten werden neu aus der Aufnahme berechnet, deine Korrekturen gehen verloren. Weiter?')) return;
   change(() => {
-    state.notes = chartNotes(state.detected, { bpm: state.meta.bpm, offset: state.offset, ticksPerBeat: state.meta.ticksPerBeat, ...state.arrange })
+    state.notes = chartNotes(state.detected, { bpm: state.meta.bpm, offset: state.offset, ticksPerBeat: state.meta.ticksPerBeat, ...state.arrange, melody: state.song?.melody })
       .map((n) => ({ ...n, fingerAuto: true }));
   });
   setStatus(`Neu berechnet mit ${state.meta.bpm} BPM`);
@@ -945,7 +966,7 @@ function rearrange() {
       state.meta.bpm = tempo.bpm;
       state.offset = tempo.offset;
     }
-    state.notes = chartNotes(state.detected, { bpm: state.meta.bpm, offset: state.offset, ticksPerBeat: state.meta.ticksPerBeat, ...next })
+    state.notes = chartNotes(state.detected, { bpm: state.meta.bpm, offset: state.offset, ticksPerBeat: state.meta.ticksPerBeat, ...next, melody: state.song?.melody })
       .map((n) => ({ ...n, fingerAuto: true }));
     const shift = next.transpose - before.transpose;
     // Chords the Studio chose are chosen anew for the new notes.

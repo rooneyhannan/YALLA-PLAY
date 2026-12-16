@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yalla Studio</title>
 <link rel="stylesheet" href="studio.css?v=2026-12-16.1227">
-<script type="importmap">{"imports": {"./transcribe.js": "./transcribe.js?v=2026-12-16.1227", "./guitarpro.js": "./guitarpro.js?v=2026-12-16.1227", "./gpread.js": "./gpread.js?v=2026-12-16.1227", "./analysis.js": "./analysis.js?v=2026-12-16.1227"}}</script>
+<script type="importmap">{"imports": {"./transcribe.js": "./transcribe.js?v=2026-12-16.1227", "./guitarpro.js": "./guitarpro.js?v=2026-12-16.1227", "./gpread.js": "./gpread.js?v=2026-12-16.1227", "./melody.js": "./melody.js?v=2026-12-16.1227", "./analysis.js": "./analysis.js?v=2026-12-16.1227"}}</script>
 </head>
 <body>
 <header>
@@ -98,10 +98,10 @@
   <p><strong>Aufnahme hierher ziehen</strong> (MP3, WAV, M4A …), oben öffnen oder mit <strong>🎙 Aufnehmen</strong> direkt hier einspielen.
     Eine <strong>Guitar-Pro-Datei (.gp)</strong> kannst du ebenfalls hierher ziehen oder oben öffnen.</p>
   <div class="mode-choice" role="radiogroup" aria-label="Art der Aufnahme">
-    <label><input type="radio" name="open-mode" value="single" checked>
-      <span><strong>Eine Stimme</strong> · nur die Melodie, z. B. deine Gitarre allein</span></label>
-    <label><input type="radio" name="open-mode" value="song">
-      <span><strong>Ganzer Song</strong> · erst Tempo, Takt, Tonart und den Hook des Lieds finden, dann dessen Melodie aus Begleitung, Akkorden und Bass heraushören</span></label>
+    <label><input type="radio" name="open-mode" value="song" checked>
+      <span><strong>Ganzer Song</strong> · erst Tempo, Takt, Tonart und den Hook des Lieds finden, dann dessen Melodie aus Begleitung, Akkorden und Bass heraushören (Gesang, Streicher, Oud …)</span></label>
+    <label><input type="radio" name="open-mode" value="single">
+      <span><strong>Eine Stimme</strong> · nur die Melodie, z. B. deine Gitarre allein (Aufnahmen mit 🎙 werden so erkannt)</span></label>
   </div>
   <p class="hint">Am besten: einzeln gespielte Noten, gleichmäßiges Tempo. Bei einem ganzen Song wird die Hauptstimme gesucht;
     danach kannst du sie vereinfachen und in eine bequeme Lage transponieren.

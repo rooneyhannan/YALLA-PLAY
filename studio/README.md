@@ -20,9 +20,25 @@ Open <https://rooneyhannan.github.io/YALLA-PLAY/studio/> in a desktop browser:
      where something new begins. A chorus of two equal halves grows to both.
    A dialog shows up to three such parts (▶ to listen) and *Ganzes Lied*; **½ Tempo**,
    **2× Tempo** and the metre put the analysis right if it counted wrong. Only the part
-   chosen is recognised note by note, on the grid of its beats, its first bar as bar 1:
-   the Studio keeps the main line (loud, high, small steps) through chords and bass.
-   *Eine Stimme* recognises the whole recording.
+   chosen is recognised note by note, **every time it comes** in the song (up to four),
+   and `melody.js` reads its melody out of all of them, the chosen one first:
+   - the occurrences are lined up by their notes (a beat counted half a beat off or a
+     little too fast in one of them does not matter) and laid over each other: what
+     sounds the same each time is the melody, what comes once is accompaniment or a
+     mishearing;
+   - of notes sounding in octaves (a string section, an overtone) the upper is the line;
+   - then the line most like a melody is chosen among what was heard (dynamic
+     programming over where notes start and how long they last): it stays in the song's
+     maqam, moves mostly by steps (leaps cost more the larger they are), starts on the
+     beat or the eighth, lasts an eighth, a quarter, a half …, does not strike the same
+     pitch again where a held note goes on, keeps to its register; a second pass follows
+     the motifs the first found (the same rhythm and steps where a bar comes again, also
+     moved to another degree). No note is added that was not heard;
+   - a melody whose notes fall between the beats moves half a beat.
+   The melody may be a voice, strings, an oud, a synth: whatever carries the line.
+   *Ganzes Lied* reads the whole song the same way, along its beats.
+   *Ganzer Song* is chosen when a file is opened; recordings made with 🎙 are read as
+   *Eine Stimme*, which recognises the whole recording.
    Basic Pitch (Spotify,
    runs in the browser) finds the notes; the Studio keeps the melody, finds the tempo,
    puts the notes on the grid and chooses strings, frets and fingers: every shift with
@@ -95,6 +111,12 @@ in plain letters (Arabic spelt in Latin ones), as the format has no Unicode.
 - `analysis.js`: a whole song's beat, bars, key and hooks from its samples (FFT, onsets,
   chroma); pure functions. `test/synth.mjs` makes up songs with known answers for its tests
   (pop in D minor, a waltz in G, Hijaz over maqsum).
+- `melody.js`: the melody of a hook from what Basic Pitch heard in its occurrences; pure
+  functions. `test/melodies.mjs` makes up songs whose melody is hard to hear out (strings
+  in octaves over qanun, a voice over piano, a synth riff over strummed chords), and
+  `test/basic_pitch_hooks.json` holds what Basic Pitch heard in their hooks, with their
+  true melodies: `melody.test.mjs` measures the reading against them (F1 0.94 on average,
+  against 0.6–0.85 for the loudest line).
 - `gpread.js`: the `.gp` reader (ZIP, a small XML reader, the score, one track as a song).
 - `guitarpro.js`: the `.gp5` writer, byte for byte as PyGuitarPro writes version 5.10
   (`test/*.gp5` are its reference files).
