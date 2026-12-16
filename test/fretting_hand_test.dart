@@ -15,6 +15,13 @@ void main() {
     return math.acos(((d*d-u*u-v*v)/(2*u*v)).clamp(-1.0,1.0))*180/math.pi;
   }
 
+  double projected(Joint a, Joint b) {
+    final x = b.x - a.x;
+    final y = (b.y-a.y)*math.cos(NeckView.elevation) +
+        (b.z-a.z)*math.sin(NeckView.elevation);
+    return math.sqrt(x*x+y*y);
+  }
+
   HandRig check(HandPose pose, double follow) {
     final view = NeckView(pose.position, follow);
     final rig = HandRig(pose,view);
@@ -25,7 +32,9 @@ void main() {
       expect(length(f.root,f.pip),closeTo(a,1e-7));
       expect(length(f.pip,f.dip),closeTo(b,1e-7));
       expect(length(f.dip,f.pad),closeTo(c,1e-7));
-      expect(f.pad.z-.79*f.radius,closeTo(17*(1-pose.pressure[i]),1e-7));
+      expect(projected(f.pip,f.dip), closeTo(b, 1e-7));
+      final lift = 1-pose.pressure[i];
+      expect(f.pad.z-.79*f.radius, inInclusiveRange(16*lift-1e-7,25*lift+1e-7));
       if (pose.pressure[i] == 1) {
         expect(rig.wrist.dx+f.pad.x,closeTo(view.contactX(i),1e-7));
         expect(rig.wrist.dy+f.pad.y,closeTo(HandPainter.stringY(pose.string),1e-7));
@@ -52,6 +61,29 @@ void main() {
           expect(p,inExclusiveRange(3,18));
           expect(d,inExclusiveRange(3,18));
         }
+      }
+    }
+  });
+
+  test('visible outer links shorten towards the treble strings', () {
+    for (var i = 0; i < 4; i++) {
+      var lastBase = 0.0, lastTip = 0.0;
+      for (var s = 1; s <= 6; s++) {
+        final rig = check(HandPose.at((position: 1,string: s,finger: i+1)),1);
+        final f = rig.fingers[i];
+        final base = projected(f.root,f.pip) - 20;
+        final middle = projected(f.pip,f.dip);
+        final tip = projected(f.dip,f.pad) + .79*f.radius;
+        expect(base,greaterThan(lastBase));
+        expect(tip,greaterThan(lastTip));
+        expect(tip,lessThan(middle));
+        if (s == 6) {
+          expect(base,closeTo(middle,.5));
+        } else {
+          expect(base,lessThan(middle));
+        }
+        lastBase = base;
+        lastTip = tip;
       }
     }
   });

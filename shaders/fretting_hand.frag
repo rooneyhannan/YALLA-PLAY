@@ -40,7 +40,7 @@ vec4 mergeSkin(vec4 a, vec4 b, float width) {
 
 // The last phalanx rolls away from the viewer into the string plane.
 // Round the pad around its projected center so the string crosses the flesh.
-vec4 digit(vec2 p, vec4 f, vec4 joints, vec2 root) {
+vec4 digit(vec2 p, vec4 f, vec4 joints, vec2 root, float pitch) {
   float r = f.w;
   vec2 pip = joints.xy;
   vec2 dip = joints.zw;
@@ -56,7 +56,7 @@ vec4 digit(vec2 p, vec4 f, vec4 joints, vec2 root) {
   // Soft change in reflected light over the middle knuckle and the
   // receding end joint. Keep the shading continuous at both joins.
   float arch = smoothstep(pip.y-r,pip.y+r,p.y);
-  finger.z = finger.z * 0.57 + 0.24*arch - 0.15*(1.0-arch);
+  finger.z = finger.z * 0.57 + mix(0.18,1.0,smoothstep(0.12,0.87,pitch))*(0.39*arch-0.15);
   // Slight waists on both sides of the larger middle joint. Recessed
   // folds curve around the top of the joint, fading before the outline.
   float lowerSpan = max(18.0, root.y-pip.y);
@@ -83,7 +83,7 @@ vec4 dorsum(vec2 p) {
   float halfWidth = 98.5 - 20.0*smoothstep(1.0,90.0,y)
       + 1.8*exp(-0.002*(y-29.0)*(y-29.0));
   float u = (p.x-center)/halfWidth;
-  vec2 q = vec2(abs(p.x-center)-halfWidth+31.0, -y-2.0);
+  vec2 q = vec2(abs(p.x-center)-halfWidth+31.0, -y+8.0);
   float dist = length(max(q,0.0)) + min(max(q.x,q.y),0.0) - 31.0;
   // Broad transverse arch and a gradual roll over the metacarpals.
   vec2 slope = vec2(u*(0.46+0.46*u*u),
@@ -131,7 +131,7 @@ vec3 curledTip(vec2 p, vec4 f, vec2 dip, float pitch, float press, float rim) {
   vec3 dye = mix(vec3(0.305,0.352,0.407),uColor*0.91,press);
   vec3 col = dye*(0.43+0.69*light);
   col += vec3(0.14,0.15,0.18)*glint;
-  col *= 1.0-0.19*roll*max(0.0,pitch);
+  col *= 1.0-0.14*roll*max(0.0,pitch);
   col += vec3(0.55,0.65,0.77)*(0.13+0.07*roll)*rim;
   float seam = t-0.07+0.04*x;
   float dome = exp(-6.0*seam*seam-2.7*x*x);
@@ -148,12 +148,12 @@ void main() {
   vec2 middleBase = uRoots01.zw;
   vec2 ringBase = uRoots23.xy;
   vec2 littleBase = uRoots23.zw;
-  vec4 a = digit(p,uF0,uJ0,indexBase);
-  vec4 b = digit(p,uF1,uJ1,middleBase);
-  vec4 c = digit(p,uF2,uJ2,ringBase);
-  vec4 d = digit(p,uF3,uJ3,littleBase);
+  vec4 a = digit(p,uF0,uJ0,indexBase,uPitch.x);
+  vec4 b = digit(p,uF1,uJ1,middleBase,uPitch.y);
+  vec4 c = digit(p,uF2,uJ2,ringBase,uPitch.z);
+  vec4 d = digit(p,uF3,uJ3,littleBase,uPitch.w);
   float y = p.y + p.x*0.10;
-  float web = mix(0.9,14.0,smoothstep(-53.0,-3.0,y));
+  float web = mix(0.9,14.0,smoothstep(-33.0,-1.0,y));
   vec4 fingers = mergeSkin(mergeSkin(a,b,web),mergeSkin(c,d,web),web);
   vec4 palm = dorsum(p);
   vec4 skin = mergeSkin(palm,fingers,10.0);
@@ -162,7 +162,7 @@ void main() {
     fragColor = vec4(0.0);
     return;
   }
-  float blend = smoothstep(-44.0,1.0,y);
+  float blend = smoothstep(-31.0,2.0,y);
   vec2 slope = mix(fingers.yz,palm.yz,blend);
   if (y > -38.0) {
     slope += (relief(p,indexBase) + relief(p,middleBase) +
@@ -176,7 +176,7 @@ void main() {
   float light = max(0.0,dot(n,vec3(-0.60,-0.46,0.65)));
   float back = max(0.0,dot(n,vec3(0.77,0.57,0.26)));
   float rim = 1.0-smoothstep(0.0,4.0,-skin.x);
-  float contact = mix(fingers.w,skin.w,0.18)*(1.0-smoothstep(-39.0,5.0,y));
+  float contact = mix(fingers.w,skin.w,0.18)*(1.0-smoothstep(-30.0,4.0,y));
   vec3 albedo = vec3(0.305,0.352,0.407);
   vec3 col = mix(albedo,0.91*uColor,contact)*(0.51+0.67*light);
   col += vec3(0.55,0.65,0.77)*(0.21*rim+0.165*back*back*back);
@@ -186,29 +186,36 @@ void main() {
   col += vec3(0.035,0.039,0.042)*highlight;
   // Shade the finger at the front only, even when fingers overlap.
   float tip = 0.0;
-  if (y < -20.0) {
+  if (y < 0.0) {
     vec4 f = uF0;
-    vec2 dip = uJ0.zw;
+    vec4 joints = uJ0;
     float pitch = uPitch.x;
     if (b.x < a.x) {
       f = uF1;
-      dip = uJ1.zw;
+      joints = uJ1;
       pitch = uPitch.y;
     }
     if (c.x < min(a.x,b.x)) {
       f = uF2;
-      dip = uJ2.zw;
+      joints = uJ2;
       pitch = uPitch.z;
     }
     if (d.x < min(min(a.x,b.x),c.x)) {
       f = uF3;
-      dip = uJ3.zw;
+      joints = uJ3;
       pitch = uPitch.w;
     }
-    tip = 1.0 - smoothstep(0.35,1.32,(p.y-dip.y)/f.w);
+    vec2 dip = joints.zw;
+    vec2 pip = joints.xy;
+    float curl = smoothstep(0.1,0.91,pitch);
+    float mid = smoothstep(dip.y-0.18*f.w,dip.y+0.65*f.w,p.y)
+        * (1.0-smoothstep(pip.y-0.68*f.w,pip.y+0.68*f.w,p.y));
+    float exposure = mix(0.99,0.80,curl) + mid*(0.10+0.26*curl);
+    col *= mix(exposure,1.0,smoothstep(-28.0,-1.0,y));
+    tip = 1.0 - smoothstep(0.25,1.04,(p.y-dip.y)/f.w);
     if (tip > 0.0) {
       vec3 endColor = curledTip(p,f,dip,pitch,contact,rim);
-      col = mix(col,endColor,tip);
+      col = mix(col,endColor * mix(0.87,0.82,curl),tip);
     }
   }
   float opacity = coverage * mix(0.79 + 0.12*contact,0.96,tip);
