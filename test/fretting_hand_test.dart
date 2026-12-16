@@ -5,6 +5,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/features/game/presentation/hand_painter.dart';
 
 void main() {
+  test('elevated view keeps contact inside the pad and above the next string', () {
+    final view = NeckView(5, 5);
+    for (var i = 0; i < 4; i++) {
+      final radius = [24.5, 25.5, 24.0, 20.5][i];
+      for (var s = 1; s <= 6; s++) {
+        final pose = HandPose.at((position: 5, string: s, finger: i + 1));
+        final target = pose.fingertip(i, view);
+        final pad = NeckView.padCenter(target, radius, 0);
+        final crown = pad.dy - .84 * radius / 1.10;
+        expect(NeckView.project(target, 0), target);
+        expect(pad.dx, view.contactX(i));
+        expect(target.dy, HandPainter.stringY(s.toDouble()));
+        expect(target.dy - crown, inExclusiveRange(10, 20));
+        expect(pad.dy, greaterThan(target.dy));
+        expect(pose.contactLight(i), 1);
+      }
+    }
+  });
+
+  test('only an active contact lights, including holds and string crossings', () {
+    final poses = HandPose.sequence([
+      for (final k in [1, 3, 1, 0]) (position: 1, string: 2, finger: k),
+    ]);
+    List<double> lights(HandPose p) => List<double>.generate(4, p.contactLight);
+    expect(lights(poses.first.prepare(poses[1])), [1, 0, 0, 0]);
+    expect(lights(poses[1]), [0, 0, 1, 0]);
+    expect(lights(poses.last), [0, 0, 0, 0]);
+    final other = HandPose.at((position: 1, finger: 1, string: 6));
+    expect(lights(HandPose.blend(poses.first, other, .5)), [0, 0, 0, 0]);
+    for (final t in [.1, .3, .5, .7, .9]) {
+      final mid = HandPose.blend(poses.first, poses[1], t);
+      expect(lights(mid).where((w) => w > 0).length, lessThanOrEqualTo(1));
+    }
+  });
+
   test('1-3-1 anchors the index while the ring and pinky curl', () {
     final poses = HandPose.sequence([
       for (final k in [1,3,1]) (position: 1, string: 2, finger: k),

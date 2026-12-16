@@ -1,6 +1,6 @@
 #include <flutter/runtime_effect.glsl>
 
-// Coordinates in neck space. Each finger supplies its fingertip relative
+// Coordinates in neck space. Each finger supplies its projected pad center relative
 // to the palm, its highlight and radius. Each joint pair contains the
 // projected PIP and DIP centers, in the same palm-local space.
 uniform vec2 uBase;
@@ -36,16 +36,16 @@ vec4 mergeSkin(vec4 a, vec4 b, float width) {
 }
 
 // The last phalanx rolls away from the viewer into the string plane.
-// Only the short, softly flattened top of the pad is visible beyond DIP.
+// Round the pad around its projected center so the string crosses the flesh.
 vec4 digit(vec2 p, vec4 f, vec4 joints, vec2 root) {
   float r = f.w;
   vec2 pip = joints.xy;
   vec2 dip = joints.zw;
-  vec2 pad = f.xy + vec2(0.0,0.61*r);
+  vec2 pad = f.xy;
   vec4 lower = bone(p,root,pip,1.04*r,0.98*r,f.z);
   vec4 middle = bone(p,pip,dip,0.98*r,0.89*r,f.z);
   vec2 q = p;
-  q.y += 0.37*min(0.0,p.y-pad.y);
+  q.y += 0.10*min(0.0,p.y-pad.y);
   vec4 endPad = bone(q,dip,pad,0.88*r,0.84*r,f.z);
   vec4 finger = mergeSkin(mergeSkin(lower,middle,r*0.31),endPad,r*0.2);
   // Pixels beyond this finger's blend radius only need its distance.

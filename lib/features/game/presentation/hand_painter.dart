@@ -160,6 +160,15 @@ class HandPose {
     );
   }
 
+  double contactLight(int i) {
+    final weight = math.min(pressure[i], contacts[i].down);
+    final error = (contacts[i].tip.dy - HandPainter.stringY(string)).abs();
+    // Suppress a second marker during crossfades and avoid showing a
+    // contact between strings when a finger is travelling.
+    if (weight <= .5 || error >= 3) return 0;
+    return (2 * weight - 1) * (1 - error / 3);
+  }
+
   Offset fingertip(int i, NeckView view) =>
       Offset(view.contactX(i), 0) + contacts[i].tip;
 }
@@ -263,6 +272,17 @@ class NeckView {
       : camera = math.max(1.0, position - 1.14 -
             (position - follow).clamp(-1.14, 1.22).toDouble());
 
+  // Orthographic view from slightly above the string plane. Project
+  // depth first, then foreshorten the complete scene once in paint().
+  static const elevation = 6 * math.pi / 180;
+  static final _parallax = math.tan(elevation);
+  static Offset project(Offset xy, double z) => xy.translate(0, z * _parallax);
+
+  // The target is where the underside of the pad meets the string.
+  // Its rounded silhouette extends beyond that point in both directions.
+  static Offset padCenter(Offset target, double radius, double clearance) =>
+      project(target, clearance + .84 * radius);
+
   // Wire zero is the nut. Fret spacing decreases towards the body.
   double wire(double fret) => 510.0 - 80.0 *
       (1.0 - math.pow(2.0, -(fret - camera + 1) / 12)) /
@@ -273,7 +293,7 @@ class NeckView {
 }
 
 typedef _Digit = ({
-  Offset tip, double press, double radius, Offset pip, Offset dip,
+  Offset target, Offset pad, double press, double radius, Offset pip, Offset dip,
 });
 
 class HandPainter extends CustomPainter {
@@ -304,10 +324,15 @@ class HandPainter extends CustomPainter {
     canvas.rotate(-.033);
     canvas.translate(-260, -145);
 
+    final axis = stringY(3.5);
+    canvas.translate(0, axis);
+    canvas.scale(1, math.cos(NeckView.elevation));
+    canvas.translate(0, -axis);
     final view = NeckView(pose.position, follow);
     // The wrist follows the position and camera only, never the active finger.
-    final base = Offset(view.center + 5, 268);
-    final digits = [for (var i = 0; i < 4; i++) _digit(i, base, view)];
+    final wrist = Offset(view.center + 5, 268);
+    final base = NeckView.project(wrist, 8);
+    final digits = [for (var i = 0; i < 4; i++) _digit(i, wrist, view)];
     var tint = const Color(0xffbe86ff);
     var amount = 0.0;
     for (var i = 0; i < 4; i++) {
@@ -324,7 +349,17 @@ class HandPainter extends CustomPainter {
     for (var i = 0; i < 4; i++) {
       final digit = digits[i];
       if (digit.press > 0) {
-        _halo(canvas, digit.tip, fingerColors[i+1], 31, .46 * digit.press * glow);
+        _halo(canvas, digit.target, fingerColors[i+1], 28, .38 * digit.press * glow);
+        // Keep the glint on the actual string. Never mark a hovering,
+        // crossing, or silently held finger as the next pluck.
+        final alpha = pose.contactLight(i);
+        if (alpha > 0) {
+          final point = Offset(digit.target.dx, stringY(pose.string));
+          canvas.drawCircle(point, 4.7, Paint()
+            ..color = const Color(0xff081421).withValues(alpha: .58 * alpha));
+          canvas.drawCircle(point, 3.1, Paint()
+            ..color = Colors.white.withValues(alpha: .97 * alpha));
+        }
       }
     }
     canvas.restore();
@@ -337,28 +372,36 @@ class HandPainter extends CustomPainter {
   ];
 
   _Digit _digit(int i, Offset base, NeckView view) {
-    final tip = pose.fingertip(i, view);
+    final target = pose.fingertip(i, view);
     final root = base + _roots[i];
     final radius = const [24.5, 25.5, 24.0, 20.5][i];
     final down = pose.contacts[i].down;
+    final clearance = (1 - down) * 34;
+    final pad = NeckView.padCenter(target, radius, clearance);
     final joint = knuckle(
       (x: root.dx, y: root.dy, z: 8.0),
-      (x: tip.dx, y: tip.dy, z: (1 - down) * 34),
+      (x: target.dx, y: target.dy, z: clearance),
       const [104.0, 113.0, 108.0, 98.0][i],
       const [.17, .18, .16, .14][i],
     );
     // Limit lateral bow for a tightly curled finger on the treble strings.
-    final bend = (joint.x - (root.dx + tip.dx) * .5 + 3)
-        .clamp(4.0, math.min(18.0, (root.dy - tip.dy) * .14))
+    final bend = (joint.x - (root.dx + target.dx) * .5 + 3)
+        .clamp(4.0, math.min(18.0, (root.dy - target.dy) * .14))
         .toDouble() * const [.74, .86, .75, .47][i];
-    final pip = Offset.lerp(root, tip, .46)! + Offset(bend, 0);
+    final pip = NeckView.project(
+      Offset.lerp(root, target, .46)! + Offset(bend, 0), joint.z,
+    );
     // Project the last joint just behind the pad as it rolls into the
     // neck. A held anchor stays curled when its highlight moves away.
-    final dip = tip + Offset(
-      .40 * bend + .11 * (root.dx - tip.dx),
-      radius * (1.24 - .14 * down),
+    final dip = NeckView.project(
+      target + Offset(
+        .40 * bend + .11 * (root.dx - target.dx),
+        radius * (.88 - .13 * down),
+      ),
+      clearance + radius * 1.3,
     );
-    return (tip: tip, press: pose.pressure[i], radius: radius, pip: pip, dip: dip);
+    return (target: target, pad: pad, press: pose.pressure[i],
+        radius: radius, pip: pip, dip: dip);
   }
 
   void _hand(Canvas canvas, Offset base, List<_Digit> fingers, Color tint) {
@@ -377,8 +420,8 @@ class HandPainter extends CustomPainter {
       final f = fingers[i];
       final k = 5 + 4*i;
       skin
-        ..setFloat(k, f.tip.dx - base.dx)
-        ..setFloat(k+1, f.tip.dy - base.dy)
+        ..setFloat(k, f.pad.dx - base.dx)
+        ..setFloat(k+1, f.pad.dy - base.dy)
         ..setFloat(k+2, f.press)
         ..setFloat(k+3, f.radius)
         ..setFloat(k+16, f.pip.dx - base.dx)
@@ -502,7 +545,7 @@ class HandPainter extends CustomPainter {
       final f = fingers[i];
       final root = base + _roots[i];
       final r = f.radius;
-      final pad = f.tip + Offset(0, .61 * r);
+      final pad = f.pad;
       final edge = Offset(r, 0);
       final upper = edge * .89;
       final cap = edge * .84;
@@ -511,8 +554,8 @@ class HandPainter extends CustomPainter {
         ..lineTo(f.pip.dx - r, f.pip.dy + 6)
         ..quadraticBezierTo(f.pip.dx - r, f.pip.dy, (f.dip - upper).dx, f.dip.dy)
         ..lineTo(pad.dx - cap.dx, pad.dy)
-        ..cubicTo(pad.dx - cap.dx, pad.dy - .81*r,
-            pad.dx + cap.dx, pad.dy - .81*r, pad.dx + cap.dx, pad.dy)
+        ..cubicTo(pad.dx - cap.dx, pad.dy - 1.02*r,
+            pad.dx + cap.dx, pad.dy - 1.02*r, pad.dx + cap.dx, pad.dy)
         ..lineTo((f.dip + upper).dx, f.dip.dy)
         ..quadraticBezierTo(f.pip.dx + r, f.pip.dy, f.pip.dx + r, f.pip.dy + 6)
         ..lineTo(root.dx + r, root.dy)
