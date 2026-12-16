@@ -121,3 +121,5 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; }
 .app-songs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, .08); }
 .app-song-name { flex: 1 1 200px; }
 .app-songs .badge { font-size: 12px; opacity: .7; }
+.hook-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+.report-text { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; background: rgba(0, 0, 0, .3); color: var(--text); border: 1px solid rgba(255, 255, 255, .15); border-radius: 8px; padding: 8px; margin-bottom: 12px; }

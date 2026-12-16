@@ -4,6 +4,7 @@ import {
   BACKING_GUITARS, BACKING_RHYTHMS, CHORD_QUALITIES, DEFAULT_BACKING, ROOT_NAMES, appSongIds, backingOf, assignFingers, chartNotes, fingerTab, chordName, chordTones, detectTempo, findMaqam, fromJson,
   hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks,
 } from './transcribe.js';
+import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
 
@@ -27,6 +28,9 @@ const state = {
   arrange: { mode: 'single', simplify: 0, transpose: 0 },
   /** The recording, and the time in it where tick 0 lies. */
   audio: null,
+  /** What the analysis of a whole song found, and which part was chosen:
+   * {analysis, choice: hook index or 'all', file, grid}, for the report. */
+  song: null,
   offset: 0,
   selected: -1,
   zoom: 22, // pixels per tick
@@ -89,29 +93,53 @@ async function openAudio(file, { asked = false } = {}) {
       throw new Error('Dieses Audioformat kann dein Browser nicht lesen. Versuche MP3 oder WAV, oder einen anderen Browser (Chrome, Edge, Safari).');
     }
     state.audio = decoded;
-    const minutes = `${Math.floor(decoded.duration / 60)}:${String(Math.round(decoded.duration % 60)).padStart(2, '0')}`;
-    let shown = '';
-    const detected = await transcribe(decoded, (p, engine) => {
-      if (engine !== shown) diagnose(false, `Erkennung: ${(shown = engine)}`);
-      showProgress(`Erkenne Noten … ${Math.round(p * 100)} % · Aufnahme ${minutes} min · ${engine}`, p);
-    });
+    state.song = null;
+    const mode = document.querySelector('input[name="open-mode"]:checked')?.value ?? 'single';
+    const samples = await prepare(decoded);
+    const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+    let detected, tempo, beatsPerBar = 4, part = '';
+    if (mode === 'song') {
+      // A whole song: first its beat, bars, key and hook from the whole
+      // recording, then the notes of the part chosen only.
+      const analysis = await analyze(samples);
+      diagnose(false, `Analyse: ${analysis.bpm} BPM, ${analysis.beatsPerBar}/4, ${analysis.key.name}, ${analysis.hooks.length} Hook-Vorschläge`);
+      const choice = await chooseHook(analysis, file.name);
+      if (!choice) return hideProgress();
+      const chosen = choice.analysis;
+      beatsPerBar = chosen.beatsPerBar;
+      if (choice.hook == null) {
+        // Too short for bars: the grid comes from the melody, as for one voice.
+        if (chosen.bars.length >= 2) tempo = gridOf(chosen, 0, chosen.bars.length);
+        detected = await recognize(samples, 0, decoded.duration);
+      } else {
+        const hook = chosen.hooks[choice.hook];
+        tempo = gridOf(chosen, hook.pick, hook.bars);
+        // A little before and after, so notes at its edges are heard whole.
+        const heard = await recognize(samples, Math.max(0, hook.start - 0.3), Math.min(decoded.duration, hook.end + 0.3));
+        const beat = 60 / tempo.bpm;
+        detected = heard.filter((n) => n.start >= tempo.offset - 0.15 * beat && n.start < hook.end - 0.15 * beat);
+        part = ` · Takt ${hook.pick + 1}–${hook.pick + hook.bars}`;
+      }
+      state.song = { analysis: chosen, choice: choice.hook ?? 'all', file: file.name, grid: tempo };
+    } else {
+      detected = await recognize(samples, 0, decoded.duration);
+    }
     diagnose(false, `${detected.length} Töne gehört`);
     state.detected = detected;
-    const mode = document.querySelector('input[name="open-mode"]:checked')?.value ?? 'single';
     state.arrange = { mode, simplify: 0, transpose: 0 };
     const melody = pickMelody(detected, mode);
     if (!melody.length) throw new Error('In der Aufnahme wurden keine Gitarrennoten gefunden.');
-    const tempo = detectTempo(melody, { ticksPerBeat: 4 });
-    const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-    state.meta = { id: slug(title), title, artist: '', bpm: tempo.bpm, ticksPerBeat: 4, beatsPerBar: 4 };
+    tempo ??= detectTempo(melody, { ticksPerBeat: 4 });
+    state.meta = { id: slug(title), title, artist: '', bpm: tempo.bpm, ticksPerBeat: 4, beatsPerBar };
     state.offset = tempo.offset;
     setNotes(chartNotes(detected, { ...tempo, ticksPerBeat: 4, ...state.arrange }).map((n) => ({ ...n, fingerAuto: true })));
+    if (state.song) Object.assign(state.song, { heard: detected.length, notes: state.notes.length });
     state.chords = [];
     state.backing = { ...DEFAULT_BACKING };
     const maqam = autoChords();
     undo.length = redo.length = 0;
     state.edited = false;
-    openEditor(`${state.notes.length} Noten erkannt · Tempo ${tempo.bpm} BPM` + maqam);
+    openEditor(`${state.notes.length} Noten erkannt${part} · Tempo ${tempo.bpm} BPM` + maqam);
   } catch (error) {
     if (error.cancelled) return hideProgress();
     console.error(error);
@@ -136,6 +164,7 @@ async function openJson(file) {
 
 /** Puts a `yalla-song/1` song into the editor; [origin] says where in the app it came from. */
 function loadSong(data, origin = null) {
+  state.song = null;
   state.meta = {
     id: data.id ?? slug(data.title ?? 'song'), title: data.title ?? '', artist: data.artist ?? '',
     bpm: data.bpm ?? 90, ticksPerBeat: data.ticksPerBeat ?? 4, beatsPerBar: data.beatsPerBar ?? 4,
@@ -415,7 +444,7 @@ function discardRecording() {
   $('rec-review').hidden = true;
 }
 
-const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const recName = () => {
   const d = new Date(), two = (n) => String(n).padStart(2, '0');
   return `aufnahme-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}`;
@@ -471,6 +500,7 @@ async function openGp(file) {
     console.error(error);
     return alert('Diese Guitar-Pro-Datei konnte nicht gelesen werden:\n' + (error.message ?? error));
   }
+  state.song = null;
   const tracks = playable(score);
   if (!tracks.length) return alert('In der Datei gibt es keine Gitarrenspur mit Noten.');
   const index = tracks.length === 1 ? tracks[0].index : await chooseTrack(tracks);
@@ -512,47 +542,167 @@ let cancelRecognition = null;
 /** This page's version (`?v=…`), handed on so every file is the same release. */
 const VERSION = new URL(import.meta.url).search;
 
-/** Runs Basic Pitch on the recording, mono at 22 050 Hz as it expects, in a
- * worker on WebAssembly: the page keeps responding, and no graphics card
- * is involved. */
-async function transcribe(decoded, progress) {
-  const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * 22050), 22050);
+const RATE = 22050;
+
+/** The recording as Basic Pitch expects it, mono at 22 050 Hz: rumble under
+ * the lowest string (handling, wind, the body) goes, and it is brought to a
+ * full level, however far the microphone was. */
+async function prepare(decoded) {
+  const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * RATE), RATE);
   const source = offline.createBufferSource();
   source.buffer = decoded;
-  source.connect(offline.destination);
-  source.start();
-  // Rumble under the lowest string (handling, wind, the body) goes; the
-  // recording is brought to a full level, however far the microphone was.
   const rumble = offline.createBiquadFilter();
   rumble.type = 'highpass';
   rumble.frequency.value = 65;
-  source.disconnect();
   source.connect(rumble).connect(offline.destination);
+  source.start();
   const samples = (await offline.startRendering()).getChannelData(0).slice();
   let peak = 0;
   for (const v of samples) peak = Math.max(peak, Math.abs(v));
   if (peak > 1e-4) for (let i = 0; i < samples.length; i++) samples[i] *= 0.9 / peak;
-  const onsets = onsetEnergy(samples, 22050);
-  let engine = 'wird gestartet';
-  progress(0, engine);
+  return samples;
+}
+
+/** The whole song's beat, bars, key and hooks; a few seconds, with progress. */
+async function analyze(samples) {
+  let cancelled = false;
+  cancelRecognition = () => { cancelled = true; };
+  const minutes = clock(samples.length / RATE);
+  const features = await frameFeatures(samples, RATE, {
+    pause: async (p) => {
+      if (cancelled) throw Object.assign(new Error('Abgebrochen'), { cancelled: true });
+      showProgress(`Analysiere das Lied: Takt, Tonart, Hook … ${Math.round(p * 100)} % · ${minutes} min`, p);
+      await new Promise((resolve) => setTimeout(resolve));
+    },
+  });
+  cancelRecognition = null;
+  const analysis = analyzeFeatures(features);
+  analysis.features = features;
+  return analysis;
+}
+
+
+/** Lets the user choose the part of the song to transcribe: one of the hooks
+ * found, or the whole song; tempo and metre can be put right first.
+ * Resolves with {analysis, hook: index or null for the whole song}, or null. */
+function chooseHook(first, fileName) {
+  hideProgress();
+  const dialog = $('hook-dialog');
+  let analysis = first, preview = null;
+  const stopPreview = () => {
+    preview?.source.stop();
+    preview?.button && (preview.button.textContent = '▶');
+    preview = null;
+  };
+  const play = (button, from, to) => {
+    const again = preview?.button === button;
+    stopPreview();
+    if (again) return;
+    const source = audioContext().createBufferSource();
+    source.buffer = state.audio;
+    source.connect(audioContext().destination);
+    audioContext().resume();
+    source.start(0, from, to - from);
+    source.onended = () => { if (preview?.source === source) stopPreview(); };
+    button.textContent = '■';
+    preview = { source, button };
+  };
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      stopPreview();
+      dialog.onclose = null;
+      dialog.close();
+      resolve(value);
+    };
+    const show = () => {
+      $('hook-summary').textContent = `Tempo ${analysis.bpm} BPM · ${analysis.beatsPerBar}/4 · Tonart ${analysis.key.name} · ` +
+        `${analysis.bars.length} Takte · ${clock(analysis.duration)} min`;
+      $('hook-metre').value = analysis.beatsPerBar;
+      const rows = analysis.hooks.map((h, i) => {
+        const name = `${i === 0 ? '⭐ Hook' : `Teil ${i + 1}`} · Takt ${h.pick + 1}–${h.pick + h.bars} · ${clock(h.start)}–${clock(h.end)}`;
+        const badge = `${h.bars} Takte · ${h.repeats}× im Lied${h.loudness >= 2 ? ' · lauter' : h.loudness <= -2 ? ' · leiser' : ''}`;
+        const li = row(name, badge, [['Nehmen', () => finish({ analysis, hook: i })]]);
+        const listen = Object.assign(document.createElement('button'), { type: 'button', className: 'button small', textContent: '▶', title: 'Anhören' });
+        listen.addEventListener('click', () => play(listen, h.start, h.end));
+        li.prepend(listen);
+        return li;
+      });
+      if (!analysis.hooks.length) rows.push(row('Keine Wiederholung gefunden: nimm das ganze Lied.'));
+      rows.push(row('Ganzes Lied', 'dauert länger', [['Nehmen', () => finish({ analysis, hook: null })]]));
+      $('hook-list').replaceChildren(...rows);
+    };
+    const redo = (options) => {
+      stopPreview();
+      const features = analysis.features;
+      analysis = Object.assign(analyzeFeatures(features, options), { features });
+      diagnose(false, `neu: ${analysis.bpm} BPM, ${analysis.beatsPerBar}/4`);
+      show();
+    };
+    $('hook-half').onclick = () => redo({ tempo: analysis.bpm / 2, beatsPerBar: analysis.beatsPerBar });
+    $('hook-double').onclick = () => redo({ tempo: analysis.bpm * 2, beatsPerBar: analysis.beatsPerBar });
+    $('hook-metre').onchange = () => redo({ tempo: analysis.bpm, beatsPerBar: +$('hook-metre').value });
+    $('hook-file').textContent = fileName;
+    dialog.onclose = () => finish(null);
+    show();
+    dialog.showModal();
+  });
+}
+
+/** Runs Basic Pitch on [from, to] s of the prepared recording, in a worker on
+ * WebAssembly: the page keeps responding, and no graphics card is
+ * involved. Note times are in the whole recording. */
+async function recognize(all, from, to) {
+  const samples = all.slice(Math.floor(from * RATE), Math.ceil(to * RATE));
+  const onsets = onsetEnergy(samples, RATE);
+  const minutes = clock(samples.length / RATE);
+  let engine = 'wird gestartet', shown = '';
+  const progress = (p) => {
+    if (engine !== shown) diagnose(false, `Erkennung: ${(shown = engine)}`);
+    showProgress(`Erkenne Noten … ${Math.round(p * 100)} % · ${from > 0 || to < all.length / RATE - 0.5 ? 'Ausschnitt' : 'Aufnahme'} ${minutes} min · ${engine}`, p);
+  };
+  progress(0);
   const worker = new Worker(new URL(`./transcribe.worker.js${VERSION}`, import.meta.url), { type: 'module' });
   try {
-    return await new Promise((resolve, reject) => {
+    const notes = await new Promise((resolve, reject) => {
       cancelRecognition = () => reject(Object.assign(new Error('Abgebrochen'), { cancelled: true }));
       let last = 0;
       worker.onmessage = ({ data }) => {
-        if (data.engine) progress(last, (engine = data.engine));
-        else if (data.progress != null) progress((last = data.progress), engine);
+        if (data.engine) { engine = data.engine; progress(last); }
+        else if (data.progress != null) progress((last = data.progress));
         else if (data.error) reject(new Error(data.error));
         else resolve(withAttacks(data.notes, onsets));
       };
       worker.onerror = (e) => reject(new Error(e.message || 'Die Notenerkennung konnte nicht starten.'));
       worker.postMessage({ samples }, [samples.buffer]);
     });
+    return from ? notes.map((n) => ({ ...n, start: n.start + from })) : notes;
   } finally {
     worker.terminate();
   }
 }
+
+// The report of the analysis, to copy and send back when something is off.
+$('show-report').addEventListener('click', () => {
+  const song = state.song;
+  const text = (song
+    ? report(song.analysis, { file: song.file, version: VERSION.replace('?v=', '') || 'dev', chosen: song.choice, heard: song.heard, notes: song.notes }) +
+      `\nRaster: ${song.grid.bpm} BPM ab ${song.grid.offset.toFixed(2)} s · jetzt ${state.meta.bpm} BPM, ${state.notes.length} Noten`
+    : `Yalla Studio ${VERSION.replace('?v=', '') || 'dev'} · ${state.meta.title} · ${state.meta.bpm} BPM · ${state.notes.length} Noten`) +
+    `\n${browser()}\nAblauf: ${steps.join(' → ')}`;
+  $('report-text').value = text;
+  $('report-dialog').showModal();
+});
+$('copy-report').addEventListener('click', async () => {
+  const text = $('report-text');
+  try {
+    await navigator.clipboard.writeText(text.value);
+  } catch {
+    text.select();
+    document.execCommand('copy');
+  }
+  $('copy-report').textContent = '✓ Kopiert';
+  setTimeout(() => { $('copy-report').textContent = '📋 Kopieren'; }, 2000);
+});
 
 $('save-json').addEventListener('click', () => {
   readMeta();
@@ -787,8 +937,9 @@ function rearrange() {
   let tempoText = '';
   change(() => {
     state.arrange = next;
-    if (next.mode !== before.mode) {
-      // Another melody may sit on another grid.
+    if (next.mode !== before.mode && !state.song) {
+      // Another melody may sit on another grid (a whole song's grid comes
+      // from its beat, whatever the melody).
       const tempo = detectTempo(pickMelody(state.detected, next.mode), { ticksPerBeat: state.meta.ticksPerBeat });
       if (tempo.bpm !== state.meta.bpm) tempoText = ` · Tempo ${tempo.bpm} BPM`;
       state.meta.bpm = tempo.bpm;

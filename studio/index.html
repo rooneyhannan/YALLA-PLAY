@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yalla Studio</title>
 <link rel="stylesheet" href="studio.css?v=2026-11-19.1223">
-<script type="importmap">{"imports": {"./transcribe.js": "./transcribe.js?v=2026-11-19.1223", "./guitarpro.js": "./guitarpro.js?v=2026-11-19.1223", "./gpread.js": "./gpread.js?v=2026-11-19.1223"}}</script>
+<script type="importmap">{"imports": {"./transcribe.js": "./transcribe.js?v=2026-11-19.1223", "./guitarpro.js": "./guitarpro.js?v=2026-11-19.1223", "./gpread.js": "./gpread.js?v=2026-11-19.1223", "./analysis.js": "./analysis.js?v=2026-11-19.1223"}}</script>
 </head>
 <body>
 <header>
@@ -69,6 +69,31 @@
   <form method="dialog" class="actions"><button class="button">Schließen</button></form>
 </dialog>
 
+<dialog id="hook-dialog" class="track-dialog app-dialog">
+  <p><strong>Welcher Teil ist die Melodie?</strong> <span id="hook-file" class="hint"></span></p>
+  <p id="hook-summary" class="hint"></p>
+  <div class="hook-fix">
+    <span class="hint">Stimmt etwas nicht?</span>
+    <button id="hook-half" type="button" class="button small" title="Die Schläge wurden zu schnell gezählt (in Achteln)">½ Tempo</button>
+    <button id="hook-double" type="button" class="button small" title="Die Schläge wurden zu langsam gezählt (in halben Takten)">2× Tempo</button>
+    <label class="inline">Takt <select id="hook-metre"><option value="4">4/4</option><option value="3">3/4</option></select></label>
+  </div>
+  <ul id="hook-list" class="app-songs"></ul>
+  <p class="hint">Das Studio hat das ganze Lied angehört und die Teile gesucht, die wiederkommen: der oberste ist meist der Refrain oder das Riff, an dem man das Lied erkennt.
+    Mit ▶ anhören, dann <strong>Nehmen</strong>: nur dieser Teil wird Note für Note erkannt, das geht auch auf dem Handy schnell.</p>
+  <form method="dialog" class="actions"><button class="button">Abbrechen</button></form>
+</dialog>
+
+<dialog id="report-dialog" class="track-dialog app-dialog">
+  <p><strong>Analyse-Bericht</strong></p>
+  <p class="hint">Kopieren und mir zusammen mit dem schicken, was nicht stimmt (z. B. „Hook ist richtig, aber Tempo doppelt so schnell“).</p>
+  <textarea id="report-text" class="report-text" readonly rows="12"></textarea>
+  <div class="actions">
+    <button id="copy-report" type="button" class="button primary">📋 Kopieren</button>
+    <form method="dialog"><button class="button">Schließen</button></form>
+  </div>
+</dialog>
+
 <section id="drop" class="drop">
   <p><strong>Aufnahme hierher ziehen</strong> (MP3, WAV, M4A …), oben öffnen oder mit <strong>🎙 Aufnehmen</strong> direkt hier einspielen.
     Eine <strong>Guitar-Pro-Datei (.gp)</strong> kannst du ebenfalls hierher ziehen oder oben öffnen.</p>
@@ -76,12 +101,12 @@
     <label><input type="radio" name="open-mode" value="single" checked>
       <span><strong>Eine Stimme</strong> · nur die Melodie, z. B. deine Gitarre allein</span></label>
     <label><input type="radio" name="open-mode" value="song">
-      <span><strong>Ganzer Song</strong> · die Melodie aus Begleitung, Akkorden und Bass heraushören</span></label>
+      <span><strong>Ganzer Song</strong> · erst Tempo, Takt, Tonart und den Hook des Lieds finden, dann dessen Melodie aus Begleitung, Akkorden und Bass heraushören</span></label>
   </div>
   <p class="hint">Am besten: einzeln gespielte Noten, gleichmäßiges Tempo. Bei einem ganzen Song wird die Hauptstimme gesucht;
     danach kannst du sie vereinfachen und in eine bequeme Lage transponieren.
     Die Aufnahme bleibt auf deinem Rechner, nichts wird hochgeladen.</p>
-  <p class="hint">Gedacht für PC oder Laptop (Chrome, Edge, Safari, Firefox); auf dem Handy geht es auch, nur langsamer.</p>
+  <p class="hint">Läuft auf PC, Laptop und Handy (Chrome, Edge, Safari, Firefox). Bei einem ganzen Song wird nur der gewählte Teil Note für Note erkannt; das hält es auch auf dem Handy schnell.</p>
 </section>
 
 <section id="progress" class="progress" hidden>
@@ -110,6 +135,7 @@
       <button id="shift-left" class="button small" title="Alle Noten einen Schritt früher">⟵ 1</button>
       <button id="shift-right" class="button small" title="Alle Noten einen Schritt später (z. B. für einen Auftakt)">1 ⟶</button>
       <button id="suggest-chords" class="button small" title="Akkorde für die Begleitung aus dem Maqam der Melodie vorschlagen">Akkorde vorschlagen</button>
+      <button id="show-report" class="button small" title="Was das Studio gefunden hat (Tempo, Takt, Tonart, Hook), zum Kopieren und Zurückschicken">📋 Analyse-Bericht</button>
       <button id="refinger-tab" class="button small" title="Fingersatz neu wählen: jeder Lagenwechsel mit demselben Finger (1, sonst 3, sonst 2, der 4. nur als letzter Ausweg), so wenige wie möglich; Noten wechseln dafür bei Bedarf die Saite">Saiten &amp; Finger neu</button>
       <span id="maqam" class="hint" title="Aus der Melodie erkannt: Ajam, Nahawand, Kurd oder Hijaz. Maqamat mit Vierteltönen (Rast, Bayati, Saba) klingen auf Bünden wie ihr nächster Verwandter (Rast wie Ajam, Bayati wie Kurd oder Nahawand)."></span>
     </div>

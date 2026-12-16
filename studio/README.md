@@ -5,8 +5,25 @@ Turns a guitar recording into a song file for the Yalla Guitar app.
 Open <https://rooneyhannan.github.io/YALLA-PLAY/studio/> in a desktop browser:
 
 1. **Aufnahme öffnen**: an MP3/WAV/M4A. Choose *Eine Stimme* for one guitar playing the
-   melody, or *Ganzer Song* for a tune within accompaniment: then the Studio follows the
-   main line (loud, high, small steps) through chords and bass. Basic Pitch (Spotify,
+   melody, or *Ganzer Song* for a tune within accompaniment.
+   **Ganzer Song** first listens to the whole recording (`analysis.js`, a few seconds, on a
+   phone too) and finds what the melody is read against:
+   - the **beat**: the tempo the onsets repeat with (all of them and those of kick, snare,
+     bass and chords; with the half bar and the bar repeating too), then each beat on the
+     strong onsets about one beat apart (dynamic programming, after Ellis);
+   - the **bars**: 3 or 4 beats, and where they begin: chords change and the bass strikes
+     mostly on the one;
+   - the **key**: the maqam scale (Ajam, Nahawand, Kurd, Hijaz) that fits what sounds, its
+     tonic where the bass stays and ends; quarter tones count as their nearest semitone;
+   - the **hook**, the song's signature: the stretch of 4, 8 or 16 bars that comes back most,
+     with the same chords and melody (chroma, bar by bar), louder than the rest and beginning
+     where something new begins. A chorus of two equal halves grows to both.
+   A dialog shows up to three such parts (▶ to listen) and *Ganzes Lied*; **½ Tempo**,
+   **2× Tempo** and the metre put the analysis right if it counted wrong. Only the part
+   chosen is recognised note by note, on the grid of its beats, its first bar as bar 1:
+   the Studio keeps the main line (loud, high, small steps) through chords and bass.
+   *Eine Stimme* recognises the whole recording.
+   Basic Pitch (Spotify,
    runs in the browser) finds the notes; the Studio keeps the melody, finds the tempo,
    puts the notes on the grid and chooses strings, frets and fingers: every shift with
    the same finger (index, else ring, else middle, the pinky only as a last resort), as
@@ -63,6 +80,10 @@ the app then plays it with these chords on this device. **↺ Original** in the 
 the app has no notes for yet (it plays the demo tune) is not listed. To change a song for everyone, save
 it as JSON and put it into `assets/songs/`.
 
+**📋 Analyse-Bericht** shows what the Studio found (tempo, how steady, metre, first downbeat, key,
+the hook suggestions with their bars and times, how many notes were heard and kept, the steps
+taken) as text to copy and send back with what was wrong.
+
 **JSON öffnen** loads a song file again for editing.
 
 **Guitar Pro** saves the tab as it stands as a Guitar Pro 5 file (`.gp5`), which Guitar Pro 5–8,
@@ -71,6 +92,9 @@ the chords over the beats and the key signature. Held notes go on as tied notes.
 in plain letters (Arabic spelt in Latin ones), as the format has no Unicode.
 
 - `transcribe.js`: melody, tempo, grid, tab and fingers; pure functions.
+- `analysis.js`: a whole song's beat, bars, key and hooks from its samples (FFT, onsets,
+  chroma); pure functions. `test/synth.mjs` makes up songs with known answers for its tests
+  (pop in D minor, a waltz in G, Hijaz over maqsum).
 - `gpread.js`: the `.gp` reader (ZIP, a small XML reader, the score, one track as a song).
 - `guitarpro.js`: the `.gp5` writer, byte for byte as PyGuitarPro writes version 5.10
   (`test/*.gp5` are its reference files).
