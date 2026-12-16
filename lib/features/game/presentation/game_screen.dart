@@ -58,6 +58,7 @@ class _GameScreenState extends State<GameScreen>
   /// How far ahead sounds are handed to the audio clock, in seconds.
   static const _soundAhead = .2;
   late final List<GameNote> _notes;
+  late final List<HandPose> _poses;
   late final BallPath _ball;
   late final NoteJudge _judge;
   late final Ticker _ticker;
@@ -118,6 +119,9 @@ class _GameScreenState extends State<GameScreen>
           finger: chart[i].finger ?? fingers[i],
         ),
     ];
+    _poses = handStops(_notes.map((n) => (
+      fret: n.note.f, string: n.note.s, finger: n.finger,
+    ))).map(HandPose.at).toList();
     _ball = BallPath(
       landings: [for (final n in _notes) n.absoluteTime + _leadTicks],
       strings: [for (final n in _notes) n.note.s - 1],
@@ -519,21 +523,23 @@ class _GameScreenState extends State<GameScreen>
       final ahead =
           (note.absoluteTime + _leadTicks - _currentTick) / _ticksPerSecond;
       glow = ahead <= .1 ? 1 : (1 - ahead / 1.5).clamp(0, 1).toDouble();
-      glow = (glow * 5).round() / 5;
+      glow = (glow * 30).round() / 30;
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
       child: Column(
         children: [
-          // Its own layer: the hand repaints only when the finger or its
-          // glow changes, not with every frame of the board.
           Expanded(
             child: RepaintBoundary(
-              child: CustomPaint(
-                key: const ValueKey('finger-hand'),
-                size: Size.infinite,
-                painter: HandPainter(finger: finger, glow: glow),
-              ),
+              child: i == null
+                  ? const SizedBox.expand()
+                  : FrettingHand(
+                      target: _poses[i],
+                      glow: glow,
+                      duration: Duration(milliseconds:
+                        (_notes[i].note.d * 360 / _ticksPerSecond)
+                            .round().clamp(35, 155).toInt()),
+                    ),
             ),
           ),
           if (note != null)
