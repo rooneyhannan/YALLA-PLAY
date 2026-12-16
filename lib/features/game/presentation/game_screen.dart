@@ -410,15 +410,32 @@ class _GameScreenState extends State<GameScreen>
     super.dispose();
   }
 
-  /// The note to finger now: the one practice waits at, else the one
-  /// sounding or next to reach the hit line. Once a note is judged, the
-  /// hand moves on to the next.
+  // Visual timing only. Budget both travel and a small settled lead before
+  // the next onset. Keep at least 45% of a fast interval on the old grip.
+  ({double travel, double lead}) _handTiming(int i) {
+    if (i == 0) return (travel: 0.0, lead: 0.0);
+    final gap = (_judge.starts[i] - _judge.starts[i - 1]) / _ticksPerSecond;
+    final shift = _poses[i].position != _poses[i - 1].position;
+    final length = _notes[i].note.d / _ticksPerSecond;
+    final travel = shift
+        ? (length * .62).clamp(.070, .205).toDouble()
+        : (length * .36).clamp(.035, .155).toDouble();
+    return (travel: math.min(travel, gap * .40), lead: math.min(.055, gap * .15));
+  }
+
+  /// In practice the open note always wins, even during a long wait.
+  /// Preserve the existing early preparation after a hit or during a rest.
   int? get _currentNote {
     if (_practicing) return _judge.firstOpen;
     for (var i = 0; i < _notes.length; i++) {
-      final n = _notes[i];
       if (_listening && _judge.verdicts[i] != null) continue;
-      if (n.absoluteTime + _leadTicks + n.note.d > _currentTick) return i;
+      if (_judge.starts[i] + _notes[i].note.d <= _currentTick) continue;
+      if (i + 1 < _notes.length) {
+        final next = _handTiming(i + 1);
+        final until = (_judge.starts[i + 1] - _currentTick) / _ticksPerSecond;
+        if (until <= next.travel + next.lead) continue;
+      }
+      return i;
     }
     return null;
   }
@@ -520,12 +537,14 @@ class _GameScreenState extends State<GameScreen>
     final i = _currentNote;
     final note = i == null ? null : _notes[i];
     final finger = note?.finger ?? 0;
-    final shifting = i != null && i > 0 &&
-        _poses[i].position != _poses[i - 1].position;
+    var move = Duration.zero;
     var glow = 0.0;
-    if (note != null) {
-      final ahead =
-          (note.absoluteTime + _leadTicks - _currentTick) / _ticksPerSecond;
+    if (i != null) {
+      final ahead = (_judge.starts[i] - _currentTick) / _ticksPerSecond;
+      final timing = _handTiming(i);
+      // A late frame or a practice hit can leave less time than planned.
+      final remaining = (ahead - timing.lead).clamp(0.0, timing.travel);
+      move = Duration(microseconds: (remaining * Duration.microsecondsPerSecond).round());
       glow = ahead <= .1 ? 1 : (1 - ahead / 1.5).clamp(0, 1).toDouble();
       glow = (glow * 30).round() / 30;
     }
@@ -540,9 +559,7 @@ class _GameScreenState extends State<GameScreen>
                   : FrettingHand(
                       target: _poses[i],
                       glow: glow,
-                      duration: Duration(milliseconds:
-                        (_notes[i].note.d * (shifting ? 620 : 360) / _ticksPerSecond)
-                            .round().clamp(shifting ? 70 : 35, shifting ? 205 : 155).toInt()),
+                      duration: move,
                     ),
             ),
           ),
