@@ -1,4 +1,6 @@
+import 'dart:ui' as ui;
 import 'test_fonts.dart';
+import 'package:yalla_play/features/game/presentation/hand_painter.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +13,44 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadDesignFonts);
   const capture = bool.fromEnvironment('CAPTURE_PREVIEWS');
+  testWidgets('Export the hand during a position shift', skip: !capture,
+      (tester) async {
+    final program = await tester.runAsync(() =>
+        ui.FragmentProgram.fromAsset('shaders/fretting_hand.frag'));
+    final skin = program!.fragmentShader();
+    addTearDown(skin.dispose);
+    final poses = HandPose.sequence([
+      for (final k in [1, 3, 1]) (position: 1, finger: k, string: 2),
+    ]);
+    for (final (name, camera, pose) in [
+      ('1-1-1', 1.0, poses.first),
+      for (var fret = 1; fret <= 5; fret++)
+        for (var string = 1; string <= 6; string++)
+          ('f$fret-s$string', 1.0, HandPose.at((
+            position: fret == 5 ? 2 : 1,
+            finger: fret == 5 ? 4 : fret,
+            string: string,
+          ))),
+      ('1-1-3', 1.0, poses[1]),
+      ('release', 1.0, HandPose.blend(poses[1], poses.last, .5)),
+      ('open', 1.0, HandPose.at((position: 1, finger: 0, string: 2))),
+      ('vector', 1.0, poses[1]),
+      ('index-treble', 1.0, HandPose.at((position: 1, finger: 1, string: 1))),
+      ('middle-bass', 4.0, HandPose.at((position: 4, finger: 2, string: 6))),
+      ('7-5-4', 5.0, HandPose.at((position: 7, finger: 4, string: 4))),
+      ('7-7-3', 7.0, HandPose.at((position: 7, finger: 3, string: 5))),
+    ]) {
+      const key = ValueKey('hand-preview');
+      await tester.pumpWidget(Center(child: RepaintBoundary(
+        key: key,
+        child: CustomPaint(size: const Size(780,540),
+          painter: HandPainter(pose, 1, camera, name == 'vector' ? null : skin)),
+      )));
+      await expectLater(find.byKey(key),
+          matchesGoldenFile('previews/hand-$name.png'));
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
   for (final device in [
     ('mobile', const Size(390, 844)),
     ('desktop', const Size(1440, 900)),
