@@ -16,6 +16,9 @@ uniform vec4 uJ3;
 // The same knuckle centers drive the joints and fallback path in Dart.
 uniform vec4 uRoots01;
 uniform vec4 uRoots23;
+// Projected length divided by the physical length of each end bone.
+uniform vec4 uForeshorten;
+uniform float uVertical;
 out vec4 fragColor;
 
 // Surface sample: signed silhouette distance, projected normal and tint.
@@ -43,21 +46,19 @@ vec4 digit(vec2 p, vec4 f, vec4 joints, vec2 root) {
   vec2 dip = joints.zw;
   vec2 pad = f.xy;
   vec4 lower = bone(p,root,pip,1.04*r,0.98*r,f.z);
-  vec4 middle = bone(p,pip,dip,0.98*r,0.89*r,f.z);
+  vec4 middle = bone(p,pip,dip,0.98*r,0.93*r,f.z);
   vec2 q = p;
-  q.y -= 0.18*min(0.0,p.y-pad.y);
-  vec4 endPad = bone(q,dip,pad,0.88*r,0.84*r,f.z);
+  q.y -= (1.0-uVertical)*min(0.0,p.y-pad.y);
+  vec4 endPad = bone(q,dip,pad,0.93*r,0.79*r,f.z);
   vec4 finger = mergeSkin(mergeSkin(lower,middle,r*0.31),endPad,r*0.2);
   // Pixels beyond this finger's blend radius only need its distance.
   if (finger.x > 18.0) return finger;
   // Soft change in reflected light over the middle knuckle and the
   // receding end joint. Keep the shading continuous at both joins.
   float arch = smoothstep(pip.y-r,pip.y+r,p.y);
-  float fold = smoothstep(dip.y-r,dip.y+r,p.y);
-  finger.z = finger.z * 0.57 + 0.15*arch - 0.11*(1.0-arch) - 0.19*(1.0-fold);
+  finger.z = finger.z * 0.57 + 0.24*arch - 0.15*(1.0-arch);
   // Slight waists on both sides of the larger middle joint. Recessed
   // folds curve around the top of the joint, fading before the outline.
-  float upperSpan = max(10.0, dip.y-pad.y);
   float lowerSpan = max(18.0, root.y-pip.y);
   float middleSpan = max(14.0, pip.y-dip.y);
   float lowerT = clamp((p.y-pip.y)/lowerSpan,0.0,1.0);
@@ -68,9 +69,7 @@ vec4 digit(vec2 p, vec4 f, vec4 joints, vec2 root) {
   float side = clamp((p.x-pip.x)/r,-1.0,1.0);
   float along = (p.y-pip.y)/r + 0.13*side*side - 0.07*side;
   float folds = sin(along*29.0)*exp(-along*along*15.0)*(1.0-side*side);
-  float crown = (p.y-dip.y)/upperSpan;
-  finger.z += 0.35*along*exp(-3.2*along*along) + 0.095*folds
-              + 0.46*crown*exp(-2.2*crown*crown);
+  finger.z += 0.45*along*exp(-3.2*along*along) + 0.095*folds;
   return finger;
 }
 
@@ -106,43 +105,57 @@ vec2 relief(vec2 p, vec2 root) {
   return bump + 0.30*cord*vec2(1.0,-slope);
 }
 
-// The nail plate follows the axis between the pad and distal joint.
-// Its width is anatomical, its length foreshortens with the last bone.
-vec3 nailSurface(vec3 skin, vec2 p, vec4 f, vec2 dip) {
-  vec2 axis = dip - f.xy;
-  float span = max(1.0, length(axis));
-  vec2 dir = axis/span;
-  vec2 q = p-f.xy;
-  float x = dot(q,vec2(dir.y,-dir.x))/f.w;
-  float y = dot(q,dir)/span;
-  if (y < -1.2 || y > 2.0 || abs(x) > 1.1) return skin;
-  // A pair of shallow receding folds marks the hinge above the nail bed.
-  float seam = (y-0.99) + 0.14*x*x + 0.04*x;
-  float grooves = exp(-seam*seam*190.0)
-      + 0.53*exp(-190.0*(seam-0.15)*(seam-0.15));
-  float knuckle = exp(-13.0*(seam-0.18)*(seam-0.18));
-  float across = 1.0-smoothstep(0.35,0.82,abs(x));
-  skin = skin*(1.0-0.19*grooves*across) + 0.058*knuckle*across;
-  if (y > 0.85) return skin;
-
-  // Light falls off across the curled end as it turns towards the string.
-  skin *= 1.0 - 0.19*(1.0-smoothstep(-0.54,0.85,y))*across;
-
-  // Rounded free edge, broader cuticle, shaded lateral nail folds.
-  float v = (y-0.12)/0.43;
-  float u = (x+0.026)/(0.495-0.022*v);
-  v += 0.10*u*u;
+// Screen-local surface around the last joint. The round knuckle rolls
+// into the receding shaft. Its normal turns away from the viewer as the
+// pad approaches the string. The nail shares that surface and its light.
+vec3 curledTip(vec2 p, vec4 f, vec2 dip, float projected, float press, float rim) {
+  vec2 scale = vec2(1.0,uVertical)/f.w;
+  vec2 axis = (dip-f.xy)*scale;
+  vec2 along = normalize(axis);
+  vec2 across = vec2(along.y,-along.x);
+  vec2 q = (p-dip)*scale;
+  float x = dot(q,across);
+  float y = dot(q,along);
+  float span = length(axis);
+  float pitch = sqrt(max(0.0,1.0-projected*projected));
+  float t = -y-0.16*x*x;
+  float roll = smoothstep(-0.28,1.06,t);
+  float radius = mix(0.93,0.79,smoothstep(0.0,1.0,t/span));
+  float sx = clamp(x/radius,-1.0,1.0);
+  float sy = mix(0.27,-pitch,roll);
+  sy = mix(sy,-1.0,smoothstep(0.79*pitch,0.80,t-span));
+  vec2 profile = vec2(sy,sqrt(max(0.0,1.0-sy*sy)))*sqrt(max(0.0,1.0-sx*sx));
+  vec3 n = vec3(sx*across+profile.x*along,profile.y);
+  vec3 key = vec3(-0.415,-0.09,0.905);
+  float light = max(0.0,dot(n,key));
+  float glint = pow(light,12.0);
+  vec3 dye = mix(vec3(0.305,0.352,0.407),uColor*0.91,press);
+  vec3 col = dye*(0.43+0.69*light);
+  col += vec3(0.14,0.15,0.18)*glint;
+  col *= 1.0-0.17*roll;
+  col += vec3(0.55,0.65,0.77)*(0.13+0.07*roll)*rim;
+  float seam = t-0.07+0.04*x;
+  float dome = exp(-6.0*seam*seam-2.7*x*x);
+  col += vec3(0.047,0.055,0.067)*dome;
+  float grooves = exp(-seam*seam*250.0)
+      + 0.56*exp(-200.0*(seam-0.14)*(seam-0.14));
+  col *= 1.0-0.125*grooves*(1.0-smoothstep(0.33,0.82,abs(x)));
+  // Offset the nail bed to the outer surface then foreshorten its length.
+  float v = (0.43*span+0.76*pitch+y)/(0.555*projected);
+  if (abs(v) > 1.65) return col;
+  float u = (x+0.02)/(0.49-0.025*v);
+  if (abs(u) > 1.6) return col;
+  v -= 0.21*u*u;
   vec2 a = abs(vec2(u,v));
-  float d = a.x*a.x*a.x+pow(a.y,2.6);
-  float mask = 1.0-smoothstep(0.81,1.13,d);
-  float recess = 1.0-smoothstep(0.99,2.1,d);
-  skin *= 1.0-0.23*recess;
-  float shine = exp(-9.0*(u+0.32)*(u+0.32));
-  vec3 nail = mix(skin,vec3(0.86,0.89,0.96),0.43);
-  nail *= 1.0-0.16*u*u-0.09*v;
-  nail += 0.075*shine*(1.0-0.5*v*v);
-  nail += 0.14*(1.0-smoothstep(-0.91,-0.71,v));
-  return mix(skin,nail,mask);
+  float d = pow(a.x,2.75)+pow(a.y,2.6);
+  float fold = exp(-3.4*(d-1.11)*(d-1.11));
+  col *= 1.0-0.12*fold;
+  float mask = 1.0-smoothstep(0.76,1.16,d);
+  float shine = exp(-7.0*(u+0.28)*(u+0.28));
+  vec3 plate = mix(col,vec3(0.73,0.80,0.88),0.195)*(0.94+0.08*v-0.21*u*u);
+  plate += 0.049*shine*(1.0-0.55*v*v);
+  plate += 0.079*(1.0-smoothstep(-0.9,-0.65,v));
+  return mix(col,plate,mask);
 }
 
 void main() {
@@ -187,18 +200,33 @@ void main() {
   col += 0.045*uColor*contact;
   float highlight = 1.0-smoothstep(0.0,60.0,abs(y-27.0));
   col += vec3(0.035,0.039,0.042)*highlight;
-  // Evaluate the visible plate only, including when fingers overlap.
+  // Shade the finger at the front only, even when fingers overlap.
+  float tip = 0.0;
   if (y < -20.0) {
-    if (a.x <= min(b.x,min(c.x,d.x))) {
-      col = nailSurface(col,p,uF0,uJ0.zw);
-    } else if (b.x <= min(c.x,d.x)) {
-      col = nailSurface(col,p,uF1,uJ1.zw);
-    } else if (c.x <= d.x) {
-      col = nailSurface(col,p,uF2,uJ2.zw);
-    } else {
-      col = nailSurface(col,p,uF3,uJ3.zw);
+    vec4 f = uF0;
+    vec2 dip = uJ0.zw;
+    float foreshorten = uForeshorten.x;
+    if (b.x < a.x) {
+      f = uF1;
+      dip = uJ1.zw;
+      foreshorten = uForeshorten.y;
+    }
+    if (c.x < min(a.x,b.x)) {
+      f = uF2;
+      dip = uJ2.zw;
+      foreshorten = uForeshorten.z;
+    }
+    if (d.x < min(min(a.x,b.x),c.x)) {
+      f = uF3;
+      dip = uJ3.zw;
+      foreshorten = uForeshorten.w;
+    }
+    tip = 1.0 - smoothstep(0.35,1.32,(p.y-dip.y)/f.w);
+    if (tip > 0.0) {
+      vec3 endColor = curledTip(p,f,dip,foreshorten,contact,rim);
+      col = mix(col,endColor,tip);
     }
   }
-  float opacity = coverage * (0.79 + 0.12*contact);
+  float opacity = coverage * mix(0.79 + 0.12*contact,0.96,tip);
   fragColor = vec4(min(col,vec3(1.0))*opacity,opacity);
 }
