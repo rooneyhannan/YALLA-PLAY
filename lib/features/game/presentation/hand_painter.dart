@@ -510,15 +510,16 @@ class HandPainter extends CustomPainter {
       final r = f.radius;
       final pad = f.pad;
       final edge = Offset(r, 0);
-      final upper = edge * .93;
-      final cap = edge * .79;
+      // Widths mirror kDip and kPad in fretting_hand.frag.
+      final upper = edge * .79;
+      final cap = edge * .66;
       final p = Path()
         ..moveTo(root.dx - r, root.dy)
         ..lineTo(f.pip.dx - r, f.pip.dy + 6)
         ..quadraticBezierTo(f.pip.dx - r, f.pip.dy, (f.dip - upper).dx, f.dip.dy)
         ..lineTo(pad.dx - cap.dx, pad.dy)
-        ..cubicTo(pad.dx - cap.dx, pad.dy - 1.242*r,
-            pad.dx + cap.dx, pad.dy - 1.242*r, pad.dx + cap.dx, pad.dy)
+        ..cubicTo(pad.dx - cap.dx, pad.dy - 1.054*r,
+            pad.dx + cap.dx, pad.dy - 1.054*r, pad.dx + cap.dx, pad.dy)
         ..lineTo((f.dip + upper).dx, f.dip.dy)
         ..quadraticBezierTo(f.pip.dx + r, f.pip.dy, f.pip.dx + r, f.pip.dy + 6)
         ..lineTo(root.dx + r, root.dy)
@@ -527,7 +528,7 @@ class HandPainter extends CustomPainter {
       final body = Color.lerp(mid, tint, f.press)!;
       final center = Color.lerp(body, _silver, .12 + .15*curl)!;
       final shade = Color.lerp(body, const Color(0xff09121d), .05+.22*curl)!;
-      final top = pad.dy - .93*r;
+      final top = pad.dy - .79*r;
       double at(double y) => ((y-top)/(root.dy-top)).clamp(0.0,1.0).toDouble();
       c.drawPath(p, Paint()..shader = ui.Gradient.linear(
         Offset(0, top), Offset(0, root.dy),
@@ -558,8 +559,8 @@ class HandPainter extends CustomPainter {
       ..color = const Color(0x410a1320)
       ..strokeWidth = 1.15;
     for (final y in [span - .07*r, span - .21*r]) {
-      c.drawPath(Path()..moveTo(-.62*r, y-2)
-          ..quadraticBezierTo(0, y+1.6, .62*r, y-2), crease);
+      c.drawPath(Path()..moveTo(-.52*r, y-2)
+          ..quadraticBezierTo(0, y+1.6, .52*r, y-2), crease);
     }
     c.restore();
   }

@@ -21,6 +21,11 @@ uniform vec4 uPitch;
 uniform float uVertical;
 out vec4 fragColor;
 
+// Match the vector outline. Narrow the pad across the finger only,
+// preserving its depth and projected reach at string contact.
+const float kDip = 0.79;
+const float kPad = 0.66;
+
 // Surface sample: signed silhouette distance, projected normal and tint.
 // Taper each phalanx independently, with rounded ends at both joints.
 vec4 bone(vec2 p, vec2 a, vec2 b, float ra, float rb, float tint) {
@@ -46,11 +51,11 @@ vec4 digit(vec2 p, vec4 f, vec4 joints, vec2 root, float pitch) {
   vec2 dip = joints.zw;
   vec2 pad = f.xy;
   vec4 lower = bone(p,root,pip,1.04*r,0.98*r,f.z);
-  vec4 middle = bone(p,pip,dip,0.98*r,0.93*r,f.z);
+  vec4 middle = bone(p,pip,dip,0.98*r,kDip*r,f.z);
   vec2 q = p;
-  q.y -= (1.0-uVertical)*min(0.0,p.y-pad.y);
-  vec4 endPad = bone(q,dip,pad,0.93*r,0.79*r,f.z);
-  vec4 finger = mergeSkin(mergeSkin(lower,middle,r*0.31),endPad,r*0.2);
+  q.y -= (1.0-uVertical*kPad/0.79)*min(0.0,p.y-pad.y);
+  vec4 endPad = bone(q,dip,pad,kDip*r,kPad*r,f.z);
+  vec4 finger = mergeSkin(mergeSkin(lower,middle,r*0.31),endPad,r*0.045);
   // Pixels beyond this finger's blend radius only need its distance.
   if (finger.x > 18.0) return finger;
   // Soft change in reflected light over the middle knuckle and the
@@ -63,7 +68,7 @@ vec4 digit(vec2 p, vec4 f, vec4 joints, vec2 root, float pitch) {
   float middleSpan = max(14.0, pip.y-dip.y);
   float lowerT = clamp((p.y-pip.y)/lowerSpan,0.0,1.0);
   float middleT = clamp((p.y-dip.y)/middleSpan,0.0,1.0);
-  float waist = 4.0*(lowerT*(1.0-lowerT) + middleT*(1.0-middleT));
+  float waist = 4.0*(lowerT*(1.0-lowerT) + middleT*middleT*(1.0-middleT));
   finger.x += r*0.058*waist;
   finger.y *= 1.0+0.065*waist;
   float side = clamp((p.x-pip.x)/r,-1.0,1.0);
@@ -119,7 +124,7 @@ vec3 curledTip(vec2 p, vec4 f, vec2 dip, float pitch, float press, float rim) {
   float span = length(axis);
   float t = -y-0.16*x*x;
   float roll = smoothstep(-0.28,1.06,t);
-  float radius = mix(0.93,0.79,smoothstep(0.0,1.0,t/span));
+  float radius = mix(kDip,kPad,clamp(t/span,0.0,1.0));
   float sx = clamp(x/radius,-1.0,1.0);
   float sy = mix(0.22,-pitch,roll);
   sy = mix(sy,-1.0,smoothstep(0.79*max(0.0,pitch),0.80,t-span));
