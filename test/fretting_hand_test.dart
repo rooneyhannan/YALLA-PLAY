@@ -1,75 +1,120 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/features/game/presentation/hand_painter.dart';
 
 void main() {
-  test(
-    'the pressing fingertip of the picture lands on its fret and string',
-    () {
-      for (var position = 1; position <= 12; position++) {
-        for (var s = 1; s <= 6; s++) {
-          for (var finger = 1; finger <= 4; finger++) {
-            final pose = HandPose.at((
-              position: position,
-              string: s,
-              finger: finger,
-            ));
-            final view = NeckView(pose.position, pose.position);
-            final layers = handLayers(pose, view);
-            expect(
-              layers.fold<double>(0, (a, l) => a + l.opacity),
-              closeTo(1, 1e-9),
-            );
-            for (final layer in layers) {
-              final sprite = HandSprite.all[layer.sprite];
-              expect(sprite.finger, finger);
-              final rect = HandPainter.pictureRect(layer);
-              final tip = rect.topLeft + sprite.contact * layer.scale;
-              final target = HandPainter.onScreen(
-                Offset(
-                  view.contactX(finger - 1),
-                  HandPainter.stringY(s.toDouble()),
-                ),
-              );
-              expect((tip - target).distance, lessThan(1e-6));
-            }
-          }
+  double length(Joint a, Joint b) {
+    final x = b.x-a.x, y = b.y-a.y, z = b.z-a.z;
+    return math.sqrt(x*x+y*y+z*z);
+  }
+
+  double bend(Joint a, Joint b, Joint c) {
+    final u = length(a,b), v = length(b,c), d = length(a,c);
+    return math.acos(((d*d-u*u-v*v)/(2*u*v)).clamp(-1.0,1.0))*180/math.pi;
+  }
+
+  double projected(Joint a, Joint b) {
+    final x = b.x - a.x;
+    final y = (b.y-a.y)*math.cos(NeckView.elevation) +
+        (b.z-a.z)*math.sin(NeckView.elevation);
+    return math.sqrt(x*x+y*y);
+  }
+
+  HandRig check(HandPose pose, double follow) {
+    final view = NeckView(pose.position, follow);
+    final rig = HandRig(pose,view);
+    expect(pose.pressure.where((p) => p > 0).length, lessThanOrEqualTo(1));
+    for (var i = 0; i < 4; i++) {
+      final f = rig.fingers[i];
+      final (a,b,c) = HandRig.lengths[i];
+      expect(length(f.root,f.pip),closeTo(a,1e-7));
+      expect(length(f.pip,f.dip),closeTo(b,1e-7));
+      expect(length(f.dip,f.pad),closeTo(c,1e-7));
+      expect(projected(f.pip,f.dip), closeTo(b, 1e-7));
+      final lift = 1-pose.pressure[i];
+      expect(f.pad.z-.79*f.radius, inInclusiveRange(16*lift-1e-7,25*lift+1e-7));
+      if (pose.pressure[i] == 1) {
+        expect(rig.wrist.dx+f.pad.x,closeTo(view.contactX(i),1e-7));
+        expect(rig.wrist.dy+f.pad.y,closeTo(HandPainter.stringY(pose.string),1e-7));
+      }
+    }
+    return rig;
+  }
+
+  test('five frets on all strings keep each phalanx rigid and open the joints', () {
+    for (var fret = 1; fret <= 5; fret++) {
+      final finger = math.min(4,fret);
+      var pip = 180.0, dip = 180.0;
+      for (var s = 1; s <= 6; s++) {
+        final stop = handStops([(fret: fret, string: s, finger: finger)]).single;
+        final pose = HandPose.at(stop);
+        final rig = check(pose,1);
+        final f = rig.fingers[finger-1];
+        final p = bend(f.root,f.pip,f.dip), d = bend(f.pip,f.dip,f.pad);
+        expect(p,lessThan(pip));
+        expect(d,lessThan(dip));
+        pip = p;
+        dip = d;
+        if (s == 6) {
+          expect(p,inExclusiveRange(3,18));
+          expect(d,inExclusiveRange(3,18));
         }
       }
-    },
-  );
-
-  test(
-    'ring and little finger reach the bass strings with the far picture',
-    () {
-      HandLayer only(int finger, int string) {
-        final pose = HandPose.at((position: 1, string: string, finger: finger));
-        return handLayers(pose, NeckView(1, 1)).single;
-      }
-
-      expect(HandSprite.all[only(3, 1).sprite].name, 'f3');
-      expect(HandSprite.all[only(3, 6).sprite].name, 'f3_low');
-      expect(HandSprite.all[only(4, 2).sprite].name, 'f4');
-      expect(HandSprite.all[only(4, 5).sprite].name, 'f4_low');
-      expect(HandSprite.all[only(1, 6).sprite].name, 'f1');
-    },
-  );
-
-  test('an open string shows the resting hand without a lit finger', () {
-    final pose = HandPose.at((position: 3, string: 2, finger: 0));
-    final layers = handLayers(pose, NeckView(3, 3));
-    expect(layers.single.press, 0);
-    expect(layers.single.opacity, 1);
+    }
   });
 
-  test('pictures cross-fade while the hand moves to another finger', () {
-    final a = HandPose.at((position: 1, string: 1, finger: 1));
-    final b = HandPose.at((position: 5, string: 4, finger: 2));
-    final mid = HandPose.blend(a, b, .5);
-    final layers = handLayers(mid, NeckView(mid.position, mid.position));
-    expect(layers.length, 2);
-    expect(layers.fold<double>(0, (a, l) => a + l.opacity), closeTo(1, 1e-9));
-    expect(mid.pressure, [0, 0, 0, 0]);
+  test('visible outer links shorten towards the treble strings', () {
+    for (var i = 0; i < 4; i++) {
+      var lastBase = 0.0, lastTip = 0.0;
+      for (var s = 1; s <= 6; s++) {
+        final rig = check(HandPose.at((position: 1,string: s,finger: i+1)),1);
+        final f = rig.fingers[i];
+        final base = projected(f.root,f.pip) - 20;
+        final middle = projected(f.pip,f.dip);
+        final tip = projected(f.dip,f.pad) + .79*f.radius;
+        expect(base,greaterThan(lastBase));
+        expect(tip,greaterThan(lastTip));
+        expect(tip,lessThan(middle));
+        if (s == 6) {
+          expect(base,closeTo(middle,.5));
+        } else {
+          expect(base,lessThan(middle));
+        }
+        lastBase = base;
+        lastTip = tip;
+      }
+    }
+  });
+
+  test('returning to a note does not hold a second string', () {
+    final poses = HandPose.sequence([
+      for (final k in [1,3,1,0]) (position: 1, string: 2, finger: k),
+    ]);
+    expect(poses[1].pressure,[0,0,1,0]);
+    expect(poses[2].pressure,[1,0,0,0]);
+    for (final p in poses) {
+      check(p,1);
+    }
+    final left = check(poses[1],1), right = check(poses[0],1);
+    expect(left.fingers[1].pad.x,lessThan(right.fingers[1].pad.x));
+  });
+
+  test('crossing six strings lifts clear even during an interrupted shift', () {
+    for (var i = 1; i <= 4; i++) {
+      final a = HandPose.at((position: 1, string: 1, finger: i));
+      final b = HandPose.at((position: 11, string: 6, finger: i));
+      final c = HandPose.at((position: 3, string: 3, finger: 5-i));
+      final mid = HandPose.blend(a,b,.5);
+      expect(mid.pressure,[0,0,0,0]);
+      expect(HandPose.blend(mid,c,0),same(mid));
+      for (var step = 0; step <= 16; step++) {
+        final moving = HandPose.blend(a,b,step/16);
+        check(moving,1);
+        check(HandPose.blend(moving,c,.35),11);
+      }
+    }
   });
 
   test('open strings preserve the last position and release all fingers', () {
@@ -83,61 +128,49 @@ void main() {
     expect(HandPose.at(stops.last).pressure, [0, 1, 0, 0]);
   });
 
-  test(
-    'both outer fingers stay on screen during a shift in either direction',
-    () {
-      for (final follow in [1.0, 7.0, 19.0]) {
-        for (var p = 1.0; p <= 22; p += .125) {
-          final view = NeckView(p, follow);
-          expect(view.contactX(0), lessThan(490));
-          expect(view.contactX(3), greaterThan(30));
-          for (var i = 0; i < 4; i++) {
-            expect(
-              view.contactX(i),
-              inExclusiveRange(view.wire(p + i), view.wire(p + i - 1)),
-            );
-          }
+  test('both outer fingers stay on screen during a shift in either direction', () {
+    for (final follow in [1.0, 7.0, 19.0]) {
+      for (var p = 1.0; p <= 22; p += .125) {
+        final view = NeckView(p, follow);
+        expect(view.contactX(0), lessThan(490));
+        expect(view.contactX(3), greaterThan(30));
+        for (var i = 0; i < 4; i++) {
+          expect(view.contactX(i), inExclusiveRange(view.wire(p+i), view.wire(p+i-1)));
         }
       }
-    },
-  );
+    }
+    final atRest = NeckView(7, 7).center;
+    expect(NeckView(7, 4).center, lessThan(atRest - 60));
+    expect(NeckView(7, 10).center, greaterThan(atRest + 60));
+  });
 
-  testWidgets('a shift interpolates then settles on the requested string', (
-    tester,
-  ) async {
+  testWidgets('a shift interpolates then settles on the requested string', (tester) async {
     Future<void> draw(int position, int string) => tester.pumpWidget(
-      MaterialApp(
-        home: Center(
-          child: SizedBox(
-            width: 240,
-            height: 153,
-            child: FrettingHand(
-              target: HandPose.at((
-                position: position,
-                string: string,
-                finger: 3,
-              )),
-              duration: const Duration(milliseconds: 100),
-              glow: 1,
-            ),
-          ),
+      MaterialApp(home: Center(child: SizedBox(
+        width: 240, height: 153,
+        child: FrettingHand(
+          target: HandPose.at((position: position, string: string, finger: 3)),
+          duration: const Duration(milliseconds: 100), glow: 1,
         ),
-      ),
+      ))),
     );
-    HandPainter painter() =>
-        tester
-                .widget<CustomPaint>(find.byKey(const ValueKey('finger-hand')))
-                .painter!
-            as HandPainter;
+    HandPose read() => (tester.widget<CustomPaint>(
+      find.byKey(const ValueKey('finger-hand')),
+    ).painter! as HandPainter).pose;
     await draw(1, 6);
     await draw(8, 1);
     await tester.pump(const Duration(milliseconds: 50));
-    expect(painter().pose.position, inExclusiveRange(1, 8));
+    expect(read().position, inExclusiveRange(1, 8));
     await tester.pump(const Duration(milliseconds: 60));
-    expect(painter().pose.position, 8);
-    expect(painter().follow, lessThan(8));
+    final moving = tester.widget<CustomPaint>(
+      find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter;
+    expect(moving.pose.position, 8);
+    expect(moving.follow, lessThan(8));
     await tester.pumpAndSettle();
-    expect(painter().follow, 8);
-    expect(painter().pose.string, 1);
+    final still = tester.widget<CustomPaint>(
+      find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter;
+    expect(still.follow, 8);
+    expect(read().position, 8);
+    expect(read().string, 1);
   });
 }
