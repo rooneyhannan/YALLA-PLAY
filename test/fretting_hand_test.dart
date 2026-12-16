@@ -144,6 +144,29 @@ void main() {
     expect(NeckView(7, 10).center, greaterThan(atRest + 60));
   });
 
+  test('player sees the high E beyond the bass E and the index on the left', () {
+    for (var fret=1; fret<=5; fret++) {
+      final i=math.min(fret,4)-1;
+      for (var string=1; string<=6; string++) {
+        final pose=HandPose.at((position:fret-i, string:string, finger:i+1));
+        final s=PlayerView(pose,1);
+        final pad=s.fingers[i];
+        expect(s.contactY, 132+13.6*(string-1));
+        expect(s.contactY-pad.pad.dy,closeTo(.48*pad.radius,1e-6));
+        double wire(int n)=>PlayerView.screenX(
+            s.origin+510-s.view.wire(n.toDouble()),s.contactY);
+        expect(pad.pad.dx,inExclusiveRange(wire(fret-1),wire(fret)));
+        for(var j=0;j<4;j++) {
+          final f=s.fingers[j];
+          expect(f.pressure,j==i?1.0:0.0);
+          expect(f.pip.dy,lessThan(f.dip.dy));
+          expect(f.dip.dy,lessThan(f.pad.dy));
+          if(j>0) expect(f.pad.dx,greaterThan(s.fingers[j-1].pad.dx));
+        }
+      }
+    }
+  });
+
   testWidgets('a shift interpolates then settles on the requested string', (tester) async {
     Future<void> draw(int position, int string) => tester.pumpWidget(
       MaterialApp(home: Center(child: SizedBox(
