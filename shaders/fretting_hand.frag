@@ -107,7 +107,7 @@ vec2 relief(vec2 p, vec2 root) {
 
 // Screen-local surface around the last joint. The round knuckle rolls
 // into the receding shaft. Its normal turns away from the viewer as the
-// pad approaches the string. The nail shares that surface and its light.
+// pad approaches the string.
 vec3 curledTip(vec2 p, vec4 f, vec2 dip, float projected, float press, float rim) {
   vec2 scale = vec2(1.0,uVertical)/f.w;
   vec2 axis = (dip-f.xy)*scale;
@@ -140,22 +140,7 @@ vec3 curledTip(vec2 p, vec4 f, vec2 dip, float projected, float press, float rim
   float grooves = exp(-seam*seam*250.0)
       + 0.56*exp(-200.0*(seam-0.14)*(seam-0.14));
   col *= 1.0-0.125*grooves*(1.0-smoothstep(0.33,0.82,abs(x)));
-  // Offset the nail bed to the outer surface then foreshorten its length.
-  float v = (0.43*span+0.76*pitch+y)/(0.555*projected);
-  if (abs(v) > 1.65) return col;
-  float u = (x+0.02)/(0.49-0.025*v);
-  if (abs(u) > 1.6) return col;
-  v -= 0.21*u*u;
-  vec2 a = abs(vec2(u,v));
-  float d = pow(a.x,2.75)+pow(a.y,2.6);
-  float fold = exp(-3.4*(d-1.11)*(d-1.11));
-  col *= 1.0-0.12*fold;
-  float mask = 1.0-smoothstep(0.76,1.16,d);
-  float shine = exp(-7.0*(u+0.28)*(u+0.28));
-  vec3 plate = mix(col,vec3(0.73,0.80,0.88),0.195)*(0.94+0.08*v-0.21*u*u);
-  plate += 0.049*shine*(1.0-0.55*v*v);
-  plate += 0.079*(1.0-smoothstep(-0.9,-0.65,v));
-  return mix(col,plate,mask);
+  return col;
 }
 
 void main() {

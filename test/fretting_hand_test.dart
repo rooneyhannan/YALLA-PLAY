@@ -43,15 +43,12 @@ void main() {
           expect(k, inExclusiveRange(.45, .60));
           expect(k, greaterThan(previous));
           previous = k;
-          final pitch = math.sqrt(1 - k*k);
-          final center = .57 * shaft.distance - .76 * r * pitch;
-          final half = .555 * r * k;
-          expect(center - half, greaterThan(-.79 * r));
-          expect(center + half, lessThan(shaft.distance - .21 * r));
-          if (down == 1) {
-            expect((pad.dy - target.dy) * vertical + center - half,
-                greaterThan(0));
-          }
+          // Check that the joint folds stay clear of the pad center.
+          expect(shaft.distance - .21 * r, greaterThan(.65 * r));
+          final depth = 1.91 * r;
+          final lean = dip.dy - pad.dy - math.tan(NeckView.elevation) * depth;
+          final length = math.sqrt(depth*depth + lean*lean + lateral*lateral);
+          expect(shaft.distance, closeTo(k * length, 1e-8));
         }
       }
     }

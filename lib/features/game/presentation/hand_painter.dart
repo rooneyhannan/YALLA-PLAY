@@ -616,13 +616,13 @@ class HandPainter extends CustomPainter {
           Color(0x2ce3edf9), Color(0x00ffffff)],
         const [0, .35, .63, 1],
       ));
-      _vectorNail(c, f);
+      _vectorJointCreases(c, f);
       c.restore();
     }
   }
 
   // Local Y runs from the pad towards the last joint, as in the shader.
-  void _vectorNail(Canvas c, _Digit finger) {
+  void _vectorJointCreases(Canvas c, _Digit finger) {
     final delta = finger.dip - finger.pad;
     final vertical = math.cos(NeckView.elevation);
     final axis = Offset(delta.dx, delta.dy * vertical);
@@ -640,17 +640,6 @@ class HandPainter extends CustomPainter {
       c.drawPath(Path()..moveTo(-.62*r, y-2)
           ..quadraticBezierTo(0, y+1.6, .62*r, y-2), crease);
     }
-    final k = finger.projection;
-    c.translate(0, .57 * span - .76 * r * math.sqrt(1 - k*k));
-    final nail = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: Offset.zero, width: .98*r, height: 1.11*r*k),
-      Radius.circular(.24*r),
-    );
-    c.drawRRect(nail, Paint()..shader = ui.Gradient.linear(
-      Offset(-.5*r, 0), Offset(.5*r, 0),
-      const [Color(0x205e7083), Color(0x42e2ebf5), Color(0x30748594)],
-      const [0, .35, 1],
-    ));
     c.restore();
   }
 
