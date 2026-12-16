@@ -466,7 +466,7 @@ class HandPainter extends CustomPainter {
     }
     c.drawLine(pt(-20,scene.contactY),pt(540,scene.contactY),
       Paint()..color=tint..strokeWidth=2.3);
-    link(pt(x-100,223),pt(x-51,254),21,palm);
+    link(pt(x-108,221),pt(x-55,254),15.5,palm);
     for(final f in scene.fingers.reversed) {
       final color = Color.lerp(const Color(0xffc3c4cf),tint,.56*f.pressure)!;
       final dip=PlayerView.tilt(f.dip), pad=PlayerView.tilt(f.pad);

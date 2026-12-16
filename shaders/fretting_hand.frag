@@ -128,15 +128,22 @@ vec3 board(vec3 bg,vec2 p) {
 
 vec3 thumb(vec3 bg,vec2 p) {
   vec2 q=p-vec2(uPalm.x-92.0,230.0+1.6*(uPalm.y-3.0));
-  vec2 t=vec2(q.x*.74+q.y*.673,-q.x*.673+q.y*.74);
-  float d=capsule(t,vec2(-9.0,1.0),vec2(17.0,-3.0),17.7,23.0);
-  d=softMin(d,capsule(q,vec2(15.0,16.0),vec2(53.0,26.0),23.5,26.5),17.0);
-  float mask=fillAt(d)*(1.0-smoothstep(12.0,59.0,q.x));
-  float bright=.49+.19*exp(-sq((t.y+11.0)/10.0))-.05*sin(.12*t.y)+.047*exp(-sq((t.x+7.0)/10.0));
-  float nail=length((t-vec2(-10.0,11.8))/vec2(14.0,4.9))-1.0;
-  bright+=.133*exp(-sq(nail/.28))+.081*(1.0-smoothstep(-.4,.05,nail));
-  bright+=.025*sin(.29*t.x+.027*sq(t.y))*exp(-sq((t.x-15.0)/8.0));
-  bright+=.17*exp(-abs(d)*.29)+.034*exp(-sq((t.x-11.0)/2.2));
+  // Shallow slope at the pad, steeper at the joint. The narrow end
+  // projects beyond the thenar mound without changing the palm outline.
+  vec2 t=vec2(dot(q,vec2(.848,.53)),dot(q,vec2(-.53,.848)));
+  float tip=capsule(t,vec2(-19.0,.8),vec2(3.0,-1.7),12.0,17.1);
+  float joint=capsule(q,vec2(3.4,1.3),vec2(14.0,19.5),16.2,17.1);
+  float d=softMin(tip,joint,9.0);
+  d=softMin(d,capsule(q,vec2(16.0,20.0),vec2(52.0,27.0),17.0,24.5),12.5);
+  float mask=fillAt(d)*(1.0-smoothstep(12.0,57.0,q.x));
+  float side=t.y-.26*max(0.0,t.x-5.0);
+  float bright=.468+.17*exp(-sq((side+8.8)/7.6))-.046*sin(.18*side);
+  bright+=.103*exp(-sq((t.x+17.0)/10.0)-sq((side+5.0)/7.2));
+  float nail=length((t-vec2(-16.5,9.4))/vec2(12.3,4.1))-1.0;
+  bright+=.12*exp(-sq(nail/.27))+.079*(1.0-smoothstep(-.4,.05,nail));
+  float crease=t.x+.018*sq(t.y-3.0)-9.0;
+  bright+=.035*sin(.73*crease)*exp(-sq(crease/5.2)-sq((t.y-6.0)/9.0));
+  bright+=.158*exp(-abs(d)*.31)+.063*exp(-sq((t.x-25.0)/6.7));
   return mix(bg,vec3(.975,.983,1.055)*bright,mask);
 }
 // Tangent frame of a curved finger. The bend is distributed over a soft
