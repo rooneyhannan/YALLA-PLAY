@@ -63,10 +63,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
-  shaders:
-    - shaders/fretting_hand.frag
   assets:
     - assets/design/
+    - assets/hand/
     - assets/songs/
   fonts:
     - family: IBM Plex Sans Arabic
