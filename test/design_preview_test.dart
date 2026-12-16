@@ -28,6 +28,8 @@ void main() {
       ('prepare', 1.0, ready),
       ('1-1-3', 1.0, poses[1]),
       ('release', 1.0, HandPose.blend(poses[1], poses.last, .5)),
+      ('index-treble', 1.0, HandPose.at((position: 1, finger: 1, string: 1))),
+      ('middle-bass', 4.0, HandPose.at((position: 4, finger: 2, string: 6))),
       ('7-5-4', 5.0, HandPose.at((position: 7, finger: 4, string: 4))),
       ('7-7-3', 7.0, HandPose.at((position: 7, finger: 3, string: 5))),
     ]) {

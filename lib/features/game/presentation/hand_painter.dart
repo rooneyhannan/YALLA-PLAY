@@ -272,7 +272,9 @@ class NeckView {
   double get center => (contactX(0) + contactX(3)) / 2;
 }
 
-typedef _Digit = ({Offset tip, double press, double bend});
+typedef _Digit = ({
+  Offset tip, double press, double radius, Offset pip, Offset dip,
+});
 
 class HandPainter extends CustomPainter {
   final HandPose pose;
@@ -304,7 +306,7 @@ class HandPainter extends CustomPainter {
 
     final view = NeckView(pose.position, follow);
     // The wrist follows the position and camera only, never the active finger.
-    final base = Offset(view.center + 5, 254);
+    final base = Offset(view.center + 5, 282);
     final digits = [for (var i = 0; i < 4; i++) _digit(i, base, view)];
     var tint = const Color(0xffbe86ff);
     var amount = 0.0;
@@ -328,14 +330,35 @@ class HandPainter extends CustomPainter {
     canvas.restore();
   }
 
+  // Slightly oblique view across the knuckles. The string contacts stay
+  // fixed in neck space as the palm recedes toward the wrist.
+  static const _roots = [
+    Offset(78, -9), Offset(25, 0), Offset(-30, 6), Offset(-80, 5),
+  ];
+
   _Digit _digit(int i, Offset base, NeckView view) {
     final tip = pose.fingertip(i, view);
-    final root = (x: base.dx + const [78, 24, -30, -78][i],
-        y: base.dy + const [-3, 7, 10, 4][i], z: 8.0);
-    final joint = knuckle(root, (x: tip.dx, y: tip.dy, z: (1 - pose.contacts[i].down) * 34),
-        const [104.0, 113.0, 108.0, 98.0][i], const [.17, .18, .16, .14][i]);
-    return (tip: tip, press: pose.pressure[i],
-        bend: (joint.x - (root.x + tip.dx) * .5).clamp(2, 19).toDouble());
+    final root = base + _roots[i];
+    final radius = const [25.0, 26.0, 24.5, 20.5][i];
+    final down = pose.contacts[i].down;
+    final joint = knuckle(
+      (x: root.dx, y: root.dy, z: 8.0),
+      (x: tip.dx, y: tip.dy, z: (1 - down) * 34),
+      const [104.0, 113.0, 108.0, 98.0][i],
+      const [.17, .18, .16, .14][i],
+    );
+    // Limit lateral bow for a tightly curled finger on the treble strings.
+    final bend = (joint.x - (root.dx + tip.dx) * .5 + 5)
+        .clamp(6.0, math.min(20.0, (root.dy - tip.dy) * .155))
+        .toDouble() * const [.83, 1.0, 1.0, .76][i];
+    final pip = Offset.lerp(root, tip, .46)! + Offset(bend, 0);
+    // Project the last joint just behind the pad as it rolls into the
+    // neck. A held anchor stays curled when its highlight moves away.
+    final dip = tip + Offset(
+      .34 * bend + .09 * (root.dx - tip.dx),
+      radius * (1.22 - .18 * down),
+    );
+    return (tip: tip, press: pose.pressure[i], radius: radius, pip: pip, dip: dip);
   }
 
   void _hand(Canvas canvas, Offset base, List<_Digit> fingers, Color tint) {
@@ -355,9 +378,13 @@ class HandPainter extends CustomPainter {
       final k = 5 + 4*i;
       skin
         ..setFloat(k, f.tip.dx - base.dx)
-        ..setFloat(k+1, f.tip.dy)
+        ..setFloat(k+1, f.tip.dy - base.dy)
         ..setFloat(k+2, f.press)
-        ..setFloat(k+3, f.bend);
+        ..setFloat(k+3, f.radius)
+        ..setFloat(k+16, f.pip.dx - base.dx)
+        ..setFloat(k+17, f.pip.dy - base.dy)
+        ..setFloat(k+18, f.dip.dx - base.dx)
+        ..setFloat(k+19, f.dip.dy - base.dy);
     }
     canvas.drawRect(Rect.fromLTRB(base.dx - 195, 24, base.dx + 157, 380),
         Paint()..shader = skin);
@@ -369,7 +396,7 @@ class HandPainter extends CustomPainter {
     final thumb = Path()
       ..moveTo(42, 196)
       ..cubicTo(96, 182, 98, 114, 55, 65)
-      ..cubicTo(32, 27, 68, 11, 86, 34)
+      ..cubicTo(34, 30, 66, 16, 85, 37)
       ..cubicTo(102, 55, 136, 51, 133, 128)
       ..lineTo(133, 196)
       ..close();
@@ -445,9 +472,9 @@ class HandPainter extends CustomPainter {
     c.save();
     c.translate(base.dx, base.dy);
     c.drawPath(Path()..moveTo(-185,165)
-      ..quadraticBezierTo(-85,69,-103,17)
-      ..cubicTo(-119,-45,72,-75,102,-30)
-      ..quadraticBezierTo(118,34,52,66)
+      ..quadraticBezierTo(-85,69,-99,17)
+      ..cubicTo(-112,-20,72,-50,102,-18)
+      ..quadraticBezierTo(112,25,48,53)
       ..quadraticBezierTo(12,82,-23,174)..close(),
       Paint()..shader = ui.Gradient.linear(
         const Offset(-110, 22), const Offset(77, 89),
@@ -457,19 +484,26 @@ class HandPainter extends CustomPainter {
     c.restore();
     for (var i = 0; i < 4; i++) {
       final f = fingers[i];
-      final bottom = base + Offset(const [78.0,24.0,-30.0,-78.0][i], 0);
-      final top = f.tip + const Offset(0, 18);
-      final joint = (top+bottom)/2 + Offset(f.bend*1.7,0);
-      final r = i == 3 ? 22.0 : 26.0;
+      final root = base + _roots[i];
+      final r = f.radius;
+      final pad = f.tip + Offset(0, .61 * r);
+      final edge = Offset(r, 0);
+      final upper = edge * .89;
+      final cap = edge * .84;
       final p = Path()
-        ..moveTo(bottom.dx-r, bottom.dy)
-        ..quadraticBezierTo(joint.dx-r, joint.dy, top.dx-r*.8,top.dy)
-        ..cubicTo(top.dx-r*.8,top.dy-r,top.dx+r*.8,top.dy-r,top.dx+r*.8,top.dy)
-        ..quadraticBezierTo(joint.dx+r,joint.dy,bottom.dx+r,bottom.dy)
-        ..quadraticBezierTo(bottom.dx,bottom.dy+r*2,bottom.dx-r,bottom.dy);
-      c.drawPath(p, Paint()..shader = ui.Gradient.linear(top,bottom,
-        [Color.lerp(_silver,tint,f.press)!,Color.lerp(mid,tint,f.press*.8)!,mid],
-        const [0,.35,1]));
+        ..moveTo(root.dx - r, root.dy)
+        ..lineTo(f.pip.dx - r, f.pip.dy + 6)
+        ..quadraticBezierTo(f.pip.dx - r, f.pip.dy, (f.dip - upper).dx, f.dip.dy)
+        ..lineTo(pad.dx - cap.dx, pad.dy)
+        ..cubicTo(pad.dx - cap.dx, pad.dy - .81*r,
+            pad.dx + cap.dx, pad.dy - .81*r, pad.dx + cap.dx, pad.dy)
+        ..lineTo((f.dip + upper).dx, f.dip.dy)
+        ..quadraticBezierTo(f.pip.dx + r, f.pip.dy, f.pip.dx + r, f.pip.dy + 6)
+        ..lineTo(root.dx + r, root.dy)
+        ..quadraticBezierTo(root.dx, root.dy + 1.7*r, root.dx - r, root.dy);
+      c.drawPath(p, Paint()..shader = ui.Gradient.linear(pad, root,
+        [Color.lerp(_silver, tint, f.press)!,
+          Color.lerp(mid, tint, f.press * .8)!, mid], const [0, .35, 1]));
     }
   }
 
