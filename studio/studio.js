@@ -5,7 +5,7 @@ import {
   hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks,
 } from './transcribe.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
-import { readMelody } from './melody.js';
+import { coarse, readMelody } from './melody.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
 
@@ -115,7 +115,7 @@ async function openAudio(file, { asked = false, mode: given = null } = {}) {
         // bars, the grid comes from the melody, as for one voice.
         if (chosen.bars.length >= 2) {
           tempo = gridOf(chosen, 0, chosen.bars.length);
-          read = readMelody([{ notes: detected, ...tempo, beats: chosen.beats.filter((b) => b >= tempo.offset - 0.05) }],
+          read = readMelody([{ notes: detected, ...tempo, beats: chosen.beats.filter((b) => b >= tempo.offset - 0.05), posteriors: detected.posteriors }],
             { key: chosen.key, bars: chosen.bars.length, beatsPerBar });
         }
       } else {
@@ -133,7 +133,7 @@ async function openAudio(file, { asked = false, mode: given = null } = {}) {
           // The grid follows the beats heard, from the hook's first downbeat on.
           const pace = 60 / grid.bpm;
           const beats = chosen.beats.filter((b) => b >= start - 0.05 && b <= end + 1.5 * pace);
-          occurrences.push({ notes: heard.filter((n) => n.start >= start - 0.3 && n.start < end), ...grid,
+          occurrences.push({ notes: heard.filter((n) => n.start >= start - 0.3 && n.start < end), ...grid, posteriors: heard.posteriors,
             ...(beats.length >= hook.bars * beatsPerBar ? { beats } : {}) });
         }
         read = readMelody(occurrences, { key: chosen.key, bars: hook.bars, beatsPerBar });
@@ -689,19 +689,22 @@ async function recognize(all, from, to, label = null) {
   progress(0);
   const worker = new Worker(new URL(`./transcribe.worker.js${VERSION}`, import.meta.url), { type: 'module' });
   try {
-    const notes = await new Promise((resolve, reject) => {
+    const heard = await new Promise((resolve, reject) => {
       cancelRecognition = () => reject(Object.assign(new Error('Abgebrochen'), { cancelled: true }));
       let last = 0;
       worker.onmessage = ({ data }) => {
         if (data.engine) { engine = data.engine; progress(last); }
         else if (data.progress != null) progress((last = data.progress));
         else if (data.error) reject(new Error(data.error));
-        else resolve(withAttacks(data.notes, onsets));
+        else resolve({ notes: withAttacks(data.notes, onsets), posteriors: data.posteriors });
       };
       worker.onerror = (e) => reject(new Error(e.message || 'Die Notenerkennung konnte nicht starten.'));
       worker.postMessage({ samples }, [samples.buffer]);
     });
-    return from ? notes.map((n) => ({ ...n, start: n.start + from })) : notes;
+    const notes = from ? heard.notes.map((n) => ({ ...n, start: n.start + from })) : heard.notes;
+    // What the model heard frame by frame, for the melody reader.
+    if (heard.posteriors) notes.posteriors = { ...coarse(heard.posteriors), start: from };
+    return notes;
   } finally {
     worker.terminate();
   }
@@ -739,10 +742,16 @@ function melodyLines(song) {
 async function packed(song) {
   const r = (x) => Math.round(x * 1000) / 1000;
   const data = {
-    v: 1, key: song.analysis.key, beatsPerBar: song.analysis.beatsPerBar, bars: song.raw.bars,
+    v: 2, key: song.analysis.key, beatsPerBar: song.analysis.beatsPerBar, bars: song.raw.bars,
     occurrences: song.raw.occurrences.map((o) => ({
       offset: r(o.offset), bpm: r(o.bpm), beats: o.beats?.map(r),
       notes: o.notes.map((n) => [r(n.start), r(n.duration), n.midi, Math.round(n.amplitude * 100) / 100]),
+      // One hex digit a value, frame by frame: long runs of 0 pack small.
+      posteriors: o.posteriors && {
+        ...o.posteriors, start: r(o.posteriors.start),
+        sounding: Array.from(o.posteriors.sounding, (v) => v.toString(16)).join(''),
+        starting: Array.from(o.posteriors.starting, (v) => v.toString(16)).join(''),
+      },
     })),
   };
   try {
@@ -750,9 +759,9 @@ async function packed(song) {
     const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
     let text = '';
     for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return `\n\nRohdaten (yalla-raw/1, deflate+base64):\n${btoa(text).replace(/.{1,76}/g, '$&\n')}`;
+    return `\n\nRohdaten (yalla-raw/2, deflate+base64):\n${btoa(text).replace(/.{1,76}/g, '$&\n')}`;
   } catch {
-    return `\n\nRohdaten (yalla-raw/1, json):\n${JSON.stringify(data)}`;
+    return `\n\nRohdaten (yalla-raw/2, json):\n${JSON.stringify(data)}`;
   }
 }
 $('copy-report').addEventListener('click', async () => {

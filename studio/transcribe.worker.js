@@ -26,7 +26,18 @@ self.onmessage = async ({ data: { samples } }) => {
     }, (progress) => self.postMessage({ progress }));
     const notes = noteFramesToTime(addPitchBendsToNoteEvents(contours, outputToNotesPoly(frames, onsets, 0.5, 0.3, 11)))
       .map((n) => ({ start: n.startTimeSeconds, duration: n.durationSeconds, midi: n.pitchMidi, amplitude: n.amplitude }));
-    self.postMessage({ notes });
+    // What the model heard frame by frame, before notes were made of it:
+    // how likely each pitch sounds and starts (MIDI 48 … 88). Short and
+    // quiet notes a note needs to pass thresholds for still show here.
+    const pitches = 41, first = 48 - 21;
+    const sounding = new Float32Array(frames.length * pitches), starting = new Float32Array(frames.length * pitches);
+    for (let i = 0; i < frames.length; i++) {
+      for (let p = 0; p < pitches; p++) {
+        sounding[i * pitches + p] = frames[i][first + p];
+        starting[i * pitches + p] = onsets[i][first + p];
+      }
+    }
+    self.postMessage({ notes, posteriors: { sounding, starting, pitches, low: 48 } }, [sounding.buffer, starting.buffer]);
   } catch (error) {
     self.postMessage({ error: String(error?.message ?? error) });
   }

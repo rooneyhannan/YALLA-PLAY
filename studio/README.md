@@ -101,7 +101,7 @@ the hook suggestions with their bars and times, how many notes were heard and ke
 taken) as text to copy and send back with what was wrong. For a hook it adds the melody as read
 and as it stands in the editor now, one bar a line (`tick:note/length`), and the raw data: the
 notes Basic Pitch heard in every occurrence and the beats under them, deflated and in base64
-(`yalla-raw/1`). Correct the melody in the editor before copying, and the report carries the
+(`yalla-raw/2`), with what Basic Pitch heard frame by frame. Correct the melody in the editor before copying, and the report carries the
 truth beside what was heard; `node studio/test/raw.mjs report.txt` reads it again without the
 audio. The grid of each occurrence follows the beats heard, not one steady tempo.
 
@@ -121,7 +121,11 @@ in plain letters (Arabic spelt in Latin ones), as the format has no Unicode.
   in octaves over qanun, a voice over piano, a synth riff over strummed chords), and
   `test/basic_pitch_hooks.json` holds what Basic Pitch heard in their hooks, with their
   true melodies: `melody.test.mjs` measures the reading against them (F1 0.94 on average,
-  against 0.6–0.85 for the loudest line).
+  against 0.6–0.85 for the loudest line). Besides the notes, the reader takes what the
+  model heard frame by frame (how likely each pitch sounds and starts): notes shorter than
+  Basic Pitch's minimum (about 127 ms, longer than a sixteenth at 104 BPM) or too quiet to
+  pass its thresholds still count there. `test/posteriors_maqam.json.gz` holds them for
+  the sung maqam hooks (`basic_pitch_maqam.json`).
 - `gpread.js`: the `.gp` reader (ZIP, a small XML reader, the score, one track as a song).
 - `guitarpro.js`: the `.gp5` writer, byte for byte as PyGuitarPro writes version 5.10
   (`test/*.gp5` are its reference files).

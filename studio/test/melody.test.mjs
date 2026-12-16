@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { test } from 'node:test';
 import { align, readMelody } from '../melody.js';
 import { melodyTrack, quantize } from '../transcribe.js';
@@ -104,4 +105,26 @@ test('an ornamented maqam hook over a breathing tempo is read on its beats', () 
     assert.ok(onBeats >= 0.95, `${song.name}: F1 ${onBeats.toFixed(2)} on the beats`);
     assert.ok(steady >= 0.9, `${song.name}: F1 ${steady.toFixed(2)} on a steady grid`);
   }
+});
+
+// What Basic Pitch heard frame by frame in each occurrence of the maqam
+// hooks (coarse, as the Studio keeps it): short and quiet notes that
+// never became notes still count.
+const posteriors = JSON.parse(gunzipSync(readFileSync(new URL('./posteriors_maqam.json.gz', import.meta.url))));
+const hex = (text) => Uint8Array.from(text, (c) => parseInt(c, 16));
+const withPosteriors = (song) => song.occurrences.map((o, k) => {
+  const p = posteriors[`${song.name}-${k}`];
+  return { ...o, posteriors: { ...p, sounding: hex(p.sounding), starting: hex(p.starting) } };
+});
+
+test('what the model heard frame by frame reads the melody better than its notes alone', () => {
+  let alone = 0, heard = 0;
+  for (const song of maqam) {
+    const occurrences = withPosteriors(song);
+    const all = f1(read(song, occurrences).notes, song.truth);
+    assert.ok(all >= 0.95, `${song.name}: F1 ${all.toFixed(2)}`);
+    alone += f1(read(song, [song.occurrences[0]]).notes, song.truth);
+    heard += f1(read(song, [occurrences[0]]).notes, song.truth);
+  }
+  assert.ok(heard > alone, `one occurrence: ${heard.toFixed(2)} against ${alone.toFixed(2)}`);
 });
