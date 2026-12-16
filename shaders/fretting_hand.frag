@@ -80,7 +80,7 @@ vec4 dorsum(vec2 p) {
   float t = clamp(y/105.0,0.0,1.0);
   float sweep = t*t*(2.0-t);
   float center = -49.0*sweep - 0.47*max(0.0,y-105.0);
-  float halfWidth = 98.5 - 29.5*smoothstep(1.0,90.0,y)
+  float halfWidth = 98.5 - 20.0*smoothstep(1.0,90.0,y)
       + 1.8*exp(-0.002*(y-29.0)*(y-29.0));
   float u = (p.x-center)/halfWidth;
   vec2 q = vec2(abs(p.x-center)-halfWidth+31.0, -y-2.0);

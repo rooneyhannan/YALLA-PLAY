@@ -468,7 +468,8 @@ class HandPainter extends CustomPainter {
         ..setFloat(45 + i, f.projection);
     }
     skin.setFloat(49, math.cos(NeckView.elevation));
-    canvas.drawRect(Rect.fromLTRB(base.dx - 195, 24, base.dx + 157, 380),
+    // Extend the wrist past the lower frame edge, including the neck tilt.
+    canvas.drawRect(Rect.fromLTRB(base.dx - 195, 24, base.dx + 157, 430),
         Paint()..shader = skin);
   }
 
@@ -564,12 +565,12 @@ class HandPainter extends CustomPainter {
     c.save();
     c.translate(base.dx, base.dy);
     final back = Path()
-      ..moveTo(-145, 162)
-      ..cubicTo(-112, 90, -98, 71, -99, 21)
+      ..moveTo(-154, 162)
+      ..cubicTo(-122, 90, -105, 71, -100, 21)
       ..cubicTo(-103, -24, -77, -22, -53, -28)
       ..cubicTo(-16, -37, 45, -41, 79, -33)
-      ..cubicTo(105, -28, 106, 4, 93, 24)
-      ..cubicTo(66, 65, 27, 63, 1, 162)
+      ..cubicTo(105, -28, 106, 4, 95, 24)
+      ..cubicTo(74, 65, 38, 63, 10, 162)
       ..close();
     c.drawPath(back, Paint()..shader = ui.Gradient.linear(
       const Offset(-96, 9), const Offset(98, 63),
