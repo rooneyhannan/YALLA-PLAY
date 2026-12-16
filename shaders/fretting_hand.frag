@@ -24,31 +24,45 @@ float capsule(vec2 p,vec2 a,vec2 b,float ra,float rb) {
   float k=clamp(dot(p-a,ab)/max(0.001,dot(ab,ab)),0.0,1.0);
   return length(p-a-k*ab)-mix(ra,rb,k);
 }
+// A rounded thenar mound sweeps into the heel of the hand. All the
+// creases are measured in moving hand coordinates, away from the board.
 float palmDist(vec2 q) {
-  float wrist=capsule(q,vec2(61.0,252.0),vec2(160.0,408.0),51.0,62.0);
-  vec2 v=q-vec2(13.0,204.0);
-  float heel=length(vec2(v.x*.79,v.y-.09*v.x))-78.0;
-  float mound=capsule(q,vec2(-40.0,248.0),vec2(8.0,262.0),31.0,33.0);
-  return softMin(softMin(wrist,heel,23.0),mound,22.0);
+  float wrist=capsule(q,vec2(57.0,265.0),vec2(149.0,414.0),49.0,60.0);
+  vec2 v=q-vec2(10.0,214.0);
+  float heel=length(vec2(v.x*.776,v.y-.065*v.x))-80.0;
+  vec2 w=q-vec2(-38.0,254.0);
+  float thenar=length(vec2(.653*w.x,w.y-.22*w.x))-38.5;
+  return softMin(softMin(wrist,heel,33.0),thenar,23.0);
 }
 vec3 handBehind(vec3 bg,vec2 p) {
-  vec2 q=p-vec2(uPalm.x,2.1*(uPalm.y-3.0));
+  vec2 q=p-vec2(uPalm.x,1.8*(uPalm.y-3.0));
+  if(q.y<115.0) return bg;
   float d=palmDist(q);
-  vec3 col=bg;
-  if(d<1.0) {
-    vec2 g=vec2((palmDist(q+vec2(6.0,0.0))-d)/6.0,(palmDist(q+vec2(0.0,6.0))-d)/6.0);
-    float edge=exp(min(0.0,d)*.07);
-    float l=.40+.16*g.x*edge-.14*g.y*edge+.17*edge;
-    l-=.16*exp(-sq((p.y-217.0)/26.0));
-    l-=.063*exp(-sq((q.x+.15*q.y-72.0)/12.0));
-    l+=.05*exp(-sq((q.x-.61*q.y+118.0)/13.0));
-    l+=.055*exp(-sq((q.y+.54*q.x-306.0)/7.0));
-    col=mix(col,vec3(.94,.98,1.07)*l+vec3(.12)*exp(-abs(d)*.7),fillAt(d));
-  }
-  return col;
+  if(d>.6) return bg;
+  vec2 g=vec2(palmDist(q+vec2(3.0,0.0))-palmDist(q-vec2(3.0,0.0)),
+              palmDist(q+vec2(0.0,3.0))-palmDist(q-vec2(0.0,3.0)))/6.0;
+  float edge=exp(min(0.0,d)*.060);
+  float l=.415+.145*g.x*edge-.14*g.y*edge+.225*edge;
+  // Reflected light below the neck, and a softly recessed central palm.
+  l-=.125*exp(-sq((p.y-217.0)/20.0));
+  l-=.075*exp(-sq((q.x-33.0)/33.0)-sq((q.y-239.0)/25.0));
+  l+=.12*exp(-sq((q.x-67.0)/29.0)-sq((q.y-256.0)/42.0));
+  float curve=q.x+1.0+.018*sq(q.y-265.0);
+  float rise=exp(-sq((q.y-257.0)/35.0));
+  l+=rise*(.155*exp(-sq((curve+23.0)/32.0))-.078*exp(-sq((curve-4.0)/6.7))
+       +.045*exp(-sq((curve-11.0)/6.8)));
+  float crease=q.y+.42*q.x+.003*sq(q.x-45.0)-308.0;
+  float fade=exp(-sq((q.x-40.0)/53.0));
+  l+=fade*(.085*exp(-sq((crease+5.0)/6.0))-.049*exp(-sq(crease/2.5))
+       +.035*exp(-sq((crease-5.0)/2.9)));
+  float arm=q.x-.59*q.y+105.0;
+  l+=smoothstep(281.0,341.0,q.y)*(.053*exp(-sq((arm-24.0)/18.0))
+       -.034*exp(-sq((arm+5.0)/11.0)));
+  vec3 skin=vec3(.95,.982,1.048)*l+vec3(.126)*exp(-abs(d)*.53);
+  return mix(bg,skin,fillAt(d));
 }
 vec3 root(vec3 bg, vec2 p,vec4 f,vec4 j) {
-  vec2 a=vec2(j.x,min(j.y,122.0)), b=vec2(mix(f.x+8.0,uPalm.x,.11),163.0);
+  vec2 a=j.xy, b=vec2(mix(f.x+8.0,uPalm.x,.11),163.0);
   float d=capsule(p,a,b,f.z*.97,f.z*1.29);
   float t=clamp((p.y-a.y)/max(1.0,b.y-a.y),0.0,1.0);
   float x=(p.x-mix(a.x,b.x,t))/f.z;
@@ -110,19 +124,22 @@ vec3 board(vec3 bg,vec2 p) {
 vec3 thumb(vec3 bg,vec2 p) {
   vec2 q=p-vec2(uPalm.x-92.0,230.0+1.6*(uPalm.y-3.0));
   vec2 t=vec2(q.x*.74+q.y*.673,-q.x*.673+q.y*.74);
-  float d=capsule(t,vec2(-9.0,1.0),vec2(20.0,-4.0),17.0,23.0);
-  d=softMin(d,capsule(q,vec2(10.0,15.0),vec2(52.0,18.0),23.0,27.0),12.0);
-  float mask=fillAt(d)*(1.0-smoothstep(12.0,69.0,q.x));
-  float bright=.43+.19*exp(-sq((t.y+11.0)/10.0))-.05*sin(.12*t.y);
+  float d=capsule(t,vec2(-9.0,1.0),vec2(17.0,-3.0),17.7,23.0);
+  d=softMin(d,capsule(q,vec2(15.0,16.0),vec2(53.0,26.0),23.5,26.5),17.0);
+  float mask=fillAt(d)*(1.0-smoothstep(12.0,59.0,q.x));
+  float bright=.49+.19*exp(-sq((t.y+11.0)/10.0))-.05*sin(.12*t.y);
   float nail=length((t-vec2(-10.0,11.8))/vec2(14.0,4.9))-1.0;
   bright+=.133*exp(-sq(nail/.28))+.081*(1.0-smoothstep(-.4,.05,nail));
+  bright+=.025*sin(.29*t.x+.027*sq(t.y))*exp(-sq((t.x-15.0)/8.0));
   bright+=.17*exp(-abs(d)*.29)+.034*exp(-sq((t.x-11.0)/2.2));
   return mix(bg,vec3(.975,.983,1.055)*bright,mask);
 }
 float fingerDist(vec2 p,vec4 f,vec4 j) {
-  float a=capsule(p,j.xy,j.zw,f.z,f.z*.897);
-  float b=capsule(p,j.zw,f.xy,f.z*.885,f.z*.78);
-  return softMin(a,b,f.z*.255);
+  // Blend tangents around the last joint without a knobby silhouette.
+  vec2 mid=mix(j.zw,(j.xy+2.0*f.xy)/3.0,.29);
+  float a=capsule(p,j.xy,mid,f.z,f.z*.894);
+  float b=capsule(p,mid,f.xy,f.z*.895,f.z*.787);
+  return softMin(a,b,f.z*.154);
 }
 float shade(vec2 p,vec4 f,vec4 j) {
   float d=fingerDist(p-vec2(-4.3,6.0),f,j);
@@ -145,25 +162,27 @@ vec3 finger(vec3 bg,vec2 p,vec4 f,vec4 j) {
   float front=sqrt(max(.0,1.0-x*x));
   float joint=dot(p-j.xy,a)/r;
   float crease=h+.13*x*x-.07*x;
-  float folds=sin(crease*28.0)*exp(-11.0*crease*crease-3.0*x*x);
+  float folds=sin(crease*26.0)*exp(-10.0*crease*crease-3.0*x*x);
+  folds+=.44*sin(36.0*joint+2.0*x*x)*exp(-7.0*joint*joint-3.0*x*x);
   float roll=smoothstep(-.4,.44,h);
-  float l=.57+.162*front+.061*x-.143*roll;
+  float l=.51+.216*front+.076*x-.113*roll;
   l+=.104*exp(-sq((joint+.56)/.42))-.129*exp(-sq((joint-.09)/.51));
   l+=.04*folds+.054*exp(-sq((h+.26)/.22)-x*x);
   l+=.045*exp(-sq((x-.14)/.39))-.09*exp(-sq((x+.74)/.28));
-  l+=.18*exp(-abs(d)*.41);
+  l+=.183*exp(-abs(d)*.38);
+  l+=.053*exp(-sq((joint-.99)/.83)-sq((x-.27)/.32));
   vec3 skin=vec3(.985,.988,1.037)*l;
   // Short, foreshortened nail plates turn with the distal link.
   vec2 z=(p-f.xy)/r;
   vec2 q=vec2(dot(z,vec2(b.y,-b.x)),dot(z,b)+.16);
   q.x+=.035*q.y;
-  vec2 edge=abs(q)-vec2(.49,.51)+vec2(.39,.39);
+  vec2 edge=abs(q)-vec2(.495,.505)+vec2(.445);
   edge.x+=.074*max(0.0,-q.y);
-  float nail=length(max(edge,0.0))+min(max(edge.x,edge.y),.0)-.39;
+  float nail=length(max(edge,0.0))+min(max(edge.x,edge.y),.0)-.445;
   skin*=1.0-.11*exp(-sq((nail-.035)/.071));
   float spec=.077*exp(-sq((q.x-.19)/.23));
-  vec3 plate=vec3(.997,.99,1.026)*(.692+spec-.16*q.x*q.x+.062*q.y);
-  plate+=.073*exp(-sq((q.y-.356)/.058));
+  vec3 plate=vec3(.997,.99,1.026)*(.695+spec-.16*q.x*q.x+.062*q.y);
+  plate+=.068*exp(-sq((q.y+.30*q.x*q.x-.366)/.055));
   skin=mix(skin,plate,1.0-smoothstep(-.109,.065,nail));
   float fade=f.w*(.14+.62*smoothstep(-2.4,.25,h));
   skin=mix(skin,skin*.58+uColor*.61,fade);

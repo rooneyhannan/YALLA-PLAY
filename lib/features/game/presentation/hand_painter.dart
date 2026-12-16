@@ -155,7 +155,7 @@ class HandRig {
   // units are covered by the web. The terminal pad extends past its center.
   static const lengths = [
     (75.0, 54.0, 25.0), (78.0, 57.0, 26.0),
-    (76.0, 55.0, 25.0), (69.0, 48.0, 22.0),
+    (76.0, 55.0, 25.0), (62.0, 41.0, 18.0),
   ];
   static const _spread = [86.0, 28.0, -30.0, -83.0];
   static const _shift = [8.0, 3.0, -4.0, -12.0];
@@ -292,6 +292,16 @@ class PlayerView {
       260 + (x-260)*(1+.00095*(y-174)) - .23*(y-174);
   static Offset tilt(Offset p) => p.translate(0, .091*(p.dx-260));
 
+  // A contact belongs to the actual string plane, not the projected nail.
+  // Never report an intermediate fret or mark a pad while it is in flight.
+  ({int fret, Offset point})? get contact {
+    final i = fingers.indexWhere((f) => f.pressure >= .99999);
+    if (i < 0) return null;
+    final fret = view.position.round() + i;
+    final targetX = screenX(origin + 510 - view.contactX(i),contactY);
+    return (fret:fret,point:tilt(Offset(targetX,contactY)));
+  }
+
   factory PlayerView(HandPose pose, double follow) {
     final view = NeckView(pose.position, follow);
     final rig = HandRig(pose, view);
@@ -299,7 +309,7 @@ class PlayerView {
     final y = row(pose.string);
     // Keep relaxed pads together. The sounding pad stays exactly on the
     // fingerboard target, even while the camera catches up with the wrist.
-    const spacing = [75.0,25.0,-25.0,-72.0];
+    const spacing = [75.0,25.0,-25.0,-61.5];
     final neutral = origin + 510 - view.center;
     var x = neutral;
     for (var i=0; i<4; i++) {
@@ -313,12 +323,12 @@ class PlayerView {
       final r = const [20.3,21.1,20.3,16.1][i];
       final clearance = 16 + 9*pose.focus[3]*(61-HandRig._posture(pose.string).tip)/51;
       final lift = ((chain.pad.z-.79*chain.radius)/clearance).clamp(0.0,1.0).toDouble();
-      final hover = const [0.0,4.0,-5.0,-26.0][i]-3-3.1*reach;
+      final hover = const [0.0,4.0,-5.0,-30.0][i]-3-3.1*reach;
       final py = y - .48*r + lift*hover;
       final px = screenX(x-spacing[i],y) - const [3.0,3.0,2.0,0.0][i];
       final (_,b,c) = HandRig.lengths[i];
-      final dx = const [9.0,8.0,6.0,2.0][i]*(1.18-.056*reach);
-      final mx = const [23.0,25.0,19.0,6.0][i]*(1.15-.06*reach);
+      final dx = const [9.0,8.0,6.0,3.0][i]*(1.18-.056*reach);
+      final mx = const [23.0,25.0,19.0,9.0][i]*(1.15-.06*reach);
       final end = math.sqrt(c*c-dx*dx)*(.84+.03*reach);
       final middle = math.sqrt(b*b-mx*mx)*.98;
       final pad = Offset(px,math.max(py,end+middle+r+6));
@@ -370,7 +380,39 @@ class HandPainter extends CustomPainter {
       }
       canvas.drawRect(_frame,Paint()..shader=skin);
     }
+    final hit = scene.contact;
+    if (hit != null) {
+      _fret(canvas,hit.fret,tint);
+      canvas.drawCircle(hit.point,4.7,Paint()..color=const Color(0xe6111824));
+      canvas.drawCircle(hit.point,3.05,Paint()..color=Colors.white);
+    } else if (pose.focus.every((weight)=>weight==0)) {
+      _fret(canvas,0,tint);
+    }
     canvas.restore();
+  }
+
+  // The fret number is separate from the hand, including on an open string.
+  void _fret(Canvas c, int fret, Color tint) {
+    final box=RRect.fromRectAndRadius(const Rect.fromLTWH(428,15,77,39),
+        const Radius.circular(12));
+    c.drawRRect(box, Paint()..color=const Color(0xe80d1620));
+    c.drawRRect(box, Paint()..style=PaintingStyle.stroke..strokeWidth=1
+        ..color=const Color(0x485f819e));
+    final line = Paint()..color=const Color(0xffb7c8d7)
+        ..strokeCap=StrokeCap.round..strokeWidth=1.35;
+    for(final x in [439.0,450.0,461.0]) {
+      c.drawLine(Offset(x,26),Offset(x,43),line);
+    }
+    for(final y in [28.0,34.5,41.0]) {
+      c.drawLine(Offset(439,y),Offset(461,y),line);
+    }
+    c.drawCircle(const Offset(455.5,34.5),3.1,Paint()..color=tint);
+    final label=TextPainter(text:TextSpan(text:'$fret',
+        style:const TextStyle(fontFamily:'IBM Plex Sans Arabic',
+          color:Colors.white,fontSize:25,fontWeight:FontWeight.w700,height:1)),
+        textDirection:TextDirection.ltr)..layout();
+    label.paint(c,Offset(482-label.width/2,34.5-label.height/2));
+    label.dispose();
   }
 
   // The initial frame and GPUs without runtime shaders retain the same
@@ -390,8 +432,9 @@ class HandPainter extends CustomPainter {
           [shade,color,shade],const [0,.45,1]));
     }
     const palm = Color(0xff858999);
-    link(pt(x+48,240),pt(x+156,410),55,palm);
-    link(pt(x-23,204),pt(x+42,209),75,palm);
+    link(pt(x+57,265),pt(x+149,414),55,palm);
+    link(pt(x-23,213),pt(x+42,217),79,palm);
+    link(pt(x-62,244),pt(x-10,261),33,palm);
     for(final f in scene.fingers) {
       link(PlayerView.tilt(f.pip),pt(f.pad.dx+7,165),f.radius,palm);
     }
@@ -411,7 +454,7 @@ class HandPainter extends CustomPainter {
     }
     c.drawLine(pt(-20,scene.contactY),pt(540,scene.contactY),
       Paint()..color=tint..strokeWidth=2.3);
-    link(pt(x-100,223),pt(x-51,254),19,palm);
+    link(pt(x-100,223),pt(x-51,254),21,palm);
     for(final f in scene.fingers.reversed) {
       final color = Color.lerp(const Color(0xffc3c4cf),tint,.56*f.pressure)!;
       final dip=PlayerView.tilt(f.dip), pad=PlayerView.tilt(f.pad);
@@ -422,7 +465,7 @@ class HandPainter extends CustomPainter {
       c.rotate((pad-dip).direction-math.pi/2);
       c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(
         center:Offset(0,-.16*f.radius), width:.97*f.radius,height:f.radius),
-        Radius.circular(.37*f.radius)), Paint()..color=const Color(0x55ffffff));
+        Radius.circular(.443*f.radius)), Paint()..color=const Color(0x55ffffff));
       c.restore();
     }
   }

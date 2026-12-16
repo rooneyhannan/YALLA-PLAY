@@ -151,6 +151,14 @@ void main() {
         final pose=HandPose.at((position:fret-i, string:string, finger:i+1));
         final s=PlayerView(pose,1);
         final pad=s.fingers[i];
+        final hit=s.contact!;
+        expect(hit.fret,fret);
+        expect(hit.point.dy-.091*(hit.point.dx-260),closeTo(s.contactY,1e-6));
+        expect((hit.point-PlayerView.tilt(pad.pad)).distance,lessThan(.72*pad.radius));
+        final pinky=s.fingers[3], ring=s.fingers[2];
+        expect(pinky.pad.dx-ring.pad.dx,inExclusiveRange(34,41));
+        double span(PlayerDigit f) => (f.pad-f.dip).distance+(f.dip-f.pip).distance;
+        expect(span(pinky),lessThan(.8*span(ring)));
         expect(s.contactY, 132+13.6*(string-1));
         expect(s.contactY-pad.pad.dy,closeTo(.48*pad.radius,1e-6));
         double wire(int n)=>PlayerView.screenX(
@@ -164,6 +172,19 @@ void main() {
           if(j>0) expect(f.pad.dx,greaterThan(s.fingers[j-1].pad.dx));
         }
       }
+    }
+  });
+
+  test('the marker disappears during a release and on open strings', () {
+    final a=HandPose.at((position:1,string:1,finger:4));
+    final b=HandPose.at((position:9,string:6,finger:2));
+    final open=HandPose.at((position:9,string:6,finger:0));
+    for(final follow in [1.0,4.0,9.0]) {
+      expect(PlayerView(open,follow).contact,isNull);
+      for(final u in [.12,.5,.75,.98]) {
+        expect(PlayerView(HandPose.blend(a,b,u),follow).contact,isNull);
+      }
+      expect(PlayerView(b,follow).contact!.fret,10);
     }
   });
 
