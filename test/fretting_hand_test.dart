@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/features/game/presentation/hand_painter.dart';
 
 void main() {
-  test('1-3-1 keeps the index planted and leaves the other fingers still', () {
+  test('1-3-1 anchors the index while the ring and pinky curl', () {
     final poses = HandPose.sequence([
       for (final k in [1,3,1]) (position: 1, string: 2, finger: k),
     ]);
@@ -13,14 +13,15 @@ void main() {
     expect(poses[1].pressure, [0,0,1,0]);
     expect(poses[1].contacts.map((c) => c.down), [1,0,1,0]);
     expect(poses[2].contacts.map((c) => c.down), [1,0,0,0]);
-    for (final i in [0,1,3]) {
-      for (var j = 0; j < 2; j++) {
-        for (final t in [0.0, .25, .5, .75, 1.0]) {
-          final p = HandPose.blend(poses[j], poses[j+1], t);
-          expect(p.fingertip(i, view), poses.first.fingertip(i, view));
-        }
+    for (var j = 0; j < 2; j++) {
+      for (final t in [0.0, .25, .5, .75, 1.0]) {
+        final p = HandPose.blend(poses[j], poses[j+1], t);
+        expect(p.fingertip(0, view), poses.first.fingertip(0, view));
       }
     }
+    expect(poses[1].fingertip(3, view).dy,
+        greaterThan(poses.first.fingertip(3, view).dy));
+    expect(poses.last.fingertip(3, view), poses.first.fingertip(3, view));
     expect(poses[1].fingertip(2,view), Offset(view.contactX(2), HandPainter.stringY(2)));
   });
 
@@ -29,13 +30,69 @@ void main() {
       (position: 3, string: 3, finger: 1),
       (position: 3, string: 2, finger: 3),
       (position: 3, string: 2, finger: 0),
+      (position: 3, string: 3, finger: 1),
     ]);
     final view = NeckView(3,3);
     for (final p in poses) {
       expect(p.fingertip(0, view), Offset(view.contactX(0), HandPainter.stringY(3)));
     }
-    expect(poses.last.contacts.map((c) => c.down), [1,0,0,0]);
-    expect(poses.last.pressure, [0,0,0,0]);
+    expect(poses[2].contacts.map((c) => c.down), [1,0,0,0]);
+    expect(poses[2].pressure, [0,0,0,0]);
+  });
+
+  test('unused fingers relax and a break cancels even a useful hold', () {
+    final stops = [
+      for (final k in [1, 3, 1]) (position: 1, string: 2, finger: k),
+    ];
+    for (final poses in [
+      HandPose.sequence(stops.take(2)),
+      HandPose.sequence(stops, breaks: {2}),
+    ]) {
+      expect(poses[1].contacts.map((c) => c.down), [0,0,1,0]);
+      final mid = HandPose.blend(poses[0], poses[1], .5);
+      expect(mid.contacts[0].down, 0);
+      expect(mid.contacts[0].tip, isNot(poses[1].contacts[0].tip));
+      expect(HandPose.blend(mid, poses[0], 0), same(mid));
+    }
+  });
+
+  test('only an available next finger gets ready without lighting up', () {
+    final poses = HandPose.sequence([
+      (position: 1, string: 2, finger: 1),
+      (position: 1, string: 2, finger: 3),
+      (position: 1, string: 2, finger: 1),
+    ]);
+    final a = poses.first, b = poses[1];
+    final ready = a.prepare(b);
+    for (final i in [0, 1, 3]) {
+      expect(ready.contacts[i], a.contacts[i]);
+    }
+    expect(ready.contacts[2].down, 0);
+    expect(ready.pressure, a.pressure);
+    expect(ready.string, a.string);
+    final target = b.contacts[2].tip;
+    final distance = (a.contacts[2].tip - target).distance;
+    expect((ready.contacts[2].tip - target).distance,
+        inExclusiveRange(0, distance));
+    expect(b.prepare(poses.last), same(b));
+    for (final stop in [
+      (position: 1, string: 2, finger: 0),
+      (position: 7, string: 2, finger: 3),
+      (position: 1, string: 6, finger: 4),
+    ]) {
+      expect(a.prepare(HandPose.at(stop)), same(a));
+    }
+  });
+
+  test('rest follows the string group and a crossing lifts clear', () {
+    final a = HandPose.at((position: 1, string: 1, finger: 3));
+    final b = HandPose.at((position: 1, string: 6, finger: 3));
+    expect(a.contacts[0].tip.dy, greaterThan(b.contacts[0].tip.dy));
+    expect(a.contacts[3].tip.dy, greaterThan(a.contacts[0].tip.dy));
+    final mid = HandPose.blend(a, b, .5);
+    expect(mid.contacts[2].down, 0);
+    expect(mid.contacts[2].tip.dy,
+        greaterThan((a.contacts[2].tip.dy + b.contacts[2].tip.dy) / 2));
   });
 
   test('release the pinky before reaching across the neck and reset on shift', () {

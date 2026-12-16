@@ -19,19 +19,26 @@ void main() {
         ui.FragmentProgram.fromAsset('shaders/fretting_hand.frag'));
     final skin = program!.fragmentShader();
     addTearDown(skin.dispose);
-    for (final frame in [(1, 1, 1, 2), (1, 1, 3, 2), (7, 5, 4, 4), (7, 7, 3, 5)]) {
-      final pose = HandPose.sequence([
-        if (frame.$1 == 1) (position: 1, finger: 1, string: 2),
-        (position: frame.$1, finger: frame.$3, string: frame.$4),
-      ]).last;
+    final poses = HandPose.sequence([
+      for (final k in [1, 3, 1]) (position: 1, finger: k, string: 2),
+    ]);
+    final ready = poses.first.prepare(poses[1]);
+    for (final (name, camera, pose) in [
+      ('1-1-1', 1.0, poses.first),
+      ('prepare', 1.0, ready),
+      ('1-1-3', 1.0, poses[1]),
+      ('release', 1.0, HandPose.blend(poses[1], poses.last, .5)),
+      ('7-5-4', 5.0, HandPose.at((position: 7, finger: 4, string: 4))),
+      ('7-7-3', 7.0, HandPose.at((position: 7, finger: 3, string: 5))),
+    ]) {
       const key = ValueKey('hand-preview');
       await tester.pumpWidget(Center(child: RepaintBoundary(
         key: key,
         child: CustomPaint(size: const Size(780,540),
-          painter: HandPainter(pose, 1, frame.$2.toDouble(), skin)),
+          painter: HandPainter(pose, 1, camera, skin)),
       )));
       await expectLater(find.byKey(key),
-          matchesGoldenFile('previews/hand-${frame.$1}-${frame.$2}-${frame.$3}.png'));
+          matchesGoldenFile('previews/hand-$name.png'));
     }
     await tester.pumpWidget(const SizedBox());
   });

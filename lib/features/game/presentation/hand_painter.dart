@@ -29,8 +29,10 @@ List<HandStop> handStops(Iterable<({int fret, int string, int finger})> tab) {
   return result;
 }
 
-/// A fingertip's physical contact is independent of the current note's color.
-typedef Contact = ({double string, double down});
+/// Offset from the finger's fret in X and absolute neck coordinate in Y.
+/// Keeping the projected tip independent of pressure also lets an interrupted
+/// release resume from its actual position rather than snapping to rest.
+typedef Contact = ({Offset tip, double down});
 
 class HandPose {
   final double position;
@@ -41,52 +43,115 @@ class HandPose {
 
   factory HandPose.at(HandStop stop) => sequence([stop]).single;
 
-  /// Resolve holds once, in score order. Seeking and practice retries then
-  /// display the same grip as playing straight through the passage.
-  static List<HandPose> sequence(Iterable<HandStop> stops) {
+  // A loose arch follows the string group, not every fret change. The
+  // little finger folds inward farthest, especially beside a bent ring.
+  static Offset _rest(int i, HandStop stop) {
+    final across = (3.5 - stop.string) * 12.0;
+    final active = stop.finger - 1;
+    final neighbor = active >= 0 && (active - i).abs() == 1;
+    final curl = neighbor ? const [2.0, 4.0, 6.0, 12.0][i] : 0.0;
+    final inward = const [-10.0, -4.0, 4.0, 14.0][i];
+    return Offset(
+      inward + (i < 2 ? -.2 : .3) * curl,
+      const [113.0, 110.0, 121.0, 150.0][i] + across + curl,
+    );
+  }
+
+  /// Keep an anchor only if that exact note returns within two steps,
+  /// and every intervening grip can still be played. Breaks are indexed
+  /// by the note AFTER the gap. Seeking yields the same grip as playback.
+  static List<HandPose> sequence(Iterable<HandStop> stops,
+      {Set<int> breaks = const <int>{}}) {
+    final notes = stops.toList(growable: false);
     final held = List<int>.filled(4, 0);
     final poses = <HandPose>[];
-    var position = 1;
-    for (final stop in stops) {
-      for (var i = 0; i < 4; i++) {
-        if (held[i] == 0) continue;
-        final gap = (held[i] - stop.string).abs();
-        // On the played string, a higher fret would block a lower note.
-        // An open note must clear that string, but can keep nearby anchors.
-        final blocks = gap == 0 && i + 1 > stop.finger;
-        // Conservative reach heuristic for this one-finger-per-fret layout.
-        // Avoid holding opposite ends of the neck across a wide string skip.
-        final stretched = gap > 2 ||
-            (gap == 2 && stop.finger != 0 && (i + 1 - stop.finger).abs() == 3);
-        if (position != stop.position || blocks || stretched) held[i] = 0;
+
+    bool canKeep(int index, int finger, int string) {
+      final current = notes[index];
+      if (breaks.contains(index) || notes[index - 1].position != current.position) {
+        return false;
       }
-      position = stop.position;
-      if (stop.finger > 0) held[stop.finger - 1] = stop.string;
+      for (var j = index; j <= index + 2 && j < notes.length; j++) {
+        final n = notes[j];
+        if (breaks.contains(j) || n.position != current.position) return false;
+        if (n.finger == finger) return n.string == string;
+        final gap = (string - n.string).abs();
+        if (gap == 0 && finger > n.finger) return false;
+        if (gap > 2 || (gap == 2 && n.finger != 0 &&
+            (finger - n.finger).abs() == 3)) {
+          return false;
+        }
+      }
+      return false;
+    }
+
+    for (var index = 0; index < notes.length; index++) {
+      final stop = notes[index];
+      for (var i = 0; i < 4; i++) {
+        if (stop.finger == i + 1) {
+          held[i] = stop.string;
+        } else if (held[i] != 0 && !canKeep(index, i + 1, held[i])) {
+          held[i] = 0;
+        }
+      }
       poses.add(HandPose._(
-        position.toDouble(), stop.string.toDouble(),
+        stop.position.toDouble(), stop.string.toDouble(),
         [for (var i = 1; i <= 4; i++) i == stop.finger ? 1.0 : 0.0],
-        [for (final s in held) (string: s.toDouble(), down: s == 0 ? 0.0 : 1.0)],
+        [
+          for (var i = 0; i < 4; i++)
+            if (held[i] == 0)
+              (tip: _rest(i, stop), down: 0.0)
+            else
+              (tip: Offset(0, HandPainter.stringY(held[i].toDouble())), down: 1.0),
+        ],
       ));
     }
     return poses;
   }
 
-  /// Keep an anchor in its original string coordinates, even as the
-  /// highlight changes. A finger crossing strings briefly lifts off.
+  /// Only a free finger may approach the next note. Keep the current
+  /// string, light and physical contacts intact until the note changes.
+  HandPose prepare(HandPose next) {
+    final i = next.pressure.indexOf(1.0);
+    if (i < 0 || next.position != position || contacts[i].down > 0 ||
+        (next.string - string).abs() > 2) {
+      return this;
+    }
+    final ready = List<Contact>.of(contacts);
+    ready[i] = (
+      tip: Offset.lerp(contacts[i].tip, next.contacts[i].tip, .55)!,
+      down: 0.0,
+    );
+    return HandPose._(position, string, pressure, ready);
+  }
+
   static HandPose blend(HandPose a, HandPose b, double t) {
+    if (t <= 0) return a;
+    if (t >= 1) return b;
     double mix(double x, double y) => x + (y - x) * t;
     Contact move(int i) {
       final from = a.contacts[i], to = b.contacts[i];
-      if (from == to) return from;
-      if (to.down == 0) {
-        // Release a blocking or over-stretched finger before landing.
-        return (string: from.string, down: from.down * math.max(0.0, 1 - 2*t));
+      final shifting = a.position != b.position;
+      if (from == to && !shifting) return from;
+      final crossing = from.down > 0 && to.down > 0 &&
+          (shifting || from.tip != to.tip);
+      final arc = 4 * t * (1 - t);
+      final change = (from.down - to.down).abs();
+      // Lift early. The visible fingertip continues curling after it
+      // leaves the string, while a landing settles at the end of the arc.
+      final double down;
+      if (crossing) {
+        down = from.down * math.max(0.0, 1 - 3 * t) +
+            to.down * math.max(0.0, 3 * t - 2);
+      } else if (to.down == 0) {
+        down = from.down * math.max(0.0, 1 - 2 * t);
+      } else {
+        down = mix(from.down, to.down);
       }
-      if (from.down == 0 || from.string == to.string) {
-        return (string: to.string, down: mix(from.down, to.down));
-      }
-      return (string: mix(from.string, to.string),
-          down: mix(from.down, to.down) * (1 - 1.4*t*(1-t)));
+      final lift = arc * (crossing ? 1.0 : change);
+      final tip = Offset.lerp(from.tip, to.tip, t)! +
+          Offset(i < 2 ? -2.0 : 3.0, i == 3 ? 10.0 : 6.0) * lift;
+      return (tip: tip, down: down);
     }
     return HandPose._(
       mix(a.position, b.position), mix(a.string, b.string),
@@ -95,14 +160,8 @@ class HandPose {
     );
   }
 
-  Offset fingertip(int i, NeckView view) {
-    final contact = contacts[i];
-    final rest = Offset(view.center + const [86, 15, -47, -111][i],
-        const [76.0, 83.0, 98.0, 129.0][i]);
-    if (contact.down == 0) return rest;
-    final target = Offset(view.contactX(i), HandPainter.stringY(contact.string));
-    return Offset.lerp(rest, target, contact.down)!;
-  }
+  Offset fingertip(int i, NeckView view) =>
+      Offset(view.contactX(i), 0) + contacts[i].tip;
 }
 
 class _Reach extends Tween<HandPose> {
