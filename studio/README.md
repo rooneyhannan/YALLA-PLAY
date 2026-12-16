@@ -103,7 +103,9 @@ and as it stands in the editor now, one bar a line (`tick:note/length`), and the
 notes Basic Pitch heard in every occurrence and the beats under them, deflated and in base64
 (`yalla-raw/2`), with what Basic Pitch heard frame by frame. Correct the melody in the editor before copying, and the report carries the
 truth beside what was heard; `node studio/test/raw.mjs report.txt` reads it again without the
-audio. The grid of each occurrence follows the beats heard, not one steady tempo.
+audio, and scores the reading against the notes in the editor. Reports sent back from real
+songs go to `test/reports/`: `reports.test.mjs` holds the reader to the corrected melody of
+each. The grid of each occurrence follows the beats heard, not one steady tempo.
 
 **JSON öffnen** loads a song file again for editing.
 

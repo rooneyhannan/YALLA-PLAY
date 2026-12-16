@@ -233,11 +233,20 @@ export function decode(ev, { ticks, ticksPerBeat = 4, beatsPerBar = 4, scale = n
   const REST = P; // the pitch index of a rest
   const restTick = 0.32;
   const echo = shape ? motifEcho(shape, { ticks, ticksPerBeat, beatsPerBar }) : null;
+  // The same pitch struck again: it all but stops for a moment and sounds
+  // again (a voice held over a chord struck again does not).
+  const struck = (t, p) => {
+    if (t < 2) return 0;
+    const before = ev.sustain[t - 2][p], gap = ev.sustain[t - 1][p], after = ev.sustain[t][p];
+    const edge = Math.min(before, after);
+    return gap < 0.3 * edge ? Math.min(1, (edge - gap) / 0.5) : 0;
+  };
+  const attack = (t, p) => Math.min(1, ev.onset[t][p] / Math.max(0.2, 0.8 * usual));
   const noteScore = (t0, t1, p) => {
     const d = t1 - t0;
     if (p === REST) return restTick * d - 0.05;
     const held = share[p][t1] - share[p][t0];
-    const start = Math.min(1, ev.onset[t0][p] / Math.max(0.2, 0.8 * usual));
+    const start = attack(t0, p);
     let s = held + 0.8 * start - 0.35 - placeCost(t0, ticksPerBeat) - lengthCost(d, ticksPerBeat);
     if (!inScale(p)) s -= 0.6;
     // The melody keeps to its register: far below it lie bass and chords.
@@ -263,7 +272,7 @@ export function decode(ev, { ticks, ticksPerBeat = 4, beatsPerBar = 4, scale = n
           let v = before + own;
           const last = q === REST ? lastPitch[t0][q] : q;
           if (p < P && last >= 0) {
-            v -= moveCost(last, p);
+            v -= last === p ? 0.5 * (1 - struck(t0, p)) : moveCost(last, p);
             if (echo?.step[t0] != null && echo.step[t0] === p - last) v += 0.3;
           }
           if (v > best[t1][p]) {
