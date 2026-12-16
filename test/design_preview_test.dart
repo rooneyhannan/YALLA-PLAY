@@ -22,10 +22,15 @@ void main() {
     final poses = HandPose.sequence([
       for (final k in [1, 3, 1]) (position: 1, finger: k, string: 2),
     ]);
-    final ready = poses.first.prepare(poses[1]);
     for (final (name, camera, pose) in [
       ('1-1-1', 1.0, poses.first),
-      ('prepare', 1.0, ready),
+      for (var fret = 1; fret <= 5; fret++)
+        for (var string = 1; string <= 6; string++)
+          ('f$fret-s$string', 1.0, HandPose.at((
+            position: fret == 5 ? 2 : 1,
+            finger: fret == 5 ? 4 : fret,
+            string: string,
+          ))),
       ('1-1-3', 1.0, poses[1]),
       ('release', 1.0, HandPose.blend(poses[1], poses.last, .5)),
       ('open', 1.0, HandPose.at((position: 1, finger: 0, string: 2))),

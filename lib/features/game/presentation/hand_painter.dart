@@ -29,148 +29,42 @@ List<HandStop> handStops(Iterable<({int fret, int string, int finger})> tab) {
   return result;
 }
 
-/// Offset from the finger's fret in X and absolute neck coordinate in Y.
-/// Keeping the projected tip independent of pressure also lets an interrupted
-/// release resume from its actual position rather than snapping to rest.
-typedef Contact = ({Offset tip, double down});
-
+/// Focus controls the direction of the relaxed fingers. Pressure is
+/// independent so the old contact can release before the next one lands.
 class HandPose {
   final double position;
   final double string;
-  final List<double> pressure; // Only the sounding finger lights up.
-  final List<Contact> contacts;
-  const HandPose._(this.position, this.string, this.pressure, this.contacts);
+  final List<double> focus;
+  final List<double> pressure;
+  const HandPose._(this.position, this.string, this.focus, this.pressure);
 
-  factory HandPose.at(HandStop stop) => sequence([stop]).single;
-
-  // A loose arch follows the string group, not every fret change. The
-  // little finger folds inward farthest, especially beside a bent ring.
-  static Offset _rest(int i, HandStop stop) {
-    final across = (3.5 - stop.string) * 12.0;
-    final active = stop.finger - 1;
-    final neighbor = active >= 0 && (active - i).abs() == 1;
-    final curl = neighbor ? const [2.0, 4.0, 6.0, 12.0][i] : 0.0;
-    final inward = const [-10.0, -4.0, 4.0, 14.0][i];
-    return Offset(
-      inward + (i < 2 ? -.2 : .3) * curl,
-      const [113.0, 110.0, 121.0, 150.0][i] + across + curl,
-    );
+  factory HandPose.at(HandStop stop) {
+    final weights = <double>[
+      for (int i = 1; i <= 4; i++) i == stop.finger ? 1.0 : 0.0,
+    ];
+    return HandPose._(stop.position.toDouble(), stop.string.toDouble(),
+        weights, weights);
   }
 
-  /// Keep an anchor only if that exact note returns within two steps,
-  /// and every intervening grip can still be played. Breaks are indexed
-  /// by the note AFTER the gap. Seeking yields the same grip as playback.
-  static List<HandPose> sequence(Iterable<HandStop> stops,
-      {Set<int> breaks = const <int>{}}) {
-    final notes = stops.toList(growable: false);
-    final held = List<int>.filled(4, 0);
-    final poses = <HandPose>[];
-
-    bool canKeep(int index, int finger, int string) {
-      final current = notes[index];
-      if (breaks.contains(index) || notes[index - 1].position != current.position) {
-        return false;
-      }
-      for (var j = index; j <= index + 2 && j < notes.length; j++) {
-        final n = notes[j];
-        if (breaks.contains(j) || n.position != current.position) return false;
-        if (n.finger == finger) return n.string == string;
-        final gap = (string - n.string).abs();
-        if (gap == 0 && finger > n.finger) return false;
-        if (gap > 2 || (gap == 2 && n.finger != 0 &&
-            (finger - n.finger).abs() == 3)) {
-          return false;
-        }
-      }
-      return false;
-    }
-
-    for (var index = 0; index < notes.length; index++) {
-      final stop = notes[index];
-      for (var i = 0; i < 4; i++) {
-        if (stop.finger == i + 1) {
-          held[i] = stop.string;
-        } else if (held[i] != 0 && !canKeep(index, i + 1, held[i])) {
-          held[i] = 0;
-        }
-      }
-      poses.add(HandPose._(
-        stop.position.toDouble(), stop.string.toDouble(),
-        [for (var i = 1; i <= 4; i++) i == stop.finger ? 1.0 : 0.0],
-        [
-          for (var i = 0; i < 4; i++)
-            if (held[i] == 0)
-              (tip: _rest(i, stop), down: 0.0)
-            else
-              (tip: Offset(0, HandPainter.stringY(held[i].toDouble())), down: 1.0),
-        ],
-      ));
-    }
-    return poses;
-  }
-
-  /// Only a free finger may approach the next note. Keep the current
-  /// string, light and physical contacts intact until the note changes.
-  HandPose prepare(HandPose next) {
-    final i = next.pressure.indexOf(1.0);
-    if (i < 0 || next.position != position || contacts[i].down > 0 ||
-        (next.string - string).abs() > 2) {
-      return this;
-    }
-    final ready = List<Contact>.of(contacts);
-    ready[i] = (
-      tip: Offset.lerp(contacts[i].tip, next.contacts[i].tip, .55)!,
-      down: 0.0,
-    );
-    return HandPose._(position, string, pressure, ready);
-  }
+  static List<HandPose> sequence(Iterable<HandStop> stops) =>
+      stops.map(HandPose.at).toList(growable: false);
 
   static HandPose blend(HandPose a, HandPose b, double t) {
     if (t <= 0) return a;
     if (t >= 1) return b;
     double mix(double x, double y) => x + (y - x) * t;
-    Contact move(int i) {
-      final from = a.contacts[i], to = b.contacts[i];
-      final shifting = a.position != b.position;
-      if (from == to && !shifting) return from;
-      final crossing = from.down > 0 && to.down > 0 &&
-          (shifting || from.tip != to.tip);
-      final arc = 4 * t * (1 - t);
-      final change = (from.down - to.down).abs();
-      // Lift early. The visible fingertip continues curling after it
-      // leaves the string, while a landing settles at the end of the arc.
-      final double down;
-      if (crossing) {
-        down = from.down * math.max(0.0, 1 - 3 * t) +
-            to.down * math.max(0.0, 3 * t - 2);
-      } else if (to.down == 0) {
-        down = from.down * math.max(0.0, 1 - 2 * t);
-      } else {
-        down = mix(from.down, to.down);
-      }
-      final lift = arc * (crossing ? 1.0 : change);
-      final tip = Offset.lerp(from.tip, to.tip, t)! +
-          Offset(i < 2 ? -2.0 : 3.0, i == 3 ? 10.0 : 6.0) * lift;
-      return (tip: tip, down: down);
+    double contact(int i) {
+      final old = a.pressure[i], next = b.pressure[i];
+      if (a.string == b.string && a.position == b.position &&
+          old == 1 && next == 1) return 1;
+      return old * math.max(0.0, 1 - 2*t) + next * math.max(0.0, 2*t - 1);
     }
     return HandPose._(
       mix(a.position, b.position), mix(a.string, b.string),
-      [for (var i = 0; i < 4; i++) mix(a.pressure[i], b.pressure[i])],
-      [for (var i = 0; i < 4; i++) move(i)],
+      [for (var i = 0; i < 4; i++) mix(a.focus[i], b.focus[i])],
+      [for (var i = 0; i < 4; i++) contact(i)],
     );
   }
-
-  double contactLight(int i) {
-    final weight = math.min(pressure[i], contacts[i].down);
-    final error = (contacts[i].tip.dy - HandPainter.stringY(string)).abs();
-    // Suppress a second marker during crossfades and avoid showing a
-    // contact between strings when a finger is travelling.
-    if (weight <= .5 || error >= 3) return 0;
-    return (2 * weight - 1) * (1 - error / 3);
-  }
-
-  Offset fingertip(int i, NeckView view) =>
-      Offset(view.contactX(i), 0) + contacts[i].tip;
 }
 
 class _Reach extends Tween<HandPose> {
@@ -243,24 +137,114 @@ class _FrettingHandState extends State<FrettingHand> {
   }
 }
 
-/// Three-dimensional joint coordinates, in the neck's local frame.
-/// Z points towards the viewer. The string plane is z = 0.
+/// Coordinates relative to the wrist. The fretboard lies at z = 0.
 typedef Joint = ({double x, double y, double z});
+typedef FingerChain = ({
+  Joint root, Joint pip, Joint dip, Joint pad, double radius, double pitch,
+});
+typedef _Posture = ({
+  double depth, double pip, double dip, double rest, double little,
+});
 
-/// Two-link inverse kinematics. Bend out towards the player, with a
-/// slight lateral fan. Both segments have length [length].
-Joint knuckle(Joint root, Joint tip, double length, double fan) {
-  final dx = tip.x - root.x, dy = tip.y - root.y, dz = tip.z - root.z;
-  final d2 = dx * dx + dy * dy + dz * dz;
-  final dot = (fan * dx + dz) / math.max(.001, d2);
-  final x = fan - dot * dx, y = -dot * dy, z = 1 - dot * dz;
-  final scale = math.sqrt(math.max(0.0, length * length - d2 / 4) /
-      math.max(.001, x * x + y * y + z * z));
-  return (
-    x: (root.x + tip.x) / 2 + x * scale,
-    y: (root.y + tip.y) / 2 + y * scale,
-    z: (root.z + tip.z) / 2 + z * scale,
-  );
+/// Fingertips are generated by rotating three fixed bones per finger.
+/// Moving the wrist places the playing pad on the string. The other
+/// pads stay above the strings and follow its lateral direction.
+class HandRig {
+  static const roots = [
+    Offset(77, -6), Offset(25, -9), Offset(-28, -2), Offset(-76, 11),
+  ];
+  static const lengths = [
+    (74.0, 51.0, 39.0), (79.0, 54.0, 41.0),
+    (75.0, 53.0, 39.0), (65.0, 46.0, 34.0),
+  ];
+  static const _spread = [86.0, 28.0, -30.0, -83.0];
+  static const _shift = [8.0, 3.0, -4.0, -12.0];
+
+  // Strings 1–6. PIP and DIP flexion in degrees, plus relaxed curl
+  // and compensation for the shorter pinky when it takes the lead.
+  static const _rows = <_Posture>[
+    (depth: 56.0, pip: 60.0, dip: 59.0, rest: -6.0, little: 8.0),
+    (depth: 58.0, pip: 53.0, dip: 55.0, rest: -4.0, little: 10.0),
+    (depth: 61.0, pip: 46.0, dip: 49.0, rest: 0.0, little: 13.0),
+    (depth: 58.0, pip: 37.0, dip: 39.0, rest: 4.0, little: 16.0),
+    (depth: 48.0, pip: 25.0, dip: 26.0, rest: 10.0, little: 20.0),
+    (depth: 35.0, pip: 11.0, dip: 10.0, rest: 16.0, little: 27.0),
+  ];
+  static _Posture _posture(double string) {
+    final i = string.floor() - 1;
+    final a = _rows[i];
+    if (i == 5 || string == i+1) return a;
+    final b = _rows[i+1];
+    double mix(double x, double y) => x + (y-x)*(string-1-i);
+    return (depth: mix(a.depth,b.depth), pip: mix(a.pip,b.pip),
+        dip: mix(a.dip,b.dip), rest: mix(a.rest,b.rest),
+        little: mix(a.little,b.little));
+  }
+
+  final Offset wrist;
+  final double depth;
+  final List<FingerChain> fingers;
+  const HandRig._(this.wrist, this.depth, this.fingers);
+
+  factory HandRig(HandPose pose, NeckView view) {
+    final row = _posture(pose.string);
+    final weights = pose.focus;
+    double x = view.center + 5;
+    for (var i = 0; i < 4; i++) {
+      x += weights[i]*_shift[i];
+    }
+    double aim = 0;
+    for (var i = 0; i < 4; i++) {
+      aim += weights[i]*(view.contactX(i) - x - _spread[i]);
+    }
+    // A neutral open hand stays in the same position. Interpolate the
+    // wrist targets, never the projected endpoints of the bones.
+    final free = 1 - weights.reduce((a,b) => a+b);
+    double y = HandPainter.stringY(pose.string);
+    final fingers = <FingerChain>[];
+    for (var i = 0; i < 4; i++) {
+      final lift = 1.0 - pose.pressure[i];
+      final f = _chain(i, aim, row, weights[3], lift);
+      fingers.add(f);
+      final weight = weights[i] + (i == 0 ? free : 0.0);
+      if (weight > 0) {
+        final anchor = lift == 0 ? f : _chain(i, aim, row, 0, 0);
+        y -= weight*anchor.pad.y;
+      }
+    }
+    return HandRig._(Offset(x,y), row.depth, fingers);
+  }
+
+  static FingerChain _chain(int i, double aim, _Posture row,
+      double pinky, double lift) {
+    final r = const [24.5, 25.5, 24.0, 20.5][i];
+    final root = (x: roots[i].dx, y: roots[i].dy, z: row.depth);
+    final dx = _spread[i] + aim - root.x;
+    final bow = const [8.0,10.0,9.0,6.0][i] * row.pip/60;
+    final x1 = .49*dx + bow, x2 = .33*dx - .6*bow;
+    final x3 = dx - x1 - x2;
+    final (l1,l2,l3) = lengths[i];
+    // Reserve lateral displacement before solving in the YZ plane.
+    final a = math.sqrt(l1*l1 - x1*x1);
+    final b = math.sqrt(l2*l2 - x2*x2);
+    final c = math.sqrt(l3*l3 - x3*x3);
+    final curl = lift*(row.rest + pinky*row.little +
+        const [0.0,-1.0,2.0,4.0][i]);
+    final beta = (row.pip + curl)*math.pi/180;
+    final gamma = (row.dip + .48*curl)*math.pi/180;
+    final dz = row.depth - .79*r - 17*lift;
+    final v = a + b*math.cos(beta) + c*math.cos(beta+gamma);
+    final h = b*math.sin(beta) + c*math.sin(beta+gamma);
+    final alpha = math.asin(dz/math.sqrt(v*v+h*h)) - math.atan2(h,v);
+    Joint step(Joint from, double x, double length, double angle) =>
+        (x: from.x+x, y: from.y-length*math.cos(angle),
+            z: from.z-length*math.sin(angle));
+    final pip = step(root,x1,a,alpha);
+    final dip = step(pip,x2,b,alpha+beta);
+    final pad = step(dip,x3,c,alpha+beta+gamma);
+    return (root: root, pip: pip, dip: dip, pad: pad, radius: r,
+        pitch: math.sin(alpha+beta+gamma-NeckView.elevation));
+  }
 }
 
 /// At the nut the camera stops. Higher up the neck it trails the wrist by
@@ -278,35 +262,6 @@ class NeckView {
   static final _parallax = math.tan(elevation);
   static Offset project(Offset xy, double z) => xy.translate(0, z * _parallax);
 
-  // The target is where the underside of the pad meets the string.
-  // Its rounded silhouette extends beyond that point in both directions.
-  static Offset padCenter(Offset target, double radius, double clearance) =>
-      project(target, clearance + .79 * radius);
-
-  // Depth from the string plane to the knuckles. The projected wrist
-  // stays near the same screen height as the camera moves above it.
-  static const wristDepth = 51.0;
-
-  // Orient the pad almost normal to the strings under load. A lifted
-  // fingertip tucks a little further in, towards the palm.
-  static double _lean(double down) => .16 * down - .115;
-  static const _boneDepth = 1.91;
-  static Offset distalJoint(Offset target, double radius, double down,
-      double lateral) {
-    final clearance = (1 - down) * 21;
-    final lean = radius * _lean(down);
-    return project(target.translate(lateral, lean), clearance + (.79 + _boneDepth) * radius);
-  }
-
-  // Physical and projected lengths share the same two endpoints.
-  static double foreshortening(double radius, double down, double lateral) {
-    final dy = _lean(down) * radius;
-    final dz = _boneDepth * radius;
-    final screenY = dy * math.cos(elevation) + dz * math.sin(elevation);
-    return math.sqrt((lateral*lateral + screenY*screenY) /
-        (lateral*lateral + dy*dy + dz*dz));
-  }
-
   // Wire zero is the nut. Fret spacing decreases towards the body.
   double wire(double fret) => 510.0 - 80.0 *
       (1.0 - math.pow(2.0, -(fret - camera + 1) / 12)) /
@@ -318,7 +273,7 @@ class NeckView {
 
 typedef _Digit = ({
   Offset target, Offset pad, double press, double radius, Offset pip, Offset dip,
-  double projection,
+  double pitch,
 });
 
 class HandPainter extends CustomPainter {
@@ -354,10 +309,9 @@ class HandPainter extends CustomPainter {
     canvas.scale(1, math.cos(NeckView.elevation));
     canvas.translate(0, -axis);
     final view = NeckView(pose.position, follow);
-    // The wrist follows the position and camera only, never the active finger.
-    final wrist = Offset(view.center + 5, 268);
-    final base = NeckView.project(wrist, NeckView.wristDepth);
-    final digits = [for (var i = 0; i < 4; i++) _digit(i, wrist, view)];
+    final rig = HandRig(pose, view);
+    final base = NeckView.project(rig.wrist, rig.depth);
+    final digits = [for (var i = 0; i < 4; i++) _digit(i, rig)];
     var tint = const Color(0xffbe86ff);
     var amount = 0.0;
     for (var i = 0; i < 4; i++) {
@@ -366,13 +320,13 @@ class HandPainter extends CustomPainter {
       amount += p;
       tint = Color.lerp(tint, fingerColors[i+1], p / amount)!;
     }
-    _thumbBase(canvas, base.dx);
+    _thumbBase(canvas, base);
     _neck(canvas, view);
     _strings(canvas, tint);
     // The string lies behind the arched finger. Only its contact marker
     // remains on top. Ground the pad with a soft shadow as it touches.
     for (var i = 0; i < digits.length; i++) {
-      final down = pose.contacts[i].down;
+      final down = pose.pressure[i];
       if (down > 0) {
         final f = digits[i];
         _halo(canvas, f.target, const Color(0xff030712), 1.9*f.radius, .52*down);
@@ -384,8 +338,8 @@ class HandPainter extends CustomPainter {
       if (digit.press > 0) {
         _halo(canvas, digit.target, fingerColors[i+1], 17, .18 * digit.press * glow);
         // Keep the glint on the actual string. Never mark a hovering,
-        // crossing, or silently held finger as the next pluck.
-        final alpha = pose.contactLight(i);
+        // crossing, or releasing finger as the next pluck.
+        final alpha = ((digit.press - .9)*10).clamp(0.0, 1.0).toDouble();
         if (alpha > 0) {
           final point = Offset(digit.target.dx, stringY(pose.string));
           canvas.drawCircle(point, 4.35, Paint()
@@ -398,45 +352,15 @@ class HandPainter extends CustomPainter {
     canvas.restore();
   }
 
-  // Slightly oblique view across the knuckles. The string contacts stay
-  // fixed in neck space as the palm recedes toward the wrist.
-  static const _roots = [
-    Offset(77, -6), Offset(25, -9), Offset(-28, -2), Offset(-76, 11),
-  ];
+  static const _roots = HandRig.roots;
 
-  _Digit _digit(int i, Offset base, NeckView view) {
-    final target = pose.fingertip(i, view);
-    final root = base + _roots[i];
-    final radius = const [24.5, 25.5, 24.0, 20.5][i];
-    final down = pose.contacts[i].down;
-    final clearance = (1 - down) * 21;
-    final pad = NeckView.padCenter(target, radius, clearance);
-    final joint = knuckle(
-      (x: root.dx, y: root.dy, z: NeckView.wristDepth),
-      (x: target.dx, y: target.dy, z: clearance),
-      const [104.0, 113.0, 108.0, 98.0][i],
-      const [.17, .18, .16, .14][i],
-    );
-    final bend = (joint.x - (root.dx + target.dx) * .5 + 5)
-        .clamp(4.0, math.min(18.0, (root.dy - target.dy) * .14))
-        .toDouble() * const [.74, .86, .75, .47][i];
-    final lateral = .36 * bend + .065 * (root.dx - target.dx);
-    final dip = NeckView.distalJoint(target, radius, down, lateral);
-
-    // A curled finger seen from above foreshortens at the proximal
-    // joint. Keep both hinges in order even on the nearest string.
-    final projectedRoot = NeckView.project(root, NeckView.wristDepth);
-    final span = projectedRoot.dy - dip.dy;
-    final bow = math.min(.085 * span,
-        NeckView.project(Offset.zero, joint.z - NeckView.wristDepth).dy);
-    final pip = Offset(
-      root.dx + .46 * (target.dx - root.dx) + bend,
-      (projectedRoot.dy + .46 * (target.dy - root.dy) + bow)
-          .clamp(dip.dy + .42 * span, projectedRoot.dy - .24 * span).toDouble(),
-    );
-    return (target: target, pad: pad, press: pose.pressure[i],
-        radius: radius, pip: pip, dip: dip,
-        projection: NeckView.foreshortening(radius, down, lateral));
+  _Digit _digit(int i, HandRig rig) {
+    final f = rig.fingers[i];
+    Offset project(Joint p) =>
+        NeckView.project(rig.wrist.translate(p.x, p.y), p.z);
+    return (target: rig.wrist.translate(f.pad.x, f.pad.y),
+        pad: project(f.pad), press: pose.pressure[i], radius: f.radius,
+        pip: project(f.pip), dip: project(f.dip), pitch: f.pitch);
   }
 
   void _hand(Canvas canvas, Offset base, List<_Digit> fingers, Color tint) {
@@ -465,7 +389,7 @@ class HandPainter extends CustomPainter {
         ..setFloat(k+19, f.dip.dy - base.dy)
         ..setFloat(37 + 2*i, _roots[i].dx)
         ..setFloat(38 + 2*i, _roots[i].dy)
-        ..setFloat(45 + i, f.projection);
+        ..setFloat(45 + i, f.pitch);
     }
     skin.setFloat(49, math.cos(NeckView.elevation));
     // Extend the wrist past the lower frame edge, including the neck tilt.
@@ -474,9 +398,12 @@ class HandPainter extends CustomPainter {
   }
 
   // The thumb rests behind the neck. Only its base is visible below it.
-  void _thumbBase(Canvas canvas, double wristX) {
+  void _thumbBase(Canvas canvas, Offset base) {
     canvas.save();
-    canvas.translate(wristX, 0);
+    canvas.translate(base.dx, 0);
+    canvas.translate(0, 176);
+    canvas.scale(1, ((base.dy-222)/78).clamp(.05, 1.35).toDouble());
+    canvas.translate(0, -176);
     final side = Path()
       ..moveTo(67, 176)
       ..lineTo(126, 176)
@@ -553,12 +480,14 @@ class HandPainter extends CustomPainter {
     c.save();
     c.translate(base.dx, base.dy);
     final back = Path()
-      ..moveTo(-154, 162)
+      ..moveTo(-183, 225)
+      ..lineTo(-154, 162)
       ..cubicTo(-122, 90, -105, 71, -100, 21)
       ..cubicTo(-103, -24, -77, -22, -53, -28)
       ..cubicTo(-16, -37, 45, -41, 79, -33)
       ..cubicTo(105, -28, 106, 4, 95, 24)
       ..cubicTo(74, 65, 38, 63, 10, 162)
+      ..lineTo(-19, 225)
       ..close();
     c.drawPath(back, Paint()..shader = ui.Gradient.linear(
       const Offset(-96, 9), const Offset(98, 63),

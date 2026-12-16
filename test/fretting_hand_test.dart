@@ -5,170 +5,84 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/features/game/presentation/hand_painter.dart';
 
 void main() {
-  test('elevated view keeps contact inside the pad and above the next string', () {
-    final view = NeckView(5, 5);
+  double length(Joint a, Joint b) {
+    final x = b.x-a.x, y = b.y-a.y, z = b.z-a.z;
+    return math.sqrt(x*x+y*y+z*z);
+  }
+
+  double bend(Joint a, Joint b, Joint c) {
+    final u = length(a,b), v = length(b,c), d = length(a,c);
+    return math.acos(((d*d-u*u-v*v)/(2*u*v)).clamp(-1.0,1.0))*180/math.pi;
+  }
+
+  HandRig check(HandPose pose, double follow) {
+    final view = NeckView(pose.position, follow);
+    final rig = HandRig(pose,view);
+    expect(pose.pressure.where((p) => p > 0).length, lessThanOrEqualTo(1));
     for (var i = 0; i < 4; i++) {
-      final radius = [24.5, 25.5, 24.0, 20.5][i];
-      for (var s = 1; s <= 6; s++) {
-        final pose = HandPose.at((position: 5, string: s, finger: i + 1));
-        final target = pose.fingertip(i, view);
-        final pad = NeckView.padCenter(target, radius, 0);
-        final crown = pad.dy - .79 * radius / math.cos(NeckView.elevation);
-        final dip = NeckView.distalJoint(target, radius, 1, 0);
-        final projected = (dip.dy - pad.dy) * math.cos(NeckView.elevation);
-        expect(projected, greaterThan(radius));
-        expect(dip.dx, target.dx);
-        expect(NeckView.project(target, 0), target);
-        expect(pad.dx, view.contactX(i));
-        expect(target.dy, HandPainter.stringY(s.toDouble()));
-        expect(target.dy - crown, inExclusiveRange(8, 13));
-        expect(pad.dy, greaterThan(target.dy));
-        expect(pose.contactLight(i), 1);
+      final f = rig.fingers[i];
+      final (a,b,c) = HandRig.lengths[i];
+      expect(length(f.root,f.pip),closeTo(a,1e-7));
+      expect(length(f.pip,f.dip),closeTo(b,1e-7));
+      expect(length(f.dip,f.pad),closeTo(c,1e-7));
+      expect(f.pad.z-.79*f.radius,closeTo(17*(1-pose.pressure[i]),1e-7));
+      if (pose.pressure[i] == 1) {
+        expect(rig.wrist.dx+f.pad.x,closeTo(view.contactX(i),1e-7));
+        expect(rig.wrist.dy+f.pad.y,closeTo(HandPainter.stringY(pose.string),1e-7));
       }
     }
-  });
+    return rig;
+  }
 
-  test('the fingertip turns away from the raised joint during a lift', () {
-    const target = Offset(221, 110);
-    final vertical = math.cos(NeckView.elevation);
-    for (final r in [20.5, 24.0, 24.5, 25.5]) {
-      for (final lateral in [-3.0, 0.0, 6.0]) {
-        var previous = 0.0;
-        for (final down in [0.0, .25, .50, .75, 1.0]) {
-          final pad = NeckView.padCenter(target, r, (1 - down) * 21);
-          final dip = NeckView.distalJoint(target, r, down, lateral);
-          final k = NeckView.foreshortening(r, down, lateral);
-          final shaft = Offset(dip.dx - pad.dx, (dip.dy - pad.dy) * vertical);
-          expect(shaft.dy, greaterThan(0));
-          expect(k, inExclusiveRange(.45, .60));
-          expect(k, greaterThan(previous));
-          previous = k;
-          // Check that the joint folds stay clear of the pad center.
-          expect(shaft.distance - .21 * r, greaterThan(.65 * r));
-          final depth = 1.91 * r;
-          final lean = dip.dy - pad.dy - math.tan(NeckView.elevation) * depth;
-          final length = math.sqrt(depth*depth + lean*lean + lateral*lateral);
-          expect(shaft.distance, closeTo(k * length, 1e-8));
+  test('five frets on all strings keep each phalanx rigid and open the joints', () {
+    for (var fret = 1; fret <= 5; fret++) {
+      final finger = math.min(4,fret);
+      var pip = 180.0, dip = 180.0;
+      for (var s = 1; s <= 6; s++) {
+        final stop = handStops([(fret: fret, string: s, finger: finger)]).single;
+        final pose = HandPose.at(stop);
+        final rig = check(pose,1);
+        final f = rig.fingers[finger-1];
+        final p = bend(f.root,f.pip,f.dip), d = bend(f.pip,f.dip,f.pad);
+        expect(p,lessThan(pip));
+        expect(d,lessThan(dip));
+        pip = p;
+        dip = d;
+        if (s == 6) {
+          expect(p,inExclusiveRange(3,18));
+          expect(d,inExclusiveRange(3,18));
         }
       }
     }
   });
 
-  test('only an active contact lights, including holds and string crossings', () {
+  test('returning to a note does not hold a second string', () {
     final poses = HandPose.sequence([
-      for (final k in [1, 3, 1, 0]) (position: 1, string: 2, finger: k),
+      for (final k in [1,3,1,0]) (position: 1, string: 2, finger: k),
     ]);
-    List<double> lights(HandPose p) => List<double>.generate(4, p.contactLight);
-    expect(lights(poses.first.prepare(poses[1])), [1, 0, 0, 0]);
-    expect(lights(poses[1]), [0, 0, 1, 0]);
-    expect(lights(poses.last), [0, 0, 0, 0]);
-    final other = HandPose.at((position: 1, finger: 1, string: 6));
-    expect(lights(HandPose.blend(poses.first, other, .5)), [0, 0, 0, 0]);
-    for (final t in [.1, .3, .5, .7, .9]) {
-      final mid = HandPose.blend(poses.first, poses[1], t);
-      expect(lights(mid).where((w) => w > 0).length, lessThanOrEqualTo(1));
+    expect(poses[1].pressure,[0,0,1,0]);
+    expect(poses[2].pressure,[1,0,0,0]);
+    for (final p in poses) {
+      check(p,1);
     }
+    final left = check(poses[1],1), right = check(poses[0],1);
+    expect(left.fingers[1].pad.x,lessThan(right.fingers[1].pad.x));
   });
 
-  test('1-3-1 anchors the index while the ring and pinky curl', () {
-    final poses = HandPose.sequence([
-      for (final k in [1,3,1]) (position: 1, string: 2, finger: k),
-    ]);
-    final view = NeckView(1,1);
-    expect(poses[1].pressure, [0,0,1,0]);
-    expect(poses[1].contacts.map((c) => c.down), [1,0,1,0]);
-    expect(poses[2].contacts.map((c) => c.down), [1,0,0,0]);
-    for (var j = 0; j < 2; j++) {
-      for (final t in [0.0, .25, .5, .75, 1.0]) {
-        final p = HandPose.blend(poses[j], poses[j+1], t);
-        expect(p.fingertip(0, view), poses.first.fingertip(0, view));
+  test('crossing six strings lifts clear even during an interrupted shift', () {
+    for (var i = 1; i <= 4; i++) {
+      final a = HandPose.at((position: 1, string: 1, finger: i));
+      final b = HandPose.at((position: 11, string: 6, finger: i));
+      final c = HandPose.at((position: 3, string: 3, finger: 5-i));
+      final mid = HandPose.blend(a,b,.5);
+      expect(mid.pressure,[0,0,0,0]);
+      expect(HandPose.blend(mid,c,0),same(mid));
+      for (var step = 0; step <= 16; step++) {
+        final moving = HandPose.blend(a,b,step/16);
+        check(moving,1);
+        check(HandPose.blend(moving,c,.35),11);
       }
     }
-    expect(poses[1].fingertip(3, view).dy,
-        greaterThan(poses.first.fingertip(3, view).dy));
-    expect(poses.last.fingertip(3, view), poses.first.fingertip(3, view));
-    expect(poses[1].fingertip(2,view), Offset(view.contactX(2), HandPainter.stringY(2)));
-  });
-
-  test('a nearby string keeps its own anchor, open only clears its string', () {
-    final poses = HandPose.sequence([
-      (position: 3, string: 3, finger: 1),
-      (position: 3, string: 2, finger: 3),
-      (position: 3, string: 2, finger: 0),
-      (position: 3, string: 3, finger: 1),
-    ]);
-    final view = NeckView(3,3);
-    for (final p in poses) {
-      expect(p.fingertip(0, view), Offset(view.contactX(0), HandPainter.stringY(3)));
-    }
-    expect(poses[2].contacts.map((c) => c.down), [1,0,0,0]);
-    expect(poses[2].pressure, [0,0,0,0]);
-  });
-
-  test('unused fingers relax and a break cancels even a useful hold', () {
-    final stops = [
-      for (final k in [1, 3, 1]) (position: 1, string: 2, finger: k),
-    ];
-    for (final poses in [
-      HandPose.sequence(stops.take(2)),
-      HandPose.sequence(stops, breaks: {2}),
-    ]) {
-      expect(poses[1].contacts.map((c) => c.down), [0,0,1,0]);
-      final mid = HandPose.blend(poses[0], poses[1], .5);
-      expect(mid.contacts[0].down, 0);
-      expect(mid.contacts[0].tip, isNot(poses[1].contacts[0].tip));
-      expect(HandPose.blend(mid, poses[0], 0), same(mid));
-    }
-  });
-
-  test('only an available next finger gets ready without lighting up', () {
-    final poses = HandPose.sequence([
-      (position: 1, string: 2, finger: 1),
-      (position: 1, string: 2, finger: 3),
-      (position: 1, string: 2, finger: 1),
-    ]);
-    final a = poses.first, b = poses[1];
-    final ready = a.prepare(b);
-    for (final i in [0, 1, 3]) {
-      expect(ready.contacts[i], a.contacts[i]);
-    }
-    expect(ready.contacts[2].down, 0);
-    expect(ready.pressure, a.pressure);
-    expect(ready.string, a.string);
-    final target = b.contacts[2].tip;
-    final distance = (a.contacts[2].tip - target).distance;
-    expect((ready.contacts[2].tip - target).distance,
-        inExclusiveRange(0, distance));
-    expect(b.prepare(poses.last), same(b));
-    for (final stop in [
-      (position: 1, string: 2, finger: 0),
-      (position: 7, string: 2, finger: 3),
-      (position: 1, string: 6, finger: 4),
-    ]) {
-      expect(a.prepare(HandPose.at(stop)), same(a));
-    }
-  });
-
-  test('rest follows the string group and a crossing lifts clear', () {
-    final a = HandPose.at((position: 1, string: 1, finger: 3));
-    final b = HandPose.at((position: 1, string: 6, finger: 3));
-    expect(a.contacts[0].tip.dy, greaterThan(b.contacts[0].tip.dy));
-    expect(a.contacts[3].tip.dy, greaterThan(a.contacts[0].tip.dy));
-    final mid = HandPose.blend(a, b, .5);
-    expect(mid.contacts[2].down, 0);
-    expect(mid.contacts[2].tip.dy,
-        greaterThan((a.contacts[2].tip.dy + b.contacts[2].tip.dy) / 2));
-  });
-
-  test('release the pinky before reaching across the neck and reset on shift', () {
-    final poses = HandPose.sequence([
-      (position: 1, string: 6, finger: 4),
-      (position: 1, string: 1, finger: 1),
-      (position: 6, string: 1, finger: 3),
-    ]);
-    expect(HandPose.blend(poses.first, poses[1], .5).contacts[3].down, 0);
-    expect(poses[1].contacts.map((c) => c.down), [1,0,0,0]);
-    expect(poses[2].contacts.map((c) => c.down), [0,0,1,0]);
   });
 
   test('open strings preserve the last position and release all fingers', () {
@@ -196,16 +110,6 @@ void main() {
     final atRest = NeckView(7, 7).center;
     expect(NeckView(7, 4).center, lessThan(atRest - 60));
     expect(NeckView(7, 10).center, greaterThan(atRest + 60));
-  });
-
-  test('joint maintains both link lengths', () {
-    const root = (x: 210.0, y: 235.0, z: 8.0);
-    const tip = (x: 180.0, y: 53.0, z: 0.0);
-    final j = knuckle(root, tip, 103, -.2);
-    for (final p in [root, tip]) {
-      final dx = j.x - p.x, dy = j.y - p.y, dz = j.z - p.z;
-      expect(math.sqrt(dx * dx + dy * dy + dz * dz), closeTo(103, .001));
-    }
   });
 
   testWidgets('a shift interpolates then settles on the requested string', (tester) async {

@@ -16,8 +16,8 @@ uniform vec4 uJ3;
 // The same knuckle centers drive the joints and fallback path in Dart.
 uniform vec4 uRoots01;
 uniform vec4 uRoots23;
-// Projected length divided by the physical length of each end bone.
-uniform vec4 uForeshorten;
+// Signed roll of each distal phalanx relative to the camera.
+uniform vec4 uPitch;
 uniform float uVertical;
 out vec4 fragColor;
 
@@ -108,7 +108,7 @@ vec2 relief(vec2 p, vec2 root) {
 // Screen-local surface around the last joint. The round knuckle rolls
 // into the receding shaft. Its normal turns away from the viewer as the
 // pad approaches the string.
-vec3 curledTip(vec2 p, vec4 f, vec2 dip, float projected, float press, float rim) {
+vec3 curledTip(vec2 p, vec4 f, vec2 dip, float pitch, float press, float rim) {
   vec2 scale = vec2(1.0,uVertical)/f.w;
   vec2 axis = (dip-f.xy)*scale;
   vec2 along = normalize(axis);
@@ -117,13 +117,12 @@ vec3 curledTip(vec2 p, vec4 f, vec2 dip, float projected, float press, float rim
   float x = dot(q,across);
   float y = dot(q,along);
   float span = length(axis);
-  float pitch = sqrt(max(0.0,1.0-projected*projected));
   float t = -y-0.16*x*x;
   float roll = smoothstep(-0.28,1.06,t);
   float radius = mix(0.93,0.79,smoothstep(0.0,1.0,t/span));
   float sx = clamp(x/radius,-1.0,1.0);
-  float sy = mix(0.27,-pitch,roll);
-  sy = mix(sy,-1.0,smoothstep(0.79*pitch,0.80,t-span));
+  float sy = mix(0.22,-pitch,roll);
+  sy = mix(sy,-1.0,smoothstep(0.79*max(0.0,pitch),0.80,t-span));
   vec2 profile = vec2(sy,sqrt(max(0.0,1.0-sy*sy)))*sqrt(max(0.0,1.0-sx*sx));
   vec3 n = vec3(sx*across+profile.x*along,profile.y);
   vec3 key = vec3(-0.415,-0.09,0.905);
@@ -132,7 +131,7 @@ vec3 curledTip(vec2 p, vec4 f, vec2 dip, float projected, float press, float rim
   vec3 dye = mix(vec3(0.305,0.352,0.407),uColor*0.91,press);
   vec3 col = dye*(0.43+0.69*light);
   col += vec3(0.14,0.15,0.18)*glint;
-  col *= 1.0-0.17*roll;
+  col *= 1.0-0.19*roll*max(0.0,pitch);
   col += vec3(0.55,0.65,0.77)*(0.13+0.07*roll)*rim;
   float seam = t-0.07+0.04*x;
   float dome = exp(-6.0*seam*seam-2.7*x*x);
@@ -190,25 +189,25 @@ void main() {
   if (y < -20.0) {
     vec4 f = uF0;
     vec2 dip = uJ0.zw;
-    float foreshorten = uForeshorten.x;
+    float pitch = uPitch.x;
     if (b.x < a.x) {
       f = uF1;
       dip = uJ1.zw;
-      foreshorten = uForeshorten.y;
+      pitch = uPitch.y;
     }
     if (c.x < min(a.x,b.x)) {
       f = uF2;
       dip = uJ2.zw;
-      foreshorten = uForeshorten.z;
+      pitch = uPitch.z;
     }
     if (d.x < min(min(a.x,b.x),c.x)) {
       f = uF3;
       dip = uJ3.zw;
-      foreshorten = uForeshorten.w;
+      pitch = uPitch.w;
     }
     tip = 1.0 - smoothstep(0.35,1.32,(p.y-dip.y)/f.w);
     if (tip > 0.0) {
-      vec3 endColor = curledTip(p,f,dip,foreshorten,contact,rim);
+      vec3 endColor = curledTip(p,f,dip,pitch,contact,rim);
       col = mix(col,endColor,tip);
     }
   }
