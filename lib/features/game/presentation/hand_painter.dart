@@ -149,7 +149,7 @@ typedef _Posture = ({double base, double tip});
 /// pads stay above the strings and follow its lateral direction.
 class HandRig {
   static const roots = [
-    Offset(77, -6), Offset(25, -9), Offset(-28, -2), Offset(-76, 11),
+    Offset(77, -5), Offset(25, -11), Offset(-28, -3), Offset(-76, 14),
   ];
   // The proximal bone starts inside the palm. Approximately 20 projected
   // units are covered by the web. The terminal pad extends past its center.
@@ -183,7 +183,9 @@ class HandRig {
   factory HandRig(HandPose pose, NeckView view) {
     final row = _posture(pose.string);
     final weights = pose.focus;
-    double x = view.center + 5;
+    // Approach the neck obliquely. The wrist follows the bend, while
+    // aim compensates for this offset at the playing fingertip.
+    double x = view.center + 27 + 10*row.base/40;
     for (var i = 0; i < 4; i++) {
       x += weights[i]*_shift[i];
     }
@@ -214,8 +216,8 @@ class HandRig {
       double pinky, double lift, {double? depth}) {
     final r = const [24.5, 25.5, 24.0, 20.5][i];
     final dx = _spread[i] + aim - roots[i].dx;
-    final bow = const [8.0,10.0,9.0,6.0][i] * row.base/40;
-    final x1 = .49*dx + bow, x2 = .36*dx - .6*bow;
+    final bow = const [17.0,13.0,9.0,3.0][i] * row.base/40;
+    final x1 = .46*dx + bow, x2 = .36*dx - .56*bow;
     final x3 = dx - x1 - x2;
     final (l1,l2,l3) = lengths[i];
     final a = math.sqrt(l1*l1 - x1*x1);
@@ -300,9 +302,9 @@ class HandPainter extends CustomPainter {
       colors: [Color(0xff20313e), Color(0xff0b1118)],
       radius: .83,
     ).createShader(_frame));
-    canvas.translate(260, 145);
-    canvas.rotate(-.033);
-    canvas.translate(-260, -145);
+    canvas.translate(260, 101);
+    canvas.rotate(-.055);
+    canvas.translate(-260, -120.5);
 
     final axis = stringY(3.5);
     canvas.translate(0, axis);
@@ -323,6 +325,24 @@ class HandPainter extends CustomPainter {
     _thumbBase(canvas, base);
     _neck(canvas, view);
     _strings(canvas, tint);
+    // A soft shadow under each hovering finger separates it from the
+    // strings. Keep this pass on the wood, behind the hand and the marker.
+    canvas.save();
+    canvas.clipRect(const Rect.fromLTRB(-25,55,545,186));
+    for (final f in digits) {
+      final delta = Offset(-8 + 5*f.press, 11 - 7*f.press);
+      final shadow = Paint()
+        ..color = const Color(0x95050508)
+        ..strokeWidth = f.radius*1.67
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 7 - 3.2*f.press);
+      canvas.drawPath(Path()..moveTo(f.pad.dx+delta.dx,f.pad.dy+delta.dy)
+          ..lineTo(f.dip.dx-9,f.dip.dy+13)
+          ..lineTo(f.pip.dx-12,f.pip.dy+17),shadow);
+    }
+    canvas.restore();
     // The string lies behind the arched finger. Only its contact marker
     // remains on top. Ground the pad with a soft shadow as it touches.
     for (var i = 0; i < digits.length; i++) {
@@ -393,7 +413,7 @@ class HandPainter extends CustomPainter {
     }
     skin.setFloat(49, math.cos(NeckView.elevation));
     // Extend the wrist past the lower frame edge, including the neck tilt.
-    canvas.drawRect(Rect.fromLTRB(base.dx - 195, 24, base.dx + 157, 430),
+    canvas.drawRect(Rect.fromLTRB(base.dx - 295, 12, base.dx + 165, 465),
         Paint()..shader = skin);
   }
 
@@ -425,21 +445,39 @@ class HandPainter extends CustomPainter {
         neck.right, neck.top);
     canvas.drawRect(edge, Paint()..shader = ui.Gradient.linear(
       edge.topCenter, edge.bottomCenter,
-      const [Color(0xff26343e), Color(0xff475562), Color(0xff62707b)],
+      const [Color(0xff3d342f), Color(0xff655850), Color(0xff908174)],
       const [0, .8, 1],
     ));
     canvas.drawRect(neck, Paint()..shader = ui.Gradient.linear(
       neck.topCenter, neck.bottomCenter,
-      const [Color(0xff242e36), Color(0xff0a0f16), Color(0xff202731)],
+      const [Color(0xff50423c), Color(0xff271f1e), Color(0xff392d29)],
       const [0, .45, 1],
     ));
+    canvas.save();
+    canvas.clipRect(neck);
+    // Fine, low-contrast rosewood grain, anchored to the nut.
+    final grain = Paint();
+    final offset = view.wire(0) - 510;
+    for (var k = 0; k < 72; k++) {
+      final y = 55.0 + 1.86*k + .55*math.sin(7*k);
+      final x = -12.0 + offset + 43*math.sin(31*k);
+      grain
+        ..color = Color(k.isEven ? 0x15947355 : 0x230f0b0c)
+        ..strokeWidth = .55 + .33*math.sin(11*k);
+      canvas.drawLine(Offset(x,y),Offset(x+660,y+2.6*math.cos(3*k)),grain);
+    }
+    canvas.restore();
     for (var n = view.camera.floor() - 1; n <= view.camera.ceil() + 8; n++) {
       final x = view.wire(n.toDouble());
       if (x >= -20 && x <= 535) {
-        canvas.drawRect(Rect.fromLTRB(x-1.6,55,x+1.6,186), Paint()
-          ..color = const Color(0xff85929d));
-        canvas.drawLine(Offset(x-1,55),Offset(x-1,186),Paint()
-          ..color = const Color(0xffc7d1d9)..strokeWidth = 1.2);
+        final wire = Rect.fromLTRB(x-2,55,x+2,186);
+        canvas.drawRect(wire.shift(const Offset(-1.3,1)), Paint()
+          ..color = const Color(0x720c0807));
+        canvas.drawRect(wire, Paint()..shader = ui.Gradient.linear(
+          wire.centerLeft, wire.centerRight,
+          const [Color(0xff625d58), Color(0xffdbd9d4), Color(0xff8a8886), Color(0xff4a4543)],
+          const [0, .38, .77, 1],
+        ));
         if (n == 0) {
           canvas.drawRect(Rect.fromLTRB(x-3,55,x+4,186), Paint()
             ..color = const Color(0xffe6dbc4));
@@ -448,7 +486,7 @@ class HandPainter extends CustomPainter {
       if (n < 1) continue;
       final mid = (x + view.wire(n - 1.0)) / 2;
       if (mid < 13 || mid > 507) continue;
-      _label(canvas, '$n', Offset(mid, 24), 16, _silver);
+      _label(canvas, '$n', Offset(mid, 26), 15, _silver);
       if (const [3,5,7,9].contains(n % 12)) {
         canvas.drawCircle(Offset(mid,120.5), 6, Paint()..color = const Color(0x779caab4));
       } else if (n % 12 == 0) {
@@ -462,9 +500,15 @@ class HandPainter extends CustomPainter {
   void _strings(Canvas canvas, Color tint) {
     for (var s = 1; s <= 6; s++) {
       final y = stringY(s.toDouble());
+      final gauge = .52 + .38*s;
+      canvas.drawLine(Offset(-20,y+2.4),Offset(540,y+2.4),Paint()
+        ..strokeWidth = gauge+1.1
+        ..color = const Color(0x60050304));
       canvas.drawLine(Offset(-20, y), Offset(540, y), Paint()
-        ..strokeWidth = .65 + s * .26
-        ..color = const Color(0xff98a6ac));
+        ..strokeWidth = gauge
+        ..shader = ui.Gradient.linear(Offset(0,y-gauge/2),Offset(0,y+gauge/2),
+          const [Color(0xff969390),Color(0xffe6e3df),Color(0xff6a6867)],
+          const [0,.34,1]));
     }
     final y = stringY(pose.string);
     for (final width in [13.0, 7.0, 2.8]) {
@@ -476,7 +520,7 @@ class HandPainter extends CustomPainter {
   }
 
   void _vectorHand(Canvas c, Offset base, List<_Digit> fingers, Color tint) {
-    const mid = Color(0xff495866);
+    const mid = Color(0xff7c8998);
     c.save();
     c.translate(base.dx, base.dy);
     final back = Path()
@@ -491,7 +535,7 @@ class HandPainter extends CustomPainter {
       ..close();
     c.drawPath(back, Paint()..shader = ui.Gradient.linear(
       const Offset(-96, 9), const Offset(98, 63),
-      const [Color(0xff44515f), Color(0xff566779), mid, Color(0xff263646)],
+      const [Color(0xff667280), Color(0xff8995a2), mid, Color(0xff4f5c69)],
       const [0, .31, .55, 1],
     ));
     // Lengthwise shading keeps the wrist continuous in the vector path.

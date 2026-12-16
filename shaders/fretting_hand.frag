@@ -50,12 +50,12 @@ vec4 digit(vec2 p, vec4 f, vec4 joints, vec2 root, float pitch) {
   vec2 pip = joints.xy;
   vec2 dip = joints.zw;
   vec2 pad = f.xy;
-  vec4 lower = bone(p,root,pip,1.04*r,0.98*r,f.z);
-  vec4 middle = bone(p,pip,dip,0.98*r,kDip*r,f.z);
+  vec4 lower = bone(p,root,pip,1.05*r,0.94*r,f.z);
+  vec4 middle = bone(p,pip,dip,0.94*r,kDip*r,f.z);
   vec2 q = p;
   q.y -= (1.0-uVertical*kPad/0.79)*min(0.0,p.y-pad.y);
   vec4 endPad = bone(q,dip,pad,kDip*r,kPad*r,f.z);
-  vec4 finger = mergeSkin(mergeSkin(lower,middle,r*0.31),endPad,r*0.045);
+  vec4 finger = mergeSkin(mergeSkin(lower,middle,r*0.185),endPad,r*0.045);
   // Pixels beyond this finger's blend radius only need its distance.
   if (finger.x > 18.0) return finger;
   // Soft change in reflected light over the middle knuckle and the
@@ -69,23 +69,26 @@ vec4 digit(vec2 p, vec4 f, vec4 joints, vec2 root, float pitch) {
   float lowerT = clamp((p.y-pip.y)/lowerSpan,0.0,1.0);
   float middleT = clamp((p.y-dip.y)/middleSpan,0.0,1.0);
   float waist = 4.0*(lowerT*(1.0-lowerT) + middleT*middleT*(1.0-middleT));
-  finger.x += r*0.058*waist;
-  finger.y *= 1.0+0.065*waist;
-  float side = clamp((p.x-pip.x)/r,-1.0,1.0);
-  float along = (p.y-pip.y)/r + 0.13*side*side - 0.07*side;
-  float folds = sin(along*29.0)*exp(-along*along*15.0)*(1.0-side*side);
-  finger.z += 0.45*along*exp(-3.2*along*along) + 0.095*folds;
+  finger.x += r*0.025*waist;
+  finger.y *= 1.0+0.028*waist;
+  // Creases follow the local tangent, becoming faint towards the sides.
+  vec2 axis = normalize(pip-dip);
+  vec2 tangent = normalize(axis + normalize(root-pip));
+  float side = dot(p-pip, vec2(tangent.y,-tangent.x))/r;
+  float along = dot(p-pip,tangent)/r - 0.13*side*side + 0.04*side;
+  float folds = sin(along*29.0)*exp(-along*along*8.0-2.9*side*side);
+  finger.z += 0.57*along*exp(-2.2*along*along) + 0.13*folds;
   return finger;
 }
 
 // A single convex surface from knuckles to forearm. The radial edge
 // narrows more than the little-finger side as the wrist turns away.
 vec4 dorsum(vec2 p) {
-  float y = p.y + 0.10*p.x;
+  float y = p.y + 0.16*p.x;
   float t = clamp(y/105.0,0.0,1.0);
   float sweep = t*t*(2.0-t);
-  float center = -49.0*sweep - 0.47*max(0.0,y-105.0);
-  float halfWidth = 98.5 - 20.0*smoothstep(1.0,90.0,y)
+  float center = -57.0*sweep - 0.82*max(0.0,y-105.0);
+  float halfWidth = 99.0 - 24.0*smoothstep(1.0,90.0,y)
       + 1.8*exp(-0.002*(y-29.0)*(y-29.0));
   float u = (p.x-center)/halfWidth;
   vec2 q = vec2(abs(p.x-center)-halfWidth+31.0, -y+8.0);
@@ -100,19 +103,32 @@ vec4 dorsum(vec2 p) {
 // Derivatives of a rounded knuckle and its extensor tendon. Each tendon
 // travels towards the wrist instead of running across the back of the hand.
 vec2 relief(vec2 p, vec2 root) {
-  vec2 k = (p-root)/vec2(18.0,17.5);
-  vec2 bump = 0.74*k*exp(-dot(k,k)*0.75);
+  vec2 k = (p-root)/vec2(16.0,18.0);
+  vec2 bump = 0.49*k*exp(-dot(k,k)*0.75);
   float y = p.y-root.y;
   float slope = -(root.x*0.52+22.0)/107.0;
   float x = (p.x-root.x-y*slope)/8.0;
   float cord = x*exp(-x*x*0.65)*smoothstep(-2.0,24.0,y)*
       (1.0-smoothstep(47.0,116.0,y));
-  return bump + 0.30*cord*vec2(1.0,-slope);
+  return bump + 0.23*cord*vec2(1.0,-slope);
 }
 
-// Screen-local surface around the last joint. The round knuckle rolls
-// into the receding shaft. Its normal turns away from the viewer as the
-// pad approaches the string.
+// Diffused light across the dorsal surface. The two outer links turn
+// into shade when curled. Only the playing finger catches the coloured rim.
+vec3 porcelain(float x, float y, float rim, float press, float level) {
+  float facing = sqrt(max(0.001,1.0-x*x));
+  float key = clamp(0.57*facing+0.32*x-0.42*y,0.0,1.0);
+  float reflection = exp(-6.0*(x-0.32)*(x-0.32)-2.5*y*y);
+  vec3 grey = mix(vec3(0.245,0.295,0.360),vec3(0.845,0.885,0.915),key);
+  grey += vec3(0.055,0.058,0.064)*reflection;
+  vec3 tint = mix(uColor,vec3(1.0),0.17);
+  vec3 skin = mix(grey, grey*0.55 + tint*(0.39+0.22*key),press);
+  vec3 edge = mix(vec3(0.66,0.76,0.88),uColor*1.14,press);
+  return skin*level + edge*(0.20*rim+0.06*pow(abs(x),4.0)+0.21*press*rim);
+}
+
+// Project the rounded end onto its own axis. A soft plane of light turns
+// away from the viewer along the tip, with no outlined nail or badge.
 vec3 curledTip(vec2 p, vec4 f, vec2 dip, float pitch, float press, float rim) {
   vec2 scale = vec2(1.0,uVertical)/f.w;
   vec2 axis = (dip-f.xy)*scale;
@@ -120,31 +136,19 @@ vec3 curledTip(vec2 p, vec4 f, vec2 dip, float pitch, float press, float rim) {
   vec2 across = vec2(along.y,-along.x);
   vec2 q = (p-dip)*scale;
   float x = dot(q,across);
-  float y = dot(q,along);
   float span = length(axis);
-  float t = -y-0.16*x*x;
-  float roll = smoothstep(-0.28,1.06,t);
+  float t = -dot(q,along) + 0.10*x*x;
   float radius = mix(kDip,kPad,clamp(t/span,0.0,1.0));
-  float sx = clamp(x/radius,-1.0,1.0);
-  float sy = mix(0.22,-pitch,roll);
-  sy = mix(sy,-1.0,smoothstep(0.79*max(0.0,pitch),0.80,t-span));
-  vec2 profile = vec2(sy,sqrt(max(0.0,1.0-sy*sy)))*sqrt(max(0.0,1.0-sx*sx));
-  vec3 n = vec3(sx*across+profile.x*along,profile.y);
-  vec3 key = vec3(-0.415,-0.09,0.905);
-  float light = max(0.0,dot(n,key));
-  float glint = pow(light,12.0);
-  vec3 dye = mix(vec3(0.305,0.352,0.407),uColor*0.91,press);
-  vec3 col = dye*(0.43+0.69*light);
-  col += vec3(0.14,0.15,0.18)*glint;
-  col *= 1.0-0.14*roll*max(0.0,pitch);
-  col += vec3(0.55,0.65,0.77)*(0.13+0.07*roll)*rim;
-  float seam = t-0.07+0.04*x;
-  float dome = exp(-6.0*seam*seam-2.7*x*x);
-  col += vec3(0.047,0.055,0.067)*dome;
-  float grooves = exp(-seam*seam*250.0)
-      + 0.56*exp(-200.0*(seam-0.14)*(seam-0.14));
-  col *= 1.0-0.125*grooves*(1.0-smoothstep(0.33,0.82,abs(x)));
-  return col;
+  float side = clamp(x/radius,-1.0,1.0);
+  float turn = smoothstep(-0.2,0.75,t);
+  float cap = smoothstep(-0.12,0.84,t-span);
+  float slope = 0.10-0.24*turn+0.43*cap-0.06*side;
+  float seam = t - 0.04 + 0.06*x;
+  float fold = sin(33.0*seam)*exp(-13.0*seam*seam-2.6*side*side);
+  float light = 1.0-(0.04+0.18*pitch)*turn;
+  vec3 col = porcelain(side,slope+0.15*fold,rim,press,light);
+  float gleam = exp(-3.2*side*side-7.5*(t-span-0.18)*(t-span-0.18));
+  return col + vec3(0.11,0.12,0.13)*gleam;
 }
 
 void main() {
@@ -158,13 +162,16 @@ void main() {
   vec4 c = digit(p,uF2,uJ2,ringBase,uPitch.z);
   vec4 d = digit(p,uF3,uJ3,littleBase,uPitch.w);
   float y = p.y + p.x*0.10;
-  float web = mix(0.9,14.0,smoothstep(-33.0,-1.0,y));
+  float web = mix(0.75,16.0,smoothstep(-33.0,-1.0,y));
   vec4 fingers = mergeSkin(mergeSkin(a,b,web),mergeSkin(c,d,web),web);
   vec4 palm = dorsum(p);
   vec4 skin = mergeSkin(palm,fingers,10.0);
   float coverage = 1.0-smoothstep(-0.9,0.9,skin.x);
   if (coverage <= 0.0) {
-    fragColor = vec4(0.0);
+    // Coloured bounce immediately beyond the active finger.
+    float falloff = max(skin.x,0.0);
+    float halo = skin.w*0.23*exp(-0.115*falloff);
+    fragColor = vec4(uColor*halo,halo);
     return;
   }
   float blend = smoothstep(-31.0,2.0,y);
@@ -173,22 +180,12 @@ void main() {
     slope += (relief(p,indexBase) + relief(p,middleBase) +
               relief(p,ringBase) + relief(p,littleBase))*smoothstep(-38.0,-18.0,y);
   }
-  // Round the transition at grazing angles, including the raised
-  // knuckles near the outer contour.
-  float z2 = 1.0-dot(slope,slope);
-  float facing = sqrt(0.5*(z2+sqrt(z2*z2+0.026)));
-  vec3 n = normalize(vec3(slope,facing));
-  float light = max(0.0,dot(n,vec3(-0.60,-0.46,0.65)));
-  float back = max(0.0,dot(n,vec3(0.77,0.57,0.26)));
   float rim = 1.0-smoothstep(0.0,4.0,-skin.x);
-  float contact = mix(fingers.w,skin.w,0.18)*(1.0-smoothstep(-30.0,4.0,y));
-  vec3 albedo = vec3(0.305,0.352,0.407);
-  vec3 col = mix(albedo,0.91*uColor,contact)*(0.51+0.67*light);
-  col += vec3(0.55,0.65,0.77)*(0.21*rim+0.165*back*back*back);
-  col += vec3(0.17,0.18,0.205)*pow(light,8.0);
-  col += 0.045*uColor*contact;
-  float highlight = 1.0-smoothstep(0.0,60.0,abs(y-27.0));
-  col += vec3(0.035,0.039,0.042)*highlight;
+  float contact = mix(fingers.w,skin.w,0.18)*(1.0-smoothstep(-54.0,-2.0,y));
+  float wrist = smoothstep(-56.0,32.0,y);
+  float side = clamp(slope.x,-1.0,1.0);
+  float key = mix(1.0,0.76,wrist) + 0.08*smoothstep(32.0,110.0,y);
+  vec3 col = porcelain(side,slope.y,rim,contact,key);
   // Shade the finger at the front only, even when fingers overlap.
   float tip = 0.0;
   if (y < 0.0) {
@@ -215,14 +212,14 @@ void main() {
     float curl = smoothstep(0.1,0.91,pitch);
     float mid = smoothstep(dip.y-0.18*f.w,dip.y+0.65*f.w,p.y)
         * (1.0-smoothstep(pip.y-0.68*f.w,pip.y+0.68*f.w,p.y));
-    float exposure = mix(0.99,0.80,curl) + mid*(0.10+0.26*curl);
+    float exposure = mix(0.94,0.78,curl) + mid*(0.11+0.21*curl);
     col *= mix(exposure,1.0,smoothstep(-28.0,-1.0,y));
     tip = 1.0 - smoothstep(0.25,1.04,(p.y-dip.y)/f.w);
     if (tip > 0.0) {
       vec3 endColor = curledTip(p,f,dip,pitch,contact,rim);
-      col = mix(col,endColor * mix(0.87,0.82,curl),tip);
+      col = mix(col,endColor,tip);
     }
   }
-  float opacity = coverage * mix(0.79 + 0.12*contact,0.96,tip);
+  float opacity = coverage * mix(0.945 + 0.03*contact,0.99,tip);
   fragColor = vec4(min(col,vec3(1.0))*opacity,opacity);
 }
