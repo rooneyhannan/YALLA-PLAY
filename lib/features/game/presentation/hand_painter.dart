@@ -306,7 +306,7 @@ class HandPainter extends CustomPainter {
 
     final view = NeckView(pose.position, follow);
     // The wrist follows the position and camera only, never the active finger.
-    final base = Offset(view.center + 5, 282);
+    final base = Offset(view.center + 5, 268);
     final digits = [for (var i = 0; i < 4; i++) _digit(i, base, view)];
     var tint = const Color(0xffbe86ff);
     var amount = 0.0;
@@ -333,13 +333,13 @@ class HandPainter extends CustomPainter {
   // Slightly oblique view across the knuckles. The string contacts stay
   // fixed in neck space as the palm recedes toward the wrist.
   static const _roots = [
-    Offset(78, -9), Offset(25, 0), Offset(-30, 6), Offset(-80, 5),
+    Offset(77, -6), Offset(25, -9), Offset(-28, -2), Offset(-76, 11),
   ];
 
   _Digit _digit(int i, Offset base, NeckView view) {
     final tip = pose.fingertip(i, view);
     final root = base + _roots[i];
-    final radius = const [25.0, 26.0, 24.5, 20.5][i];
+    final radius = const [24.5, 25.5, 24.0, 20.5][i];
     final down = pose.contacts[i].down;
     final joint = knuckle(
       (x: root.dx, y: root.dy, z: 8.0),
@@ -348,15 +348,15 @@ class HandPainter extends CustomPainter {
       const [.17, .18, .16, .14][i],
     );
     // Limit lateral bow for a tightly curled finger on the treble strings.
-    final bend = (joint.x - (root.dx + tip.dx) * .5 + 5)
-        .clamp(6.0, math.min(20.0, (root.dy - tip.dy) * .155))
-        .toDouble() * const [.83, 1.0, 1.0, .76][i];
+    final bend = (joint.x - (root.dx + tip.dx) * .5 + 3)
+        .clamp(4.0, math.min(18.0, (root.dy - tip.dy) * .14))
+        .toDouble() * const [.74, .86, .75, .47][i];
     final pip = Offset.lerp(root, tip, .46)! + Offset(bend, 0);
     // Project the last joint just behind the pad as it rolls into the
     // neck. A held anchor stays curled when its highlight moves away.
     final dip = tip + Offset(
-      .34 * bend + .09 * (root.dx - tip.dx),
-      radius * (1.22 - .18 * down),
+      .40 * bend + .11 * (root.dx - tip.dx),
+      radius * (1.24 - .14 * down),
     );
     return (tip: tip, press: pose.pressure[i], radius: radius, pip: pip, dip: dip);
   }
@@ -384,38 +384,42 @@ class HandPainter extends CustomPainter {
         ..setFloat(k+16, f.pip.dx - base.dx)
         ..setFloat(k+17, f.pip.dy - base.dy)
         ..setFloat(k+18, f.dip.dx - base.dx)
-        ..setFloat(k+19, f.dip.dy - base.dy);
+        ..setFloat(k+19, f.dip.dy - base.dy)
+        ..setFloat(37 + 2*i, _roots[i].dx)
+        ..setFloat(38 + 2*i, _roots[i].dy);
     }
     canvas.drawRect(Rect.fromLTRB(base.dx - 195, 24, base.dx + 157, 380),
         Paint()..shader = skin);
   }
 
   void _thumb(Canvas canvas, Offset base) {
+    // The thumb passes behind the neck. Only the pad and a sliver of
+    // the thumb base beside the index finger remain visible.
     canvas.save();
     canvas.translate(base.dx, 0);
     final thumb = Path()
-      ..moveTo(42, 196)
-      ..cubicTo(96, 182, 98, 114, 55, 65)
-      ..cubicTo(34, 30, 66, 16, 85, 37)
-      ..cubicTo(102, 55, 136, 51, 133, 128)
-      ..lineTo(133, 196)
+      ..moveTo(62, 82)
+      ..cubicTo(62, 60, 43, 48, 57, 34)
+      ..cubicTo(68, 23, 80, 29, 86, 38)
+      ..cubicTo(96, 52, 118, 51, 125, 83)
       ..close();
-    canvas.clipRect(const Rect.fromLTRB(0, 0, 150, 128));
-    canvas.drawPath(thumb, Paint()..shader = ui.Gradient.linear(
-      const Offset(45, 54), const Offset(127, 24),
-      const [Color(0xff718392), Color(0xff3d4956), Color(0xff1e2b37), Color(0xff74828e)],
-      const [0, .34, .77, 1],
+    canvas.drawPath(thumb, Paint()..shader = ui.Gradient.radial(
+      const Offset(59, 32), 52,
+      const [Color(0xff657586), Color(0xff394755), Color(0xff1d2834)],
+      const [0, .46, 1],
     ));
-    canvas.drawPath(thumb, Paint()..style = PaintingStyle.stroke
-      ..color = const Color(0x447f98ae)..strokeWidth = 1.4);
+    final side = Path()
+      ..moveTo(67, 176)
+      ..lineTo(126, 176)
+      ..cubicTo(136, 206, 117, 230, 91, 254)
+      ..lineTo(66, 240)
+      ..close();
+    canvas.drawPath(side, Paint()..shader = ui.Gradient.linear(
+      const Offset(93, 198), const Offset(128, 211),
+      const [Color(0x001d2834), Color(0xc4313f4e), Color(0xc0576572)],
+      const [0, .74, 1],
+    ));
     canvas.restore();
-
-    // Fade the thumb into the shadow under the neck. A solid path here
-    // would show a sharp seam through the translucent back of the hand.
-    final edge = Offset(base.dx + 96, 185);
-    canvas.drawOval(Rect.fromCenter(center: edge, width: 75, height: 94),
-        Paint()..shader = ui.Gradient.radial(edge, 39,
-          const [Color(0x99536678), Color(0x00536678)]));
   }
 
   void _neck(Canvas canvas, NeckView view) {
@@ -471,16 +475,28 @@ class HandPainter extends CustomPainter {
     const mid = Color(0xff495866);
     c.save();
     c.translate(base.dx, base.dy);
-    c.drawPath(Path()..moveTo(-185,165)
-      ..quadraticBezierTo(-85,69,-99,17)
-      ..cubicTo(-112,-20,72,-50,102,-18)
-      ..quadraticBezierTo(112,25,48,53)
-      ..quadraticBezierTo(12,82,-23,174)..close(),
-      Paint()..shader = ui.Gradient.linear(
-        const Offset(-110, 22), const Offset(77, 89),
-        const [Color(0xff768899), mid, Color(0xff263646), mid],
-        const [0,.28,.8,1],
-      ));
+    final back = Path()
+      ..moveTo(-145, 162)
+      ..cubicTo(-112, 90, -98, 71, -99, 21)
+      ..cubicTo(-103, -24, -77, -22, -53, -28)
+      ..cubicTo(-16, -37, 45, -41, 79, -33)
+      ..cubicTo(105, -28, 106, 4, 93, 24)
+      ..cubicTo(66, 65, 27, 63, 1, 162)
+      ..close();
+    c.drawPath(back, Paint()..shader = ui.Gradient.linear(
+      const Offset(-96, 9), const Offset(98, 63),
+      const [Color(0xff44515f), Color(0xff566779), mid, Color(0xff263646)],
+      const [0, .31, .55, 1],
+    ));
+    // Lengthwise shading keeps the wrist continuous in the vector path.
+    c.clipPath(back);
+    for (final root in _roots) {
+      final end = Offset(root.dx * .48 - 22, root.dy + 106);
+      c.drawLine(root, end, Paint()
+        ..strokeWidth = 9
+        ..shader = ui.Gradient.linear(root, end,
+            const [Color(0x177f98ae), Color(0x007f98ae)]));
+    }
     c.restore();
     for (var i = 0; i < 4; i++) {
       final f = fingers[i];

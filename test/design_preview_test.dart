@@ -28,6 +28,8 @@ void main() {
       ('prepare', 1.0, ready),
       ('1-1-3', 1.0, poses[1]),
       ('release', 1.0, HandPose.blend(poses[1], poses.last, .5)),
+      ('open', 1.0, HandPose.at((position: 1, finger: 0, string: 2))),
+      ('vector', 1.0, poses[1]),
       ('index-treble', 1.0, HandPose.at((position: 1, finger: 1, string: 1))),
       ('middle-bass', 4.0, HandPose.at((position: 4, finger: 2, string: 6))),
       ('7-5-4', 5.0, HandPose.at((position: 7, finger: 4, string: 4))),
@@ -37,7 +39,7 @@ void main() {
       await tester.pumpWidget(Center(child: RepaintBoundary(
         key: key,
         child: CustomPaint(size: const Size(780,540),
-          painter: HandPainter(pose, 1, camera, skin)),
+          painter: HandPainter(pose, 1, camera, name == 'vector' ? null : skin)),
       )));
       await expectLater(find.byKey(key),
           matchesGoldenFile('previews/hand-$name.png'));
