@@ -202,3 +202,127 @@ export function riffSong(options = {}) {
     ...options,
   });
 }
+
+/**
+ * As Arabic songs are sung: the tempo breathes (a few per cent slower and
+ * faster over the song, each beat a little early or late), the singer
+ * ornaments the melody differently each time (a turn around a note, a grace
+ * note from above, a slide), each syllable sounds a little different, and
+ * between the sung phrases the strings answer. Under it: qanun, a string
+ * pad, bass and darbuka. The hook's melody (voice and string answers,
+ * without the ornaments) is the truth; [ornaments] holds, per occurrence,
+ * the ornament notes sung there, in sixteenths from the hook's first bar.
+ */
+export function maqamSong({ bpm = 100, tonic = 7, seed = 31, drift = 0.03, jitter = 0.015 } = {}) {
+  const rand = random(seed);
+  const beatsPerBar = 4;
+  // Hook (8 bars) in G Nahawand: two-bar phrases, the voice for a bar and
+  // a half, the strings answering in the last half bar.
+  const T = (m) => m + tonic - 7;
+  const G4 = T(67), A4 = T(69), Bb4 = T(70), C5 = T(72), D5 = T(74), Eb5 = T(75), F5 = T(77), G5 = T(79), Fs4 = T(66), D4 = T(62);
+  const voice = 'voice', strings = 'strings';
+  const hook = [
+    // phrase 1: a motif and its answer
+    [0, 1, D5, voice], [1, 0.5, Eb5, voice], [1.5, 0.5, D5, voice], [2, 1, C5, voice], [3, 1, Bb4, voice],
+    [4, 1, C5, voice], [5, 1, A4, voice], [6, 0.5, Bb4, strings], [6.5, 0.5, C5, strings], [7, 0.5, D5, strings], [7.5, 0.5, C5, strings],
+    // phrase 2: the motif a step lower (a sequence)
+    [8, 1, C5, voice], [9, 0.5, D5, voice], [9.5, 0.5, C5, voice], [10, 1, Bb4, voice], [11, 1, A4, voice],
+    [12, 1, Bb4, voice], [13, 1, G4, voice], [14, 0.5, A4, strings], [14.5, 0.5, Bb4, strings], [15, 0.5, C5, strings], [15.5, 0.5, Bb4, strings],
+    // phrase 3: up to the high point
+    [16, 0.5, D5, voice], [16.5, 0.5, F5, voice], [17, 1, G5, voice], [18, 1, F5, voice], [19, 1, Eb5, voice],
+    [20, 1, D5, voice], [21, 1, C5, voice], [22, 0.5, D5, strings], [22.5, 0.5, Eb5, strings], [23, 1, D5, strings],
+    // phrase 4: the close on the tonic
+    [24, 1, C5, voice], [25, 0.5, Bb4, voice], [25.5, 0.5, A4, voice], [26, 1, Bb4, voice], [27, 1, A4, voice],
+    [28, 0.5, Fs4, voice], [28.5, 0.5, A4, voice], [29, 3, G4, voice],
+  ];
+  const verse = [
+    [0, 2, G4, voice], [2, 2, A4, voice], [4, 4, Bb4, voice], [8, 2, A4, voice], [10, 2, Bb4, voice], [12, 4, C5, voice],
+    [16, 2, Bb4, voice], [18, 2, A4, voice], [20, 4, G4, voice], [24, 2, Fs4, voice], [26, 2, A4, voice], [28, 4, G4, voice],
+  ];
+  const chordsHook = ['Gm', 'Cm', 'Gm', 'Eb', 'Bb', 'Cm', 'D', 'Gm'].map((c) => transposeName(c, tonic - 7));
+  const chordsVerse = ['Gm', 'Gm', 'Cm', 'Cm', 'Gm', 'Gm', 'D', 'Gm'].map((c) => transposeName(c, tonic - 7));
+  const order = ['intro', 'verse', 'hook', 'verse', 'hook', 'hook'];
+  const sections = { intro: { bars: 4, chords: chordsVerse.slice(0, 4), melody: [] }, verse: { bars: 8, chords: chordsVerse, melody: verse }, hook: { bars: 8, chords: chordsHook, melody: hook } };
+  const totalBeats = order.reduce((n, s) => n + sections[s].bars * beatsPerBar, 0);
+  // The beats as played: the tempo breathing, each beat a little off.
+  const beatTimes = [0.6];
+  for (let k = 1; k <= totalBeats + 8; k++) {
+    const local = (60 / bpm) * (1 + drift * Math.sin((2 * Math.PI * k) / 48));
+    beatTimes.push(beatTimes[k - 1] + local);
+  }
+  const timeAt = (b) => {
+    const k = Math.floor(b), f = b - k;
+    return beatTimes[k] + f * (beatTimes[k + 1] - beatTimes[k]) + (f === 0 ? (rand() - 0.5) * 2 * jitter : 0);
+  };
+  const mix = new Mix(beatTimes[totalBeats] + 2, seed);
+  const lines = { voice: [], strings: [] };
+  const hookStarts = [], downbeats = [], ornaments = [];
+  let beatAt = 0, take = 0;
+  for (const name of order) {
+    const section = sections[name];
+    if (name === 'hook') { hookStarts.push(beatAt / beatsPerBar); ornaments.push([]); }
+    for (let bar = 0; bar < section.bars; bar++) {
+      const b0 = beatAt + bar * beatsPerBar;
+      downbeats.push(beatTimes[b0]);
+      const c = chord(section.chords[bar]);
+      const tones = c.tones.map((i) => (c.root + i) % 12);
+      for (const [eighth, doum] of MAQSUM) mix.darbuka(timeAt(b0 + eighth / 2), doum ? 0.55 : 0.28, doum);
+      mix.tone(timeAt(b0), 1.5 * (60 / bpm), 36 + c.root, 0.28, { harmonics: [1, 0.6, 0.3], decay: 0.6 });
+      mix.tone(timeAt(b0 + 2), 60 / bpm, 36 + c.root, 0.2, { harmonics: [1, 0.6, 0.3], decay: 0.6 });
+      // Qanun in eighths, a string pad holding the chord an octave lower.
+      for (let e = 0; e < 8; e++) mix.tone(timeAt(b0 + e / 2), 0.3, 60 + tones[[0, 1, 2, 1][(e + take) % 4]] + (e % 4 === 2 ? 12 : 0), 0.07, { harmonics: [1, 0.5, 0.35, 0.2, 0.1], decay: 0.3, attack: 0.003 });
+      for (const tone of tones) mix.tone(timeAt(b0), beatTimes[b0 + 4] - beatTimes[b0], 48 + tone, 0.035, { harmonics: [1, 0.5, 0.3, 0.2], decay: 6, attack: 0.25 });
+    }
+    for (const [at, length, midi, who] of section.melody) {
+      const b = beatAt + at;
+      const ornate = name === 'hook' && who === voice && length >= 1 && rand() < 0.45;
+      if (ornate && rand() < 0.5) {
+        // A turn: the note, the one above, the note, the one below, in sixteenths, then held.
+        const up = midi + (rand() < 0.5 ? 1 : 2), down = midi - (rand() < 0.5 ? 1 : 2);
+        [[0, midi], [0.25, up], [0.5, midi], [0.75, down]].forEach(([d, m], i) => {
+          lines.voice.push({ at: timeAt(b + d), dur: timeAt(b + d + 0.25) - timeAt(b + d) - 0.005, midi: m });
+          if (i) ornaments[take - 1 >= 0 ? ornaments.length - 1 : 0].push({ t: Math.round((at + d) * 4), midi: m });
+        });
+        lines.voice.push({ at: timeAt(b + 1), dur: timeAt(b + length) - timeAt(b + 1) - 0.01, midi });
+        if (length === 1) lines.voice.pop();
+      } else if (ornate) {
+        // A grace note from the step above, just before the beat.
+        lines.voice.push({ at: timeAt(b) - 0.07, dur: 0.065, midi: midi + 2 });
+        ornaments[ornaments.length - 1].push({ t: Math.round(at * 4) - 1, midi: midi + 2 });
+        lines.voice.push({ at: timeAt(b), dur: timeAt(b + length) - timeAt(b) - 0.01, midi });
+      } else {
+        lines[who].push({ at: timeAt(b) + (rand() - 0.5) * 0.03, dur: timeAt(b + length) - timeAt(b) - 0.02, midi });
+      }
+    }
+    if (name === 'hook') take++;
+    beatAt += section.bars * beatsPerBar;
+  }
+  // Each syllable a little different: the voice's overtones change from note to note.
+  vocal(mix, lines.voice, 0.15, rand);
+  line(mix, lines.strings, 0.1, { harmonics: TIMBRES.strings, rand });
+  line(mix, lines.strings.map((n) => ({ ...n, midi: n.midi - 12 })), 0.05, { harmonics: TIMBRES.strings, rand });
+  mix.noise(0.003);
+  return {
+    samples: mix.normalized(),
+    rate: RATE,
+    truth: {
+      bpm, beatsPerBar, tonic, downbeats, hookStarts, hookBars: 8, ornaments,
+      melody: hook.map(([at, length, midi]) => ({ t: Math.round(at * 4), midi, d: Math.round(length * 4) })),
+    },
+  };
+}
+
+/** A voice singing [notes], its vowel (the weight of its overtones) changing with every note. */
+function vocal(mix, notes, gain, rand) {
+  for (const n of notes) {
+    const harmonics = TIMBRES.voice.map((h, i) => h * (i ? 0.5 + rand() : 1));
+    line(mix, [n], gain, { harmonics, rand, vibrato: 0.015, glide: 0.04, attack: 0.05 });
+  }
+}
+
+function transposeName(name, k) {
+  const roots = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+  const m = /^([A-G][b#]?)(m?)$/.exec(name);
+  const i = roots.indexOf(m[1]) >= 0 ? roots.indexOf(m[1]) : ['C', 'Db', 'D', 'D#', 'E', 'F', 'Gb', 'G', 'G#', 'A', 'A#', 'B'].indexOf(m[1]);
+  return roots[(i + k + 12) % 12] + m[2];
+}
