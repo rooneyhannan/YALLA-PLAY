@@ -145,11 +145,13 @@ class HandPainter extends CustomPainter {
     canvas.drawPath(palm, Paint()..shader = ui.Gradient.linear(
       Offset(cx - 60, 25), Offset(cx + 18, 310),
       const [Color(0xaa99aab4), Color(0x99566b7e), Color(0x33233242)],
+      const [0, .5, 1],
     ));
     const neck = Rect.fromLTRB(0, 40, 480, 171);
     canvas.drawRect(neck, Paint()..shader = ui.Gradient.linear(
       neck.topCenter, neck.bottomCenter,
       const [Color(0xf02c353e), Color(0xe4151c24), Color(0xec313c43)],
+      const [0, .5, 1],
     ));
     for (var n = camera.floor() - 1; n <= camera.ceil() + 5; n++) {
       final x = wireX(n - camera + 1);
