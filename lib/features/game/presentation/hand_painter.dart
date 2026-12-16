@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 /// One color per finger of the fretting hand, 0 = open string, 1 = index
 /// … 4 = pinky. Green, yellow and red are left for the verdicts.
@@ -42,8 +43,12 @@ class HandPose {
     final weights = <double>[
       for (int i = 1; i <= 4; i++) i == stop.finger ? 1.0 : 0.0,
     ];
-    return HandPose._(stop.position.toDouble(), stop.string.toDouble(),
-        weights, weights);
+    return HandPose._(
+      stop.position.toDouble(),
+      stop.string.toDouble(),
+      weights,
+      weights,
+    );
   }
 
   static List<HandPose> sequence(Iterable<HandStop> stops) =>
@@ -55,12 +60,17 @@ class HandPose {
     double mix(double x, double y) => x + (y - x) * t;
     double contact(int i) {
       final old = a.pressure[i], next = b.pressure[i];
-      if (a.string == b.string && a.position == b.position &&
-          old == 1 && next == 1) return 1;
-      return old * math.max(0.0, 1 - 2*t) + next * math.max(0.0, 2*t - 1);
+      if (a.string == b.string &&
+          a.position == b.position &&
+          old == 1 &&
+          next == 1)
+        return 1;
+      return old * math.max(0.0, 1 - 2 * t) + next * math.max(0.0, 2 * t - 1);
     }
+
     return HandPose._(
-      mix(a.position, b.position), mix(a.string, b.string),
+      mix(a.position, b.position),
+      mix(a.string, b.string),
       [for (var i = 0; i < 4; i++) mix(a.focus[i], b.focus[i])],
       [for (var i = 0; i < 4; i++) contact(i)],
     );
@@ -72,6 +82,122 @@ class _Reach extends Tween<HandPose> {
 
   @override
   HandPose lerp(double t) => HandPose.blend(begin!, end!, t);
+}
+
+/// The fretting hand is drawn from pictures of one hand, one per playing
+/// finger. Ring and little finger have a second picture that reaches
+/// further, for the bass strings.
+class HandSprite {
+  final String name;
+
+  /// Finger 1 … 4 that presses in this picture.
+  final int finger;
+
+  /// Where the playing fingertip touches the string, in picture pixels.
+  final Offset contact;
+
+  /// Where the number of the finger is shown, in picture pixels.
+  final Offset badge;
+  const HandSprite(this.name, this.finger, this.contact, this.badge);
+
+  static const size = Size(560, 680);
+  static const badgeRadius = 18.0;
+
+  /// The last two reach the bass strings with ring and little finger.
+  static const all = [
+    HandSprite('f1', 1, Offset(391, 55), Offset(391.2, 42.8)),
+    HandSprite('f2', 2, Offset(289, 86), Offset(288.8, 74)),
+    HandSprite('f3', 3, Offset(221, 103), Offset(221.2, 91.2)),
+    HandSprite('f4', 4, Offset(147, 168), Offset(147.2, 156)),
+    HandSprite('f3_low', 3, Offset(221, 103), Offset(221.2, 91.2)),
+    HandSprite('f4_low', 4, Offset(140, 118), Offset(140, 106)),
+  ];
+
+  /// Horizontal distance between index and little fingertip in the pictures.
+  static const spread = 391.0 - 147.0;
+}
+
+/// One picture of the hand as it is drawn: which one, how strongly
+/// (pictures cross-fade while the hand moves), where its playing fingertip
+/// lands, how large, and how much its finger lights up.
+typedef HandLayer = ({
+  int sprite,
+  double opacity,
+  Offset contact,
+  double scale,
+  double press,
+});
+
+/// The pictures for a (possibly blended) pose. The playing fingertip of
+/// each picture lands on its fret and string; a hand without a pressing
+/// finger hovers just below the string with the index picture, unlit.
+List<HandLayer> handLayers(HandPose pose, NeckView view) {
+  final span = view.contactX(0) - view.contactX(3);
+  final scale = (.8 * span / HandSprite.spread).clamp(.45, .85).toDouble();
+  // Ring and little finger reach further on the bass strings.
+  final low = ((pose.string - 3.5) * 4 + .5).clamp(0.0, 1.0).toDouble();
+  final y = HandPainter.stringY(pose.string);
+  final layers = <HandLayer>[];
+  var used = 0.0;
+  for (var i = 0; i < 4; i++) {
+    final w = pose.focus[i];
+    if (w <= 0) continue;
+    used += w;
+    final contact = Offset(view.contactX(i), y);
+    void add(int sprite, double share) {
+      if (share <= 0) return;
+      layers.add((
+        sprite: sprite,
+        opacity: w * share,
+        contact: contact,
+        scale: scale,
+        press: pose.pressure[i],
+      ));
+    }
+
+    if (i < 2) {
+      add(i, 1);
+    } else {
+      add(i, 1 - low);
+      add(i + 2, low);
+    }
+  }
+  final free = 1 - used;
+  if (free > 1e-6) {
+    layers.add((
+      sprite: 0,
+      opacity: free,
+      contact: Offset(view.contactX(0), y + 14),
+      scale: scale,
+      press: 0,
+    ));
+  }
+  return layers;
+}
+
+class _Pictures {
+  final List<ui.Image> hands;
+  final List<ui.Image> glows;
+  const _Pictures(this.hands, this.glows);
+
+  static Future<_Pictures>? _loading;
+  static Future<_Pictures> load() => _loading ??= () async {
+    Future<ui.Image> image(String path) async {
+      final data = await rootBundle.load(path);
+      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+      return (await codec.getNextFrame()).image;
+    }
+
+    return _Pictures(
+      await Future.wait([
+        for (final s in HandSprite.all) image('assets/hand/${s.name}.webp'),
+      ]),
+      await Future.wait([
+        for (final s in HandSprite.all)
+          image('assets/hand/${s.name}_glow.webp'),
+      ]),
+    );
+  }();
 }
 
 /// Hand and camera take separate paths. A fast change of target interrupts
@@ -92,28 +218,14 @@ class FrettingHand extends StatefulWidget {
 }
 
 class _FrettingHandState extends State<FrettingHand> {
-  ui.FragmentShader? _skin;
+  _Pictures? _pictures;
 
   @override
   void initState() {
     super.initState();
-    _loadSkin();
-  }
-
-  Future<void> _loadSkin() async {
-    try {
-      final program = await ui.FragmentProgram.fromAsset('shaders/fretting_hand.frag');
-      if (mounted) setState(() => _skin = program.fragmentShader());
-    } catch (error) {
-      // Retain the same pose and timing on devices without runtime effects.
-      debugPrint('Using vector hand: $error');
-    }
-  }
-
-  @override
-  void dispose() {
-    _skin?.dispose();
-    super.dispose();
+    _Pictures.load().then((p) {
+      if (mounted) setState(() => _pictures = p);
+    }, onError: (Object error) => debugPrint('Hand pictures: $error'));
   }
 
   @override
@@ -130,121 +242,24 @@ class _FrettingHandState extends State<FrettingHand> {
         builder: (context, pose, _) => CustomPaint(
           key: const ValueKey('finger-hand'),
           size: Size.infinite,
-          painter: HandPainter(pose, widget.glow, camera, _skin),
+          painter: HandPainter(
+            pose,
+            widget.glow,
+            camera,
+            hands: _pictures?.hands,
+            glows: _pictures?.glows,
+          ),
         ),
       ),
     );
   }
 }
 
-/// Coordinates relative to the wrist. The fretboard lies at z = 0.
-typedef Joint = ({double x, double y, double z});
-typedef FingerChain = ({
-  Joint root, Joint pip, Joint dip, Joint pad, double radius, double pitch,
-});
-typedef _Posture = ({double base, double tip});
-
-/// Fingertips are generated by rotating three fixed bones per finger.
-/// Moving the wrist places the playing pad on the string. The other
-/// pads stay above the strings and follow its lateral direction.
-class HandRig {
-  static const roots = [
-    Offset(77, -6), Offset(25, -9), Offset(-28, -2), Offset(-76, 11),
-  ];
-  // The proximal bone starts inside the palm. Approximately 20 projected
-  // units are covered by the web. The terminal pad extends past its center.
-  static const lengths = [
-    (75.0, 54.0, 25.0), (78.0, 57.0, 26.0),
-    (76.0, 55.0, 25.0), (69.0, 48.0, 22.0),
-  ];
-  static const _spread = [86.0, 28.0, -30.0, -83.0];
-  static const _shift = [8.0, 3.0, -4.0, -12.0];
-
-  // Inclinations on either side of the middle phalanx, in degrees.
-  static const _rows = <_Posture>[
-    (base: 40.0, tip: 61.0), (base: 36.0, tip: 55.0),
-    (base: 32.0, tip: 47.0), (base: 26.0, tip: 36.0),
-    (base: 19.0, tip: 23.0), (base: 10.0, tip: 10.0),
-  ];
-  static _Posture _posture(double string) {
-    final i = string.floor() - 1;
-    final a = _rows[i];
-    if (i == 5 || string == i+1) return a;
-    final b = _rows[i+1];
-    double mix(double x, double y) => x + (y-x)*(string-1-i);
-    return (base: mix(a.base,b.base), tip: mix(a.tip,b.tip));
-  }
-
-  final Offset wrist;
-  final double depth;
-  final List<FingerChain> fingers;
-  const HandRig._(this.wrist, this.depth, this.fingers);
-
-  factory HandRig(HandPose pose, NeckView view) {
-    final row = _posture(pose.string);
-    final weights = pose.focus;
-    double x = view.center + 5;
-    for (var i = 0; i < 4; i++) {
-      x += weights[i]*_shift[i];
-    }
-    double aim = 0;
-    for (var i = 0; i < 4; i++) {
-      aim += weights[i]*(view.contactX(i) - x - _spread[i]);
-    }
-    // A neutral open hand stays in the same position. Interpolate the
-    // wrist targets, never the projected endpoints of the bones.
-    final free = 1 - weights.reduce((a,b) => a+b);
-    double y = HandPainter.stringY(pose.string);
-    double z = 0;
-    for (var i = 0; i < 4; i++) {
-      final weight = weights[i] + (i == 0 ? free : 0.0);
-      if (weight > 0) {
-        final anchor = _chain(i, aim, row, weights[3], 0);
-        y -= weight*anchor.pad.y;
-        z += weight*anchor.root.z;
-      }
-    }
-    return HandRig._(Offset(x,y), z, [
-      for (var i = 0; i < 4; i++)
-        _chain(i, aim, row, weights[3], 1.0-pose.pressure[i], depth: z),
-    ]);
-  }
-
-  static FingerChain _chain(int i, double aim, _Posture row,
-      double pinky, double lift, {double? depth}) {
-    final r = const [24.5, 25.5, 24.0, 20.5][i];
-    final dx = _spread[i] + aim - roots[i].dx;
-    final bow = const [8.0,10.0,9.0,6.0][i] * row.base/40;
-    final x1 = .49*dx + bow, x2 = .36*dx - .6*bow;
-    final x3 = dx - x1 - x2;
-    final (l1,l2,l3) = lengths[i];
-    final a = math.sqrt(l1*l1 - x1*x1);
-    final b = math.sqrt(l2*l2 - x2*x2);
-    final c = math.sqrt(l3*l3 - x3*x3);
-
-    // Keep the middle link parallel to the image plane. Changing either
-    // adjacent angle can then foreshorten only the corresponding link.
-    const middle = NeckView.elevation;
-    final extra = lift*((61-row.tip)*.22 +
-        const [0.0,-2.0,3.0,7.0][i] + 6*pinky);
-    final tip = middle + (row.tip + extra)*math.pi/180;
-    final base = middle - row.base*math.pi/180;
-    final clearance = lift*(16 + 9*pinky*(61-row.tip)/51);
-    final restDepth = .79*r + clearance + b*math.sin(middle) + c*math.sin(tip);
-    // The playing finger sets wrist depth. Solve the base angle of each
-    // hovering finger against that same wrist without changing bone lengths.
-    final z = depth ?? restDepth + a*math.sin(base);
-    final alpha = math.asin(((z-restDepth)/a).clamp(-1.0,1.0));
-    final root = (x: roots[i].dx, y: roots[i].dy, z: z);
-    Joint step(Joint from, double x, double length, double angle) =>
-        (x: from.x+x, y: from.y-length*math.cos(angle),
-            z: from.z-length*math.sin(angle));
-    final pip = step(root,x1,a,alpha);
-    final dip = step(pip,x2,b,middle);
-    final pad = step(dip,x3,c,tip);
-    return (root: root, pip: pip, dip: dip, pad: pad, radius: r,
-        pitch: math.sin(tip-middle));
-  }
+/// Loads the hand pictures, for previews and tests.
+Future<({List<ui.Image> hands, List<ui.Image> glows})>
+loadHandPictures() async {
+  final p = await _Pictures.load();
+  return (hands: p.hands, glows: p.glows);
 }
 
 /// At the nut the camera stops. Higher up the neck it trails the wrist by
@@ -253,207 +268,258 @@ class NeckView {
   final double position;
   final double camera;
   NeckView(this.position, double follow)
-      : camera = math.max(1.0, position - 1.14 -
-            (position - follow).clamp(-1.14, 1.22).toDouble());
+    : camera = math.max(
+        1.0,
+        position - 1.14 - (position - follow).clamp(-1.14, 1.22).toDouble(),
+      );
 
-  // Orthographic view looking down onto the neck. Project
-  // depth first, then foreshorten the complete scene once in paint().
+  /// The neck is seen from slightly above, so it appears shortened.
   static const elevation = 32 * math.pi / 180;
-  static final _parallax = math.tan(elevation);
-  static Offset project(Offset xy, double z) => xy.translate(0, z * _parallax);
 
   // Wire zero is the nut. Fret spacing decreases towards the body.
-  double wire(double fret) => 510.0 - 80.0 *
-      (1.0 - math.pow(2.0, -(fret - camera + 1) / 12)) /
-      (1.0 - math.pow(2.0, -1 / 12));
+  double wire(double fret) =>
+      510.0 -
+      80.0 *
+          (1.0 - math.pow(2.0, -(fret - camera + 1) / 12)) /
+          (1.0 - math.pow(2.0, -1 / 12));
 
   double contactX(int i) => wire(position + i) + 22;
   double get center => (contactX(0) + contactX(3)) / 2;
 }
 
-typedef _Digit = ({
-  Offset target, Offset pad, double press, double radius, Offset pip, Offset dip,
-  double pitch,
-});
-
 class HandPainter extends CustomPainter {
   final HandPose pose;
   final double glow;
   final double follow;
-  final ui.FragmentShader? shader;
-  const HandPainter(this.pose, this.glow, this.follow, this.shader);
+  final List<ui.Image>? hands;
+  final List<ui.Image>? glows;
+  const HandPainter(
+    this.pose,
+    this.glow,
+    this.follow, {
+    this.hands,
+    this.glows,
+  });
 
   static const _silver = Color(0xffbacbd9);
   static const _frame = Rect.fromLTWH(0, 0, 520, 360);
   static double stringY(double s) => 173 - (s - 1) * 21;
+  static final _shortening = math.cos(NeckView.elevation);
+  static final _axis = stringY(3.5);
+
+  /// Board coordinates to the shortened view.
+  static Offset onScreen(Offset p) =>
+      Offset(p.dx, _axis + (p.dy - _axis) * _shortening);
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final scale = math.min(size.width / _frame.width, size.height / _frame.height);
+    final scale = math.min(
+      size.width / _frame.width,
+      size.height / _frame.height,
+    );
     canvas.save();
-    canvas.translate((size.width - _frame.width * scale) / 2,
-        (size.height - _frame.height * scale) / 2);
+    canvas.translate(
+      (size.width - _frame.width * scale) / 2,
+      (size.height - _frame.height * scale) / 2,
+    );
     canvas.scale(scale);
-    canvas.clipRRect(RRect.fromRectAndRadius(_frame, const Radius.circular(16)));
-    canvas.drawRect(_frame, Paint()..shader = const RadialGradient(
-      colors: [Color(0xff20313e), Color(0xff0b1118)],
-      radius: .83,
-    ).createShader(_frame));
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(_frame, const Radius.circular(16)),
+    );
+    canvas.drawRect(
+      _frame,
+      Paint()
+        ..shader = const RadialGradient(
+          colors: [Color(0xff20313e), Color(0xff0b1118)],
+          radius: .83,
+        ).createShader(_frame),
+    );
     canvas.translate(260, 145);
     canvas.rotate(-.033);
     canvas.translate(-260, -145);
 
-    final axis = stringY(3.5);
-    canvas.translate(0, axis);
-    canvas.scale(1, math.cos(NeckView.elevation));
-    canvas.translate(0, -axis);
     final view = NeckView(pose.position, follow);
-    final rig = HandRig(pose, view);
-    final base = NeckView.project(rig.wrist, rig.depth);
-    final digits = [for (var i = 0; i < 4; i++) _digit(i, rig)];
     var tint = const Color(0xffbe86ff);
     var amount = 0.0;
     for (var i = 0; i < 4; i++) {
       final p = pose.pressure[i];
       if (p <= 0) continue;
       amount += p;
-      tint = Color.lerp(tint, fingerColors[i+1], p / amount)!;
+      tint = Color.lerp(tint, fingerColors[i + 1], p / amount)!;
     }
-    _thumbBase(canvas, base);
+    canvas.save();
+    canvas.translate(0, _axis);
+    canvas.scale(1, _shortening);
+    canvas.translate(0, -_axis);
     _neck(canvas, view);
     _strings(canvas, tint);
-    // The string lies behind the arched finger. Only its contact marker
-    // remains on top. Ground the pad with a soft shadow as it touches.
-    for (var i = 0; i < digits.length; i++) {
-      final down = pose.pressure[i];
-      if (down > 0) {
-        final f = digits[i];
-        _halo(canvas, f.target, const Color(0xff030712), 1.9*f.radius, .52*down);
+    canvas.restore();
+
+    final layers = handLayers(pose, view);
+    final pictures = hands;
+    if (pictures != null) {
+      for (final layer in layers) {
+        _picture(canvas, layer, pictures);
       }
     }
-    _hand(canvas, base, digits, tint);
-    for (var i = 0; i < 4; i++) {
-      final digit = digits[i];
-      if (digit.press > 0) {
-        _halo(canvas, digit.target, fingerColors[i+1], 17, .18 * digit.press * glow);
-        // Keep the glint on the actual string. Never mark a hovering,
-        // crossing, or releasing finger as the next pluck.
-        final alpha = ((digit.press - .9)*10).clamp(0.0, 1.0).toDouble();
-        if (alpha > 0) {
-          final point = Offset(digit.target.dx, stringY(pose.string));
-          canvas.drawCircle(point, 4.35, Paint()
-            ..color = const Color(0xff081421).withValues(alpha: .58 * alpha));
-          canvas.drawCircle(point, 2.8, Paint()
-            ..color = Colors.white.withValues(alpha: .97 * alpha));
-        }
-      }
+    for (final layer in layers) {
+      if (layer.press > 0) _badge(canvas, layer);
     }
     canvas.restore();
   }
 
-  static const _roots = HandRig.roots;
-
-  _Digit _digit(int i, HandRig rig) {
-    final f = rig.fingers[i];
-    Offset project(Joint p) =>
-        NeckView.project(rig.wrist.translate(p.x, p.y), p.z);
-    return (target: rig.wrist.translate(f.pad.x, f.pad.y),
-        pad: project(f.pad), press: pose.pressure[i], radius: f.radius,
-        pip: project(f.pip), dip: project(f.dip), pitch: f.pitch);
+  /// Top-left corner and size of a picture on screen.
+  static Rect pictureRect(HandLayer layer) {
+    final sprite = HandSprite.all[layer.sprite];
+    final at = onScreen(layer.contact);
+    final topLeft = at - sprite.contact * layer.scale;
+    return topLeft & HandSprite.size * layer.scale;
   }
 
-  void _hand(Canvas canvas, Offset base, List<_Digit> fingers, Color tint) {
-    final skin = shader;
-    if (skin == null) {
-      _vectorHand(canvas, base, fingers, tint);
-      return;
-    }
-    skin
-      ..setFloat(0, base.dx)
-      ..setFloat(1, base.dy)
-      ..setFloat(2, tint.r)
-      ..setFloat(3, tint.g)
-      ..setFloat(4, tint.b);
-    for (var i = 0; i < 4; i++) {
-      final f = fingers[i];
-      final k = 5 + 4*i;
-      skin
-        ..setFloat(k, f.pad.dx - base.dx)
-        ..setFloat(k+1, f.pad.dy - base.dy)
-        ..setFloat(k+2, f.press)
-        ..setFloat(k+3, f.radius)
-        ..setFloat(k+16, f.pip.dx - base.dx)
-        ..setFloat(k+17, f.pip.dy - base.dy)
-        ..setFloat(k+18, f.dip.dx - base.dx)
-        ..setFloat(k+19, f.dip.dy - base.dy)
-        ..setFloat(37 + 2*i, _roots[i].dx)
-        ..setFloat(38 + 2*i, _roots[i].dy)
-        ..setFloat(45 + i, f.pitch);
-    }
-    skin.setFloat(49, math.cos(NeckView.elevation));
-    // Extend the wrist past the lower frame edge, including the neck tilt.
-    canvas.drawRect(Rect.fromLTRB(base.dx - 195, 24, base.dx + 157, 430),
-        Paint()..shader = skin);
+  void _picture(Canvas canvas, HandLayer layer, List<ui.Image> pictures) {
+    final image = pictures[layer.sprite];
+    final rect = pictureRect(layer);
+    final source =
+        Offset.zero & Size(image.width.toDouble(), image.height.toDouble());
+    canvas.drawImageRect(
+      image,
+      source,
+      rect,
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..color = Color.fromRGBO(0, 0, 0, layer.opacity),
+    );
+    final light = glows?[layer.sprite];
+    final strength = layer.opacity * layer.press * (.45 + .55 * glow);
+    if (light == null || strength <= 0) return;
+    final color = fingerColors[HandSprite.all[layer.sprite].finger];
+    final glowSource =
+        Offset.zero & Size(light.width.toDouble(), light.height.toDouble());
+    // A soft aura around the finger, then the finger itself in its color.
+    canvas.drawImageRect(
+      light,
+      glowSource,
+      rect.inflate(2),
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9)
+        ..colorFilter = ColorFilter.mode(
+          color.withValues(alpha: .55 * strength),
+          BlendMode.srcIn,
+        ),
+    );
+    canvas.drawImageRect(
+      light,
+      glowSource,
+      rect,
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..colorFilter = ColorFilter.mode(
+          color.withValues(alpha: .5 * strength),
+          BlendMode.srcIn,
+        )
+        ..blendMode = BlendMode.screen,
+    );
   }
 
-  // The thumb rests behind the neck. Only its base is visible below it.
-  void _thumbBase(Canvas canvas, Offset base) {
-    canvas.save();
-    canvas.translate(base.dx, 0);
-    canvas.translate(0, 176);
-    canvas.scale(1, ((base.dy-222)/78).clamp(.05, 1.35).toDouble());
-    canvas.translate(0, -176);
-    final side = Path()
-      ..moveTo(67, 176)
-      ..lineTo(126, 176)
-      ..cubicTo(136, 206, 117, 230, 91, 254)
-      ..lineTo(66, 240)
-      ..close();
-    canvas.drawPath(side, Paint()..shader = ui.Gradient.linear(
-      const Offset(93, 198), const Offset(128, 211),
-      const [Color(0x001d2834), Color(0xc4313f4e), Color(0xc0576572)],
-      const [0, .74, 1],
-    ));
-    canvas.restore();
+  void _badge(Canvas canvas, HandLayer layer) {
+    final sprite = HandSprite.all[layer.sprite];
+    final rect = pictureRect(layer);
+    final center = rect.topLeft + sprite.badge * layer.scale;
+    final r = HandSprite.badgeRadius * layer.scale;
+    final a = layer.opacity * layer.press;
+    final color = fingerColors[sprite.finger];
+    _halo(canvas, center, color, 2.1 * r, .45 * a * (.4 + .6 * glow));
+    canvas.drawCircle(
+      center,
+      r,
+      Paint()..color = const Color(0xffe7edf2).withValues(alpha: .92 * a),
+    );
+    canvas.drawCircle(
+      center,
+      r,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.2, .14 * r)
+        ..color = const Color(0xff1c2731).withValues(alpha: a),
+    );
+    _label(
+      canvas,
+      '${sprite.finger}',
+      center,
+      1.15 * r,
+      const Color(0xff1c2731).withValues(alpha: a),
+    );
   }
 
   void _neck(Canvas canvas, NeckView view) {
-    final neck = Rect.fromLTRB(-25, 55, math.min(545.0, view.wire(0)+3), 186);
+    final neck = Rect.fromLTRB(-25, 55, math.min(545.0, view.wire(0) + 3), 186);
     // The top edge of the neck is visible from the higher viewpoint.
-    final edge = Rect.fromLTRB(neck.left, neck.top - 11 * math.tan(NeckView.elevation),
-        neck.right, neck.top);
-    canvas.drawRect(edge, Paint()..shader = ui.Gradient.linear(
-      edge.topCenter, edge.bottomCenter,
-      const [Color(0xff26343e), Color(0xff475562), Color(0xff62707b)],
-      const [0, .8, 1],
-    ));
-    canvas.drawRect(neck, Paint()..shader = ui.Gradient.linear(
-      neck.topCenter, neck.bottomCenter,
-      const [Color(0xff242e36), Color(0xff0a0f16), Color(0xff202731)],
-      const [0, .45, 1],
-    ));
+    final edge = Rect.fromLTRB(
+      neck.left,
+      neck.top - 11 * math.tan(NeckView.elevation),
+      neck.right,
+      neck.top,
+    );
+    canvas.drawRect(
+      edge,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          edge.topCenter,
+          edge.bottomCenter,
+          const [Color(0xff26343e), Color(0xff475562), Color(0xff62707b)],
+          const [0, .8, 1],
+        ),
+    );
+    canvas.drawRect(
+      neck,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          neck.topCenter,
+          neck.bottomCenter,
+          const [Color(0xff3a2a22), Color(0xff1c120d), Color(0xff33241c)],
+          const [0, .45, 1],
+        ),
+    );
     for (var n = view.camera.floor() - 1; n <= view.camera.ceil() + 8; n++) {
       final x = view.wire(n.toDouble());
       if (x >= -20 && x <= 535) {
-        canvas.drawRect(Rect.fromLTRB(x-1.6,55,x+1.6,186), Paint()
-          ..color = const Color(0xff85929d));
-        canvas.drawLine(Offset(x-1,55),Offset(x-1,186),Paint()
-          ..color = const Color(0xffc7d1d9)..strokeWidth = 1.2);
+        canvas.drawRect(
+          Rect.fromLTRB(x - 1.6, 55, x + 1.6, 186),
+          Paint()..color = const Color(0xff85929d),
+        );
+        canvas.drawLine(
+          Offset(x - 1, 55),
+          Offset(x - 1, 186),
+          Paint()
+            ..color = const Color(0xffc7d1d9)
+            ..strokeWidth = 1.2,
+        );
         if (n == 0) {
-          canvas.drawRect(Rect.fromLTRB(x-3,55,x+4,186), Paint()
-            ..color = const Color(0xffe6dbc4));
+          canvas.drawRect(
+            Rect.fromLTRB(x - 3, 55, x + 4, 186),
+            Paint()..color = const Color(0xffe6dbc4),
+          );
         }
       }
       if (n < 1) continue;
       final mid = (x + view.wire(n - 1.0)) / 2;
       if (mid < 13 || mid > 507) continue;
       _label(canvas, '$n', Offset(mid, 24), 16, _silver);
-      if (const [3,5,7,9].contains(n % 12)) {
-        canvas.drawCircle(Offset(mid,120.5), 6, Paint()..color = const Color(0x779caab4));
+      if (const [3, 5, 7, 9].contains(n % 12)) {
+        canvas.drawCircle(
+          Offset(mid, 120.5),
+          6,
+          Paint()..color = const Color(0x99d6dbe0),
+        );
       } else if (n % 12 == 0) {
-        for (final y in [99.5,141.5]) {
-          canvas.drawCircle(Offset(mid,y), 5, Paint()..color = const Color(0x779caab4));
+        for (final y in [99.5, 141.5]) {
+          canvas.drawCircle(
+            Offset(mid, y),
+            5,
+            Paint()..color = const Color(0x99d6dbe0),
+          );
         }
       }
     }
@@ -462,120 +528,58 @@ class HandPainter extends CustomPainter {
   void _strings(Canvas canvas, Color tint) {
     for (var s = 1; s <= 6; s++) {
       final y = stringY(s.toDouble());
-      canvas.drawLine(Offset(-20, y), Offset(540, y), Paint()
-        ..strokeWidth = .65 + s * .26
-        ..color = const Color(0xff98a6ac));
+      canvas.drawLine(
+        Offset(-20, y),
+        Offset(540, y),
+        Paint()
+          ..strokeWidth = .65 + s * .26
+          ..color = const Color(0xffa9b4ba),
+      );
     }
     final y = stringY(pose.string);
     for (final width in [13.0, 7.0, 2.8]) {
-      canvas.drawLine(Offset(-20, y), Offset(540, y), Paint()
-        ..color = tint.withValues(alpha: (width < 3 ? .95 : .13) *
-            (.5 + glow * .5))
-        ..strokeWidth = width);
+      canvas.drawLine(
+        Offset(-20, y),
+        Offset(540, y),
+        Paint()
+          ..color = tint.withValues(
+            alpha: (width < 3 ? .95 : .13) * (.5 + glow * .5),
+          )
+          ..strokeWidth = width,
+      );
     }
-  }
-
-  void _vectorHand(Canvas c, Offset base, List<_Digit> fingers, Color tint) {
-    const mid = Color(0xff495866);
-    c.save();
-    c.translate(base.dx, base.dy);
-    final back = Path()
-      ..moveTo(-183, 225)
-      ..lineTo(-154, 162)
-      ..cubicTo(-122, 90, -105, 71, -100, 21)
-      ..cubicTo(-103, -14, -77, -12, -53, -18)
-      ..cubicTo(-16, -27, 45, -31, 79, -23)
-      ..cubicTo(105, -18, 106, 4, 95, 24)
-      ..cubicTo(74, 65, 38, 63, 10, 162)
-      ..lineTo(-19, 225)
-      ..close();
-    c.drawPath(back, Paint()..shader = ui.Gradient.linear(
-      const Offset(-96, 9), const Offset(98, 63),
-      const [Color(0xff44515f), Color(0xff566779), mid, Color(0xff263646)],
-      const [0, .31, .55, 1],
-    ));
-    // Lengthwise shading keeps the wrist continuous in the vector path.
-    c.clipPath(back);
-    for (final root in _roots) {
-      final end = Offset(root.dx * .48 - 22, root.dy + 106);
-      c.drawLine(root, end, Paint()
-        ..strokeWidth = 9
-        ..shader = ui.Gradient.linear(root, end,
-            const [Color(0x177f98ae), Color(0x007f98ae)]));
-    }
-    c.restore();
-    for (var i = 0; i < 4; i++) {
-      final f = fingers[i];
-      final root = base + _roots[i];
-      final r = f.radius;
-      final pad = f.pad;
-      final edge = Offset(r, 0);
-      // Widths mirror kDip and kPad in fretting_hand.frag.
-      final upper = edge * .79;
-      final cap = edge * .66;
-      final p = Path()
-        ..moveTo(root.dx - r, root.dy)
-        ..lineTo(f.pip.dx - r, f.pip.dy + 6)
-        ..quadraticBezierTo(f.pip.dx - r, f.pip.dy, (f.dip - upper).dx, f.dip.dy)
-        ..lineTo(pad.dx - cap.dx, pad.dy)
-        ..cubicTo(pad.dx - cap.dx, pad.dy - 1.054*r,
-            pad.dx + cap.dx, pad.dy - 1.054*r, pad.dx + cap.dx, pad.dy)
-        ..lineTo((f.dip + upper).dx, f.dip.dy)
-        ..quadraticBezierTo(f.pip.dx + r, f.pip.dy, f.pip.dx + r, f.pip.dy + 6)
-        ..lineTo(root.dx + r, root.dy)
-        ..quadraticBezierTo(root.dx, root.dy + 1.7*r, root.dx - r, root.dy);
-      final curl = ((f.pitch-.1)/.81).clamp(0.0,1.0).toDouble();
-      final body = Color.lerp(mid, tint, f.press)!;
-      final center = Color.lerp(body, _silver, .12 + .15*curl)!;
-      final shade = Color.lerp(body, const Color(0xff09121d), .05+.22*curl)!;
-      final top = pad.dy - .79*r;
-      double at(double y) => ((y-top)/(root.dy-top)).clamp(0.0,1.0).toDouble();
-      c.drawPath(p, Paint()..shader = ui.Gradient.linear(
-        Offset(0, top), Offset(0, root.dy),
-        [shade, shade, center, center, shade, mid],
-        [0, at(f.dip.dy-.25*r), at(f.dip.dy+.55*r),
-          at(f.pip.dy-.55*r), at(f.pip.dy+.55*r), 1],
-      ));
-      c.save();
-      c.clipPath(p);
-      _vectorJointCreases(c, f);
-      c.restore();
-    }
-  }
-
-  // Local Y runs from the pad towards the last joint, as in the shader.
-  void _vectorJointCreases(Canvas c, _Digit finger) {
-    final delta = finger.dip - finger.pad;
-    final vertical = math.cos(NeckView.elevation);
-    final axis = Offset(delta.dx, delta.dy * vertical);
-    final span = axis.distance;
-    final r = finger.radius;
-    c.save();
-    c.translate(finger.pad.dx, finger.pad.dy);
-    c.scale(1, 1 / vertical);
-    c.rotate(-math.atan2(axis.dx, axis.dy));
-    final crease = Paint()
-      ..style = PaintingStyle.stroke
-      ..color = const Color(0x410a1320)
-      ..strokeWidth = 1.15;
-    for (final y in [span - .07*r, span - .21*r]) {
-      c.drawPath(Path()..moveTo(-.52*r, y-2)
-          ..quadraticBezierTo(0, y+1.6, .52*r, y-2), crease);
-    }
-    c.restore();
   }
 
   void _halo(Canvas canvas, Offset p, Color color, double r, double alpha) {
-    canvas.drawCircle(p, r, Paint()..shader = ui.Gradient.radial(
-      p, r, [color.withValues(alpha: alpha), color.withValues(alpha: 0)],
-    ));
+    canvas.drawCircle(
+      p,
+      r,
+      Paint()
+        ..shader = ui.Gradient.radial(p, r, [
+          color.withValues(alpha: alpha),
+          color.withValues(alpha: 0),
+        ]),
+    );
   }
 
-  void _label(Canvas canvas, String text, Offset center, double size, Color color) {
+  void _label(
+    Canvas canvas,
+    String text,
+    Offset center,
+    double size,
+    Color color,
+  ) {
     final label = TextPainter(
-      text: TextSpan(text: text, style: TextStyle(
-        fontFamily: 'IBM Plex Sans Arabic', color: color, fontSize: size, fontWeight: FontWeight.w800, height: 1,
-      )),
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontFamily: 'IBM Plex Sans Arabic',
+          color: color,
+          fontSize: size,
+          fontWeight: FontWeight.w800,
+          height: 1,
+        ),
+      ),
       textDirection: TextDirection.ltr,
     )..layout();
     label.paint(canvas, center - Offset(label.width, label.height) / 2);
@@ -583,6 +587,10 @@ class HandPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(HandPainter old) => pose != old.pose || glow != old.glow ||
-      follow != old.follow || shader != old.shader;
+  bool shouldRepaint(HandPainter old) =>
+      pose != old.pose ||
+      glow != old.glow ||
+      follow != old.follow ||
+      hands != old.hands ||
+      glows != old.glows;
 }
