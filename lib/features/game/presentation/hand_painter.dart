@@ -191,8 +191,8 @@ class HandPainter extends CustomPainter {
 
     final view = NeckView(pose.position, follow);
     final reach = (3.5 - pose.string) * 7;
-    final base = Offset(view.center + (pose.pressure[0] - pose.pressure[3]) * 6,
-        245 + reach);
+    final base = Offset(view.center + pose.pressure[0] * 16 - pose.pressure[3] * 4,
+        254 + reach * 1.5);
     final digits = [for (var i = 0; i < 4; i++) _digit(i, base, view, reach)];
     var tint = const Color(0xffbe86ff);
     var amount = 0.0;
@@ -214,23 +214,27 @@ class HandPainter extends CustomPainter {
       if (digit.press > 0) {
         _halo(canvas, marker, color, 35, .58 * digit.press * glow);
       }
-      canvas.drawCircle(marker, 15, Paint()..color = _night);
-      canvas.drawCircle(marker, 12.6, Paint()..color = color);
-      _label(canvas, '${i + 1}', marker, 19, _night);
+      canvas.drawCircle(marker, 16, Paint()..color = _night);
+      canvas.drawCircle(marker, 13.6, Paint()..color = color);
+      _label(canvas, '${i + 1}', marker, 20, _night);
     }
     canvas.restore();
   }
 
   _Digit _digit(int i, Offset base, NeckView view, double reach) {
     final pressure = pose.pressure[i];
-    final rest = Offset(base.dx + const [77, 6, -57, -115][i],
-        const [74.0, 80.0, 96.0, 129.0][i] + reach * 1.23);
+    // Make room beside the contacting digit. The remaining fingers curl
+    // towards their normal resting arc instead of spreading over four frets.
+    final spread = (i < 3 ? pose.pressure[i + 1] : 0.0) -
+        (i > 0 ? pose.pressure[i - 1] : 0.0);
+    final rest = Offset(base.dx + const [80, 9, -50, -115][i] + spread * 9,
+        const [76.0, 83.0, 98.0, 129.0][i] + reach * 1.23 - spread.abs() * 4);
     final target = Offset(view.contactX(i), stringY(pose.string));
     final tip = Offset.lerp(rest, target, pressure)!;
     final root = (x: base.dx + const [78, 24, -30, -78][i],
-        y: base.dy + const [-10, 7, 10, 4][i], z: 8.0);
+        y: base.dy + const [-3, 7, 10, 4][i], z: 8.0);
     final joint = knuckle(root, (x: tip.dx, y: tip.dy, z: (1 - pressure) * 34),
-        const [100.0, 109.0, 103.0, 93.0][i], const [.19, .13, .12, .09][i]);
+        const [104.0, 113.0, 108.0, 98.0][i], const [.17, .18, .16, .14][i]);
     return (tip: tip, press: pressure,
         bend: (joint.x - (root.x + tip.dx) * .5).clamp(2, 19).toDouble());
   }
@@ -262,14 +266,15 @@ class HandPainter extends CustomPainter {
 
   void _thumb(Canvas canvas, Offset base) {
     canvas.save();
-    canvas.translate(base.dx, base.dy-245);
+    canvas.translate(base.dx, (base.dy-254) * .42);
     final thumb = Path()
-      ..moveTo(23, 222)
-      ..cubicTo(98, 186, 98, 114, 55, 65)
+      ..moveTo(42, 196)
+      ..cubicTo(96, 182, 98, 114, 55, 65)
       ..cubicTo(32, 27, 68, 11, 86, 34)
-      ..cubicTo(102, 55, 143, 51, 142, 128)
-      ..cubicTo(142, 177, 115, 214, 75, 235)
+      ..cubicTo(102, 55, 136, 51, 133, 128)
+      ..lineTo(133, 196)
       ..close();
+    canvas.clipRect(const Rect.fromLTRB(0, 0, 150, 128));
     canvas.drawPath(thumb, Paint()..shader = ui.Gradient.linear(
       const Offset(45, 54), const Offset(127, 24),
       const [Color(0xff718392), Color(0xff3d4956), Color(0xff1e2b37), Color(0xff74828e)],
@@ -278,6 +283,13 @@ class HandPainter extends CustomPainter {
     canvas.drawPath(thumb, Paint()..style = PaintingStyle.stroke
       ..color = const Color(0x447f98ae)..strokeWidth = 1.4);
     canvas.restore();
+
+    // Fade the thumb into the shadow under the neck. A solid path here
+    // would show a sharp seam through the translucent back of the hand.
+    final edge = Offset(base.dx + 96, 185);
+    canvas.drawOval(Rect.fromCenter(center: edge, width: 75, height: 94),
+        Paint()..shader = ui.Gradient.radial(edge, 39,
+          const [Color(0x99536678), Color(0x00536678)]));
   }
 
   void _neck(Canvas canvas, NeckView view) {

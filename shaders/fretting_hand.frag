@@ -40,27 +40,27 @@ vec4 digit(vec2 p, vec4 f, vec2 base, float r) {
   vec2 tip = vec2(f.x, f.y-uBase.y+r*0.72);
   vec2 first = mix(base,tip,0.49)+vec2(f.w,5.0);
   vec2 second = mix(base,tip,0.81)+vec2(0.55*f.w,1.0);
-  vec4 proximal = bone(p,base,first,r*1.06,r*0.97,f.z);
-  vec4 middle = bone(p,first,second,r*0.96,r*0.85,f.z);
+  vec4 proximal = bone(p,base,first,r*1.06,r*0.953,f.z);
+  vec4 middle = bone(p,first,second,r*0.95,r*0.85,f.z);
   vec4 pad = bone(p,second,tip,r*0.83,r*0.79,f.z);
-  vec4 finger = mergeSkin(mergeSkin(proximal,middle,r*0.23),pad,r*0.17);
+  vec4 finger = mergeSkin(mergeSkin(proximal,middle,r*0.34),pad,r*0.27);
   float t = clamp((base.y-p.y)/max(1.0,base.y-tip.y),0.0,1.0);
   // Roll the surface normal round the distal joint and the middle knuckle.
-  finger.z += 0.26*sin(t*10.0+0.65)*smoothstep(0.0,0.2,t)*(1.0-smoothstep(0.94,1.0,t));
+  finger.z += 0.36*sin(t*10.0+0.65)*smoothstep(0.0,0.2,t)*(1.0-smoothstep(0.94,1.0,t));
   return finger;
 }
 
 void main() {
   vec2 p = FlutterFragCoord().xy-uBase;
-  vec4 wrist = bone(p,vec2(-26.0,69.0),vec2(-103.0,174.0),65.0,80.0,0.0);
-  vec4 heel = bone(p,vec2(-47.0,22.0),vec2(33.0,12.0),54.0,59.0,0.0);
-  vec4 bridge = bone(p,vec2(-68.0,4.0),vec2(64.0,-6.0),34.0,39.0,0.0);
+  vec4 wrist = bone(p,vec2(-27.0,68.0),vec2(-121.0,177.0),61.0,78.0,0.0);
+  vec4 heel = bone(p,vec2(-50.0,21.0),vec2(37.0,12.0),49.0,54.0,0.0);
+  vec4 bridge = bone(p,vec2(-68.0,5.0),vec2(64.0,0.0),28.0,32.0,0.0);
   vec4 palm = mergeSkin(bridge,heel,20.0);
-  vec4 a = digit(p,uF0,vec2(78.0,-10.0),28.0);
+  vec4 a = digit(p,uF0,vec2(78.0,-3.0),28.0);
   vec4 b = digit(p,uF1,vec2(24.0,7.0),29.5);
   vec4 c = digit(p,uF2,vec2(-30.0,10.0),27.0);
   vec4 d = digit(p,uF3,vec2(-78.0,4.0),23.0);
-  float web = mix(1.0,19.0,smoothstep(-60.0,-4.0,p.y));
+  float web = mix(1.0,19.0,smoothstep(-35.0,6.0,p.y));
   vec4 fingers = mergeSkin(mergeSkin(a,b,web),mergeSkin(c,d,web),web);
   vec4 hand = mergeSkin(palm,fingers,20.0);
   vec4 skin = mergeSkin(hand,wrist,22.0);
@@ -78,12 +78,12 @@ void main() {
   float back = max(0.0,dot(n,vec3(0.83,0.53,0.15)));
   float contact = skin.w*(1.0-smoothstep(-36.0,27.0,p.y));
   vec3 albedo = vec3(0.255,0.29,0.34);
-  vec3 col = mix(albedo,uColor,contact)*(0.62+0.49*light);
-  col += vec3(0.58,0.69,0.83)*(0.65*rim+0.24*back*back*back);
+  vec3 col = mix(albedo,0.86*uColor,contact)*(0.62+0.46*light);
+  col += vec3(0.58,0.69,0.83)*(0.51*rim+0.16*back*back*back);
   col += vec3(0.18,0.22,0.27)*pow(light,12.0);
-  col += 0.08*uColor*contact;
-  col *= 1.0 - 0.25 * joint - 0.09 * ridge;
-  col += vec3(0.12,0.14,0.17) * ridge * smoothstep(-16.0,4.0,wrist.x-hand.x);
+  col += 0.04*uColor*contact;
+  col *= 1.0 - 0.33 * joint - 0.09 * ridge;
+  col += vec3(0.073,0.095,0.12) * ridge * smoothstep(-16.0,4.0,wrist.x-hand.x);
   float detail = nail(p,uF0,28.0)+nail(p,uF1,29.5)+nail(p,uF2,27.0)+nail(p,uF3,23.0);
   col += vec3(0.11,0.125,0.14)*detail;
   float opacity = coverage * (0.81 + 0.11*contact);
