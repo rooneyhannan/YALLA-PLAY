@@ -615,6 +615,7 @@ class HandPainter extends CustomPainter {
     c.drawPath(nail, Paint()..shader = ui.Gradient.linear(
       Offset(-.5*r, 0), Offset(.5*r, 0),
       const [Color(0x405e7083), Color(0x89e2ebf5), Color(0x50748594)],
+      const [0, .35, 1],
     ));
     c.drawPath(nail, crease);
     c.restore();
