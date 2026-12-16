@@ -366,7 +366,7 @@ class HandPainter extends CustomPainter {
       amount += p;
       tint = Color.lerp(tint, fingerColors[i+1], p / amount)!;
     }
-    _thumb(canvas, base);
+    _thumbBase(canvas, base.dx);
     _neck(canvas, view);
     _strings(canvas, tint);
     // The string lies behind the arched finger. Only its contact marker
@@ -473,22 +473,10 @@ class HandPainter extends CustomPainter {
         Paint()..shader = skin);
   }
 
-  void _thumb(Canvas canvas, Offset base) {
-    // The thumb passes behind the neck. Only the pad and a sliver of
-    // the thumb base beside the index finger remain visible.
+  // The thumb rests behind the neck. Only its base is visible below it.
+  void _thumbBase(Canvas canvas, double wristX) {
     canvas.save();
-    canvas.translate(base.dx, 0);
-    final thumb = Path()
-      ..moveTo(62, 82)
-      ..cubicTo(62, 60, 43, 48, 57, 34)
-      ..cubicTo(68, 23, 80, 29, 86, 38)
-      ..cubicTo(96, 52, 118, 51, 125, 83)
-      ..close();
-    canvas.drawPath(thumb, Paint()..shader = ui.Gradient.radial(
-      const Offset(59, 32), 52,
-      const [Color(0xff657586), Color(0xff394755), Color(0xff1d2834)],
-      const [0, .46, 1],
-    ));
+    canvas.translate(wristX, 0);
     final side = Path()
       ..moveTo(67, 176)
       ..lineTo(126, 176)
