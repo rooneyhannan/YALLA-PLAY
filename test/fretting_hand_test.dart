@@ -175,6 +175,27 @@ void main() {
     }
   });
 
+  test('fret numbers follow both wires throughout a camera change', () {
+    for (final position in [1, 2, 5, 9, 12, 16]) {
+      for (final offset in [-1.0, -.5, .0, .35, 1.1]) {
+        final pose = HandPose.at((position: position, string: 3, finger: 4));
+        final s = PlayerView(pose, position + offset);
+        final labels = s.labels.toList();
+        expect(labels.map((label) => label.fret), contains(position + 3));
+        if (position == 1 && offset == 0) {
+          expect(labels.map((e) => e.fret), orderedEquals([1, 2, 3, 4, 5, 6, 7]));
+        }
+        double x(int fret) => PlayerView.screenX(
+            s.origin + 510 - s.view.wire(fret.toDouble()), 223);
+        for (final entry in labels) {
+          final middle = (x(entry.fret - 1) + x(entry.fret)) / 2;
+          expect(entry.center.dx, closeTo(middle, 1e-6));
+          expect(entry.center.dy, closeTo(239 + .091 * (middle - 260), 1e-6));
+        }
+      }
+    }
+  });
+
   test('the marker disappears during a release and on open strings', () {
     final a=HandPose.at((position:1,string:1,finger:4));
     final b=HandPose.at((position:9,string:6,finger:2));

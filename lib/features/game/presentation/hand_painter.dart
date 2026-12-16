@@ -302,6 +302,21 @@ class PlayerView {
     return (fret:fret,point:tilt(Offset(targetX,contactY)));
   }
 
+  // Project the midpoints of the actual lower wire ends. Keep the text
+  // upright as the unrounded camera position moves past the fingerboard.
+  Iterable<({int fret, Offset center})> get labels sync* {
+    double edge(int n) => screenX(origin + 510 - view.wire(n.toDouble()), 223);
+    final first = math.max(1, view.camera.floor() - 1);
+    var left = edge(first - 1);
+    for (var n = first; n <= first + 10; n++) {
+      final right = edge(n);
+      final x = (left + right) / 2;
+      if (x > 506) break;
+      if (x >= 14) yield (fret: n, center: tilt(Offset(x, 239)));
+      left = right;
+    }
+  }
+
   factory PlayerView(HandPose pose, double follow) {
     final view = NeckView(pose.position, follow);
     final rig = HandRig(pose, view);
@@ -320,15 +335,15 @@ class PlayerView {
     final reach = pose.string-1;
     for (var i=0; i<4; i++) {
       final chain = rig.fingers[i];
-      final r = const [20.3,21.1,20.3,16.1][i];
+      final r = const [23.3,23.5,22.0,17.1][i];
       final clearance = 16 + 9*pose.focus[3]*(61-HandRig._posture(pose.string).tip)/51;
       final lift = ((chain.pad.z-.79*chain.radius)/clearance).clamp(0.0,1.0).toDouble();
-      final hover = const [0.0,4.0,-5.0,-30.0][i]-3-3.1*reach;
+      final hover = const [1.0,0.0,-8.0,-32.0][i]-3-3.1*reach;
       final py = y - .48*r + lift*hover;
       final px = screenX(x-spacing[i],y) - const [3.0,3.0,2.0,0.0][i];
       final (_,b,c) = HandRig.lengths[i];
-      final dx = const [9.0,8.0,6.0,3.0][i]*(1.18-.056*reach);
-      final mx = const [23.0,25.0,19.0,9.0][i]*(1.15-.06*reach);
+      final dx = const [7.0,5.0,4.0,0.8][i]*(1.18-.056*reach);
+      final mx = const [29.0,28.0,21.0,6.0][i]*(1.15-.06*reach);
       final end = math.sqrt(c*c-dx*dx)*(.84+.03*reach);
       final middle = math.sqrt(b*b-mx*mx)*.98;
       final pad = Offset(px,math.max(py,end+middle+r+6));
@@ -381,37 +396,34 @@ class HandPainter extends CustomPainter {
       canvas.drawRect(_frame,Paint()..shader=skin);
     }
     final hit = scene.contact;
+    for (final label in scene.labels) {
+      _number(canvas, label.center, label.fret, label.fret == hit?.fret);
+    }
     if (hit != null) {
-      _fret(canvas,hit.fret,tint);
       canvas.drawCircle(hit.point,4.7,Paint()..color=const Color(0xe6111824));
       canvas.drawCircle(hit.point,3.05,Paint()..color=Colors.white);
-    } else if (pose.focus.every((weight)=>weight==0)) {
-      _fret(canvas,0,tint);
     }
     canvas.restore();
   }
 
-  // The fret number is separate from the hand, including on an open string.
-  void _fret(Canvas c, int fret, Color tint) {
-    final box=RRect.fromRectAndRadius(const Rect.fromLTWH(428,15,77,39),
-        const Radius.circular(12));
-    c.drawRRect(box, Paint()..color=const Color(0xe80d1620));
-    c.drawRRect(box, Paint()..style=PaintingStyle.stroke..strokeWidth=1
-        ..color=const Color(0x485f819e));
-    final line = Paint()..color=const Color(0xffb7c8d7)
-        ..strokeCap=StrokeCap.round..strokeWidth=1.35;
-    for(final x in [439.0,450.0,461.0]) {
-      c.drawLine(Offset(x,26),Offset(x,43),line);
-    }
-    for(final y in [28.0,34.5,41.0]) {
-      c.drawLine(Offset(439,y),Offset(461,y),line);
-    }
-    c.drawCircle(const Offset(455.5,34.5),3.1,Paint()..color=tint);
-    final label=TextPainter(text:TextSpan(text:'$fret',
-        style:const TextStyle(fontFamily:'IBM Plex Sans Arabic',
-          color:Colors.white,fontSize:25,fontWeight:FontWeight.w700,height:1)),
-        textDirection:TextDirection.ltr)..layout();
-    label.paint(c,Offset(482-label.width/2,34.5-label.height/2));
+  void _number(Canvas canvas, Offset center, int fret, bool active) {
+    final label = TextPainter(
+      text: TextSpan(
+        text: '$fret',
+        style: TextStyle(
+          fontFamily: 'IBM Plex Sans Arabic',
+          color: active ? Colors.white : const Color(0xdfe6ebf0),
+          fontSize: 17,
+          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+          height: 1,
+          shadows: const [
+            Shadow(color: Color(0xbd101620), offset: Offset(0, 1), blurRadius: 3),
+          ],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    label.paint(canvas, center - Offset(label.width, label.height) * .5);
     label.dispose();
   }
 

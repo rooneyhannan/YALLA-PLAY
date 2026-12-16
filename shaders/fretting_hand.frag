@@ -28,9 +28,9 @@ float capsule(vec2 p,vec2 a,vec2 b,float ra,float rb) {
 // creases are measured in moving hand coordinates, away from the board.
 float palmDist(vec2 q) {
   float wrist=capsule(q,vec2(57.0,265.0),vec2(149.0,414.0),49.0,60.0);
-  vec2 v=q-vec2(10.0,214.0);
+  vec2 v=q-vec2(10.0,218.0);
   float heel=length(vec2(v.x*.776,v.y-.065*v.x))-80.0;
-  vec2 w=q-vec2(-38.0,254.0);
+  vec2 w=q-vec2(-38.0,257.0);
   float thenar=length(vec2(.653*w.x,w.y-.22*w.x))-38.5;
   return softMin(softMin(wrist,heel,33.0),thenar,23.0);
 }
@@ -55,6 +55,10 @@ vec3 handBehind(vec3 bg,vec2 p) {
   float fade=exp(-sq((q.x-40.0)/53.0));
   l+=fade*(.085*exp(-sq((crease+5.0)/6.0))-.049*exp(-sq(crease/2.5))
        +.035*exp(-sq((crease-5.0)/2.9)));
+  float fold=q.y-267.0+.135*q.x+.003*sq(q.x-20.0);
+  l+=exp(-sq((q.x-14.0)/52.0))*(.035*exp(-sq((fold+4.0)/6.7))
+       -.034*exp(-sq(fold/2.5))+.023*exp(-sq((fold-5.0)/3.2)));
+  l+=.044*exp(-sq((q.x+5.0+.011*sq(q.y-274.0))/5.0)-sq((q.y-252.0)/23.0));
   float arm=q.x-.59*q.y+105.0;
   l+=smoothstep(281.0,341.0,q.y)*(.053*exp(-sq((arm-24.0)/18.0))
        -.034*exp(-sq((arm+5.0)/11.0)));
@@ -62,11 +66,12 @@ vec3 handBehind(vec3 bg,vec2 p) {
   return mix(bg,skin,fillAt(d));
 }
 vec3 root(vec3 bg, vec2 p,vec4 f,vec4 j) {
-  vec2 a=j.xy, b=vec2(mix(f.x+8.0,uPalm.x,.11),163.0);
-  float d=capsule(p,a,b,f.z*.97,f.z*1.29);
+  vec2 a=j.xy, b=vec2(mix(f.x-19.0,uPalm.x,.035),156.0);
+  float d=capsule(p,a,b,f.z*.975,f.z*1.16);
   float t=clamp((p.y-a.y)/max(1.0,b.y-a.y),0.0,1.0);
   float x=(p.x-mix(a.x,b.x,t))/f.z;
-  float l=.445+.10*t+.06*x+.112*sq(x)-.10*exp(-abs(p.y-126.0)/11.0);
+  float l=.441+.068*t-.078*x+.066*sq(x)-.129*exp(-abs(p.y-126.0)/11.0);
+  l+=.085*exp(-sq((t-.58-.12*x)/.125)-sq((x+.25)/.66));
   vec3 c=vec3(.98,.98,1.05)*l+.08*exp(-abs(d)*.55);
   return mix(bg,c,fillAt(d));
 }
@@ -83,10 +88,10 @@ vec3 board(vec3 bg,vec2 p) {
   float dx=(f-n)*pitch*.972;
   float along=x+80.0*(uNeck.y-1.0);
   float w=y+.73*sin(.021*along+.044*y)+.23*sin(.055*along+.22*y);
-  float grain=.026*sin(1.25*w)+.015*sin(3.21*w+.027*along)
-    +.014*cos(5.41*w+.018*along)+.012*sin(9.71*w-.023*along);
-  vec3 wood=vec3(.302,.224,.193)+grain+.035*cos(.117*w)
-    +.06*exp(-sq((x-255.0)/140.0))-.104*smoothstep(183.0,223.0,y);
+  float grain=.017*sin(1.25*w)+.011*sin(3.21*w+.027*along)
+    +.009*cos(5.41*w+.018*along)+.006*sin(9.71*w-.023*along);
+  vec3 wood=vec3(.327,.250,.218)+grain+.035*cos(.117*w)
+    +.06*exp(-sq((x-255.0)/140.0))-.074*smoothstep(183.0,223.0,y);
   if(y>212.0) {
     float mark=abs(ceil(f)-5.0);
     wood=mix(vec3(.122,.091,.080),vec3(.55,.41,.29),smoothstep(216.0,218.0,y));
@@ -101,7 +106,7 @@ vec3 board(vec3 bg,vec2 p) {
       wood=mix(wood,vec3(.75,.74,.70),fillAt(length(vec2(dotX,my*1.26))-6.0));
     }
     if(n>=0.0) {
-      wood*=1.0-.52*exp(-sq((dx+2.3)/2.9));
+      wood*=1.0-.43*exp(-sq((dx+2.3)/2.9));
       float chrome=.44+.44*exp(-sq((dx-.32)/.91))-.081*dx+.05*sin(.21*y);
       vec3 metal=vec3(.99,1.0,.99)*chrome;
       if(n==0.0) metal=vec3(.92,.865,.74)*(.91+.08*cos(dx*.63));
@@ -127,66 +132,94 @@ vec3 thumb(vec3 bg,vec2 p) {
   float d=capsule(t,vec2(-9.0,1.0),vec2(17.0,-3.0),17.7,23.0);
   d=softMin(d,capsule(q,vec2(15.0,16.0),vec2(53.0,26.0),23.5,26.5),17.0);
   float mask=fillAt(d)*(1.0-smoothstep(12.0,59.0,q.x));
-  float bright=.49+.19*exp(-sq((t.y+11.0)/10.0))-.05*sin(.12*t.y);
+  float bright=.49+.19*exp(-sq((t.y+11.0)/10.0))-.05*sin(.12*t.y)+.047*exp(-sq((t.x+7.0)/10.0));
   float nail=length((t-vec2(-10.0,11.8))/vec2(14.0,4.9))-1.0;
   bright+=.133*exp(-sq(nail/.28))+.081*(1.0-smoothstep(-.4,.05,nail));
   bright+=.025*sin(.29*t.x+.027*sq(t.y))*exp(-sq((t.x-15.0)/8.0));
   bright+=.17*exp(-abs(d)*.29)+.034*exp(-sq((t.x-11.0)/2.2));
   return mix(bg,vec3(.975,.983,1.055)*bright,mask);
 }
-float fingerDist(vec2 p,vec4 f,vec4 j) {
-  // Blend tangents around the last joint without a knobby silhouette.
-  vec2 mid=mix(j.zw,(j.xy+2.0*f.xy)/3.0,.29);
-  float a=capsule(p,j.xy,mid,f.z,f.z*.894);
-  float b=capsule(p,mid,f.xy,f.z*.895,f.z*.787);
-  return softMin(a,b,f.z*.154);
+// Tangent frame of a curved finger. The bend is distributed over a soft
+// arc around the distal joint. Profile and lighting use the same local
+// coordinates so the skin follows the joints through each change of pose.
+vec3 profile(vec2 p,vec4 f,vec4 j) {
+  vec2 a=normalize(j.zw-j.xy), b=normalize(f.xy-j.zw);
+  vec2 axis=normalize(a+b);
+  vec2 normal=vec2(axis.y,-axis.x);
+  float k=dot(a,normal)/dot(a,axis);
+  vec2 v=(p-j.zw)/f.z;
+  float t=dot(v,axis);
+  float lo=dot(j.xy-j.zw,axis)/f.z;
+  float hi=dot(f.xy-j.zw,axis)/f.z;
+  float h=clamp(t,lo,hi);
+  float turn=sqrt(h*h+.154);
+  float mid=(h-lo)/(hi-lo);
+  float offset=-k*(turn-.047)+.077*sin(3.14*mid);
+  float side=dot(v,normal)-offset;
+  float r=.906+.112*exp(-sq((h-lo-.045)/.73))
+          -.021*exp(-sq((h+.96)/.56))
+          +.008*exp(-sq((h+.23)/.43))
+          -.141*smoothstep(-.30,hi+.17,h);
+  r+=.027*side*exp(-sq((h-lo-.45)/.55));
+  float d=length(vec2(side,(t-h)*(t<lo?.99:1.13)))-r;
+  return vec3(d*f.z,side/r,t);
 }
 float shade(vec2 p,vec4 f,vec4 j) {
-  float d=fingerDist(p-vec2(-4.3,6.0),f,j);
-  return 1.0-.52*exp(-max(0.0,d)*.131)-.20*f.w*exp(-max(0.0,d)*.54);
+  float d=profile(p-vec2(-3.3,5.3),f,j).x;
+  float nearPad=length((p-f.xy-vec2(-1.0,6.0))/vec2(f.z,.8*f.z));
+  return 1.0-.44*exp(-max(0.0,d)*.11)-.39*f.w*exp(-sq(nearPad*.98));
 }
 vec3 finger(vec3 bg,vec2 p,vec4 f,vec4 j) {
   float r=f.z;
-  if(p.y<j.y-r-21.0 || p.y>f.y+r+19.0 || abs(p.x-f.x)>r+59.0) return bg;
-  float d=fingerDist(p,f,j);
-  if(d>.6) return bg+uColor*.18*f.w*exp(-.235*d);
+  if(p.y<j.y-r-19.0 || p.y>f.y+r+16.0 || abs(p.x-f.x)>r+62.0) return bg;
+  vec3 form=profile(p,f,j);
+  float d=form.x;
+  if(d>.6) return bg+uColor*.165*f.w*exp(-.225*d);
+  float x=clamp(form.y,-1.0,1.0), h=form.z;
   vec2 a=normalize(j.zw-j.xy), b=normalize(f.xy-j.zw);
-  vec2 u=(p-j.zw)/r;
-  float h=dot(u,normalize(a+b));
-  float t=smoothstep(-.78,.78,h);
-  vec2 ax=normalize(mix(a,b,t));
-  float side=dot(u,vec2(ax.y,-ax.x));
-  float localR=mix(1.0,.90,smoothstep(-2.2,-.25,h))
-       -.12*smoothstep(0.0,1.15,h);
-  float x=clamp(side/localR,-1.0,1.0);
-  float front=sqrt(max(.0,1.0-x*x));
-  float joint=dot(p-j.xy,a)/r;
-  float crease=h+.13*x*x-.07*x;
-  float folds=sin(crease*26.0)*exp(-10.0*crease*crease-3.0*x*x);
-  folds+=.44*sin(36.0*joint+2.0*x*x)*exp(-7.0*joint*joint-3.0*x*x);
-  float roll=smoothstep(-.4,.44,h);
-  float l=.51+.216*front+.076*x-.113*roll;
-  l+=.104*exp(-sq((joint+.56)/.42))-.129*exp(-sq((joint-.09)/.51));
-  l+=.04*folds+.054*exp(-sq((h+.26)/.22)-x*x);
-  l+=.045*exp(-sq((x-.14)/.39))-.09*exp(-sq((x+.74)/.28));
-  l+=.183*exp(-abs(d)*.38);
-  l+=.053*exp(-sq((joint-.99)/.83)-sq((x-.27)/.32));
-  vec3 skin=vec3(.985,.988,1.037)*l;
-  // Short, foreshortened nail plates turn with the distal link.
-  vec2 z=(p-f.xy)/r;
-  vec2 q=vec2(dot(z,vec2(b.y,-b.x)),dot(z,b)+.16);
-  q.x+=.035*q.y;
-  vec2 edge=abs(q)-vec2(.495,.505)+vec2(.445);
-  edge.x+=.074*max(0.0,-q.y);
-  float nail=length(max(edge,0.0))+min(max(edge.x,edge.y),.0)-.445;
-  skin*=1.0-.11*exp(-sq((nail-.035)/.071));
-  float spec=.077*exp(-sq((q.x-.19)/.23));
-  vec3 plate=vec3(.997,.99,1.026)*(.695+spec-.16*q.x*q.x+.062*q.y);
-  plate+=.068*exp(-sq((q.y+.30*q.x*q.x-.366)/.055));
-  skin=mix(skin,plate,1.0-smoothstep(-.109,.065,nail));
-  float fade=f.w*(.14+.62*smoothstep(-2.4,.25,h));
-  skin=mix(skin,skin*.58+uColor*.61,fade);
-  skin+=uColor*.31*exp(-abs(d)*.57)*f.w;
+  float joint=dot(p-j.xy,normalize(a+b))/r;
+  float end=dot(p-f.xy,normalize(a+b))/r;
+  // A soft key light across the knuckle, a shadow beneath the bend and
+  // a narrow reflection along the tendon. The pad turns away from the key.
+  float z=sqrt(max(0.0,1.0-x*x-sq(min(0.0,joint)) - sq(max(0.0,end)*1.4)));
+  float ridge=h+.14*x*x-.067*x;
+  float cap=joint+.21*x-.19*x*x;
+  float light=.499+.215*z+.055*x;
+  light+=.098*exp(-sq((cap+.56)/.46))-.103*exp(-sq((cap-.04)/.48)-sq((x+.38)/.62));
+  light+=.033*exp(-sq((joint-.68)/.44)-sq((x-.22)/.46));
+  light+=.050*exp(-sq((x-.36+.095*sin(h*2.7))/.32));
+  light-=.062*exp(-sq((x+.63)/.32)-sq((h+.13)/1.44));
+  light-=.118*smoothstep(-.77,.25,ridge);
+  light+=.059*exp(-sq((ridge+.34)/.32)-1.4*x*x);
+  // Fine, broken folds rather than a periodic band across the whole joint.
+  float c=ridge+.035*sin(5.3*x+.5);
+  light+=exp(-3.7*sq(x-.11))*(.046*exp(-sq((c+.13)/.076))
+    -.049*exp(-sq((c+.042)/.048))+.024*exp(-sq((c-.06)/.055))
+    -.031*exp(-sq((c-.132+.06*x)/.043)));
+  light+=.025*sin(23.0*cap)*exp(-9.0*sq(cap)-4.5*sq(x+.2));
+  light+=.169*exp(-abs(d)*.37)+.044*exp(-abs(d)*.12);
+  light-=.063*exp(-sq((end-.47)/.21));
+  vec3 skin=mix(vec3(.958,.982,1.045),vec3(1.0,.993,1.025),
+                smoothstep(.47,.81,light))*light;
+  // Curved cuticle, asymmetric sidewalls and a short free nail edge.
+  vec2 v=(p-f.xy)/r;
+  vec2 q=vec2(dot(v,vec2(b.y,-b.x)),dot(v,b)+.16);
+  q.x+=.057*q.y-.021;
+  q.y+=.15*q.x*q.x;
+  float rounding=mix(.485,.365,smoothstep(-.32,.37,q.y));
+  vec2 edge=abs(q)-vec2(.543,.559)+rounding;
+  edge.x+=.035*q.y+.062*q.y*q.y;
+  float nail=length(max(edge,0.0))+min(max(edge.x,edge.y),.0)-rounding;
+  skin*=1.0-.089*exp(-sq((nail-.023)/.056));
+  skin+=.037*exp(-sq((nail-.106)/.058));
+  float sheen=.070*exp(-sq((q.x-.20+.09*q.y)/.26));
+  vec3 plate=vec3(1.0,.991,1.025)*(.667+sheen-.25*sq(q.x)+.055*q.y);
+  plate+=.053*smoothstep(.417,.50,q.y+.12*q.x*q.x);
+  plate+=.032*exp(-sq((q.y+.54-.53*q.x*q.x)/.13));
+  skin=mix(skin,plate,1.0-smoothstep(-.046,.039,nail));
+  float fade=f.w*(.031+.865*smoothstep(-2.11,.20,h));
+  skin=mix(skin,skin*.595+uColor*.598,fade);
+  skin+=uColor*.30*exp(-abs(d)*.57)*f.w;
   return mix(bg,skin,fillAt(d));
 }
 void main() {
@@ -197,7 +230,7 @@ void main() {
   col=handBehind(col,p);
   if(p.y<127.0){
     // The metacarpals join the four proximal links behind the neck.
-    float bridge=capsule(p,vec2(uF0.x+10.0,136.0),vec2(uF3.x-8.0,134.0),31.0,32.0);
+    float bridge=capsule(p,vec2(uF0.x-9.0,145.0),vec2(uF3.x-12.0,149.0),31.0,32.0);
     float rear=.42+.05*cos((p.x-uPalm.x)*.12)-.08*smoothstep(104.0,126.0,p.y);
     col=mix(col,vec3(.98,.995,1.08)*(rear+.19*exp(-abs(bridge)*.67)),fillAt(bridge));
     col=root(col,p,uF3,uJ3);
