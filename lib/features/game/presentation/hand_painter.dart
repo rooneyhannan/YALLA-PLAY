@@ -43,8 +43,12 @@ class HandPose {
     final weights = <double>[
       for (int i = 1; i <= 4; i++) i == stop.finger ? 1.0 : 0.0,
     ];
-    return HandPose._(stop.position.toDouble(), stop.string.toDouble(),
-        weights, weights);
+    return HandPose._(
+      stop.position.toDouble(),
+      stop.string.toDouble(),
+      weights,
+      weights,
+    );
   }
 
   static List<HandPose> sequence(Iterable<HandStop> stops) =>
@@ -56,12 +60,17 @@ class HandPose {
     double mix(double x, double y) => x + (y - x) * t;
     double contact(int i) {
       final old = a.pressure[i], next = b.pressure[i];
-      if (a.string == b.string && a.position == b.position &&
-          old == 1 && next == 1) return 1;
-      return old * math.max(0.0, 1 - 2*t) + next * math.max(0.0, 2*t - 1);
+      if (a.string == b.string &&
+          a.position == b.position &&
+          old == 1 &&
+          next == 1)
+        return 1;
+      return old * math.max(0.0, 1 - 2 * t) + next * math.max(0.0, 2 * t - 1);
     }
+
     return HandPose._(
-      mix(a.position, b.position), mix(a.string, b.string),
+      mix(a.position, b.position),
+      mix(a.string, b.string),
       [for (var i = 0; i < 4; i++) mix(a.focus[i], b.focus[i])],
       [for (var i = 0; i < 4; i++) contact(i)],
     );
@@ -74,7 +83,6 @@ class _Reach extends Tween<HandPose> {
   @override
   HandPose lerp(double t) => HandPose.blend(begin!, end!, t);
 }
-
 
 /// The fretting hand is drawn from pictures of one hand, one per playing
 /// finger. Ring and little finger have a second picture that reaches
@@ -113,7 +121,11 @@ class HandSprite {
 /// (pictures cross-fade while the hand moves), where its playing fingertip
 /// lands, how large, and how much its finger lights up.
 typedef HandLayer = ({
-  int sprite, double opacity, Offset contact, double scale, double press,
+  int sprite,
+  double opacity,
+  Offset contact,
+  double scale,
+  double press,
 });
 
 /// The pictures for a (possibly blended) pose. The playing fingertip of
@@ -134,9 +146,15 @@ List<HandLayer> handLayers(HandPose pose, NeckView view) {
     final contact = Offset(view.contactX(i), y);
     void add(int sprite, double share) {
       if (share <= 0) return;
-      layers.add((sprite: sprite, opacity: w * share, contact: contact,
-          scale: scale, press: pose.pressure[i]));
+      layers.add((
+        sprite: sprite,
+        opacity: w * share,
+        contact: contact,
+        scale: scale,
+        press: pose.pressure[i],
+      ));
     }
+
     if (i < 2) {
       add(i, 1);
     } else {
@@ -146,8 +164,13 @@ List<HandLayer> handLayers(HandPose pose, NeckView view) {
   }
   final free = 1 - used;
   if (free > 1e-6) {
-    layers.add((sprite: 0, opacity: free,
-        contact: Offset(view.contactX(0), y + 14), scale: scale, press: 0));
+    layers.add((
+      sprite: 0,
+      opacity: free,
+      contact: Offset(view.contactX(0), y + 14),
+      scale: scale,
+      press: 0,
+    ));
   }
   return layers;
 }
@@ -164,12 +187,14 @@ class _Pictures {
       final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
       return (await codec.getNextFrame()).image;
     }
+
     return _Pictures(
       await Future.wait([
         for (final s in HandSprite.all) image('assets/hand/${s.name}.webp'),
       ]),
       await Future.wait([
-        for (final s in HandSprite.all) image('assets/hand/${s.name}_glow.webp'),
+        for (final s in HandSprite.all)
+          image('assets/hand/${s.name}_glow.webp'),
       ]),
     );
   }();
@@ -217,8 +242,13 @@ class _FrettingHandState extends State<FrettingHand> {
         builder: (context, pose, _) => CustomPaint(
           key: const ValueKey('finger-hand'),
           size: Size.infinite,
-          painter: HandPainter(pose, widget.glow, camera,
-              hands: _pictures?.hands, glows: _pictures?.glows),
+          painter: HandPainter(
+            pose,
+            widget.glow,
+            camera,
+            hands: _pictures?.hands,
+            glows: _pictures?.glows,
+          ),
         ),
       ),
     );
@@ -226,7 +256,8 @@ class _FrettingHandState extends State<FrettingHand> {
 }
 
 /// Loads the hand pictures, for previews and tests.
-Future<({List<ui.Image> hands, List<ui.Image> glows})> loadHandPictures() async {
+Future<({List<ui.Image> hands, List<ui.Image> glows})>
+loadHandPictures() async {
   final p = await _Pictures.load();
   return (hands: p.hands, glows: p.glows);
 }
@@ -237,16 +268,20 @@ class NeckView {
   final double position;
   final double camera;
   NeckView(this.position, double follow)
-      : camera = math.max(1.0, position - 1.14 -
-            (position - follow).clamp(-1.14, 1.22).toDouble());
+    : camera = math.max(
+        1.0,
+        position - 1.14 - (position - follow).clamp(-1.14, 1.22).toDouble(),
+      );
 
   /// The neck is seen from slightly above, so it appears shortened.
   static const elevation = 32 * math.pi / 180;
 
   // Wire zero is the nut. Fret spacing decreases towards the body.
-  double wire(double fret) => 510.0 - 80.0 *
-      (1.0 - math.pow(2.0, -(fret - camera + 1) / 12)) /
-      (1.0 - math.pow(2.0, -1 / 12));
+  double wire(double fret) =>
+      510.0 -
+      80.0 *
+          (1.0 - math.pow(2.0, -(fret - camera + 1) / 12)) /
+          (1.0 - math.pow(2.0, -1 / 12));
 
   double contactX(int i) => wire(position + i) + 22;
   double get center => (contactX(0) + contactX(3)) / 2;
@@ -258,7 +293,13 @@ class HandPainter extends CustomPainter {
   final double follow;
   final List<ui.Image>? hands;
   final List<ui.Image>? glows;
-  const HandPainter(this.pose, this.glow, this.follow, {this.hands, this.glows});
+  const HandPainter(
+    this.pose,
+    this.glow,
+    this.follow, {
+    this.hands,
+    this.glows,
+  });
 
   static const _silver = Color(0xffbacbd9);
   static const _frame = Rect.fromLTWH(0, 0, 520, 360);
@@ -273,16 +314,27 @@ class HandPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final scale = math.min(size.width / _frame.width, size.height / _frame.height);
+    final scale = math.min(
+      size.width / _frame.width,
+      size.height / _frame.height,
+    );
     canvas.save();
-    canvas.translate((size.width - _frame.width * scale) / 2,
-        (size.height - _frame.height * scale) / 2);
+    canvas.translate(
+      (size.width - _frame.width * scale) / 2,
+      (size.height - _frame.height * scale) / 2,
+    );
     canvas.scale(scale);
-    canvas.clipRRect(RRect.fromRectAndRadius(_frame, const Radius.circular(16)));
-    canvas.drawRect(_frame, Paint()..shader = const RadialGradient(
-      colors: [Color(0xff20313e), Color(0xff0b1118)],
-      radius: .83,
-    ).createShader(_frame));
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(_frame, const Radius.circular(16)),
+    );
+    canvas.drawRect(
+      _frame,
+      Paint()
+        ..shader = const RadialGradient(
+          colors: [Color(0xff20313e), Color(0xff0b1118)],
+          radius: .83,
+        ).createShader(_frame),
+    );
     canvas.translate(260, 145);
     canvas.rotate(-.033);
     canvas.translate(-260, -145);
@@ -294,7 +346,7 @@ class HandPainter extends CustomPainter {
       final p = pose.pressure[i];
       if (p <= 0) continue;
       amount += p;
-      tint = Color.lerp(tint, fingerColors[i+1], p / amount)!;
+      tint = Color.lerp(tint, fingerColors[i + 1], p / amount)!;
     }
     canvas.save();
     canvas.translate(0, _axis);
@@ -328,10 +380,16 @@ class HandPainter extends CustomPainter {
   void _picture(Canvas canvas, HandLayer layer, List<ui.Image> pictures) {
     final image = pictures[layer.sprite];
     final rect = pictureRect(layer);
-    final source = Offset.zero & Size(image.width.toDouble(), image.height.toDouble());
-    canvas.drawImageRect(image, source, rect, Paint()
-      ..filterQuality = FilterQuality.medium
-      ..color = Color.fromRGBO(0, 0, 0, layer.opacity));
+    final source =
+        Offset.zero & Size(image.width.toDouble(), image.height.toDouble());
+    canvas.drawImageRect(
+      image,
+      source,
+      rect,
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..color = Color.fromRGBO(0, 0, 0, layer.opacity),
+    );
     final light = glows?[layer.sprite];
     final strength = layer.opacity * layer.press * (.45 + .55 * glow);
     if (light == null || strength <= 0) return;
@@ -339,16 +397,30 @@ class HandPainter extends CustomPainter {
     final glowSource =
         Offset.zero & Size(light.width.toDouble(), light.height.toDouble());
     // A soft aura around the finger, then the finger itself in its color.
-    canvas.drawImageRect(light, glowSource, rect.inflate(2), Paint()
-      ..filterQuality = FilterQuality.medium
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9)
-      ..colorFilter = ColorFilter.mode(
-          color.withValues(alpha: .55 * strength), BlendMode.srcIn));
-    canvas.drawImageRect(light, glowSource, rect, Paint()
-      ..filterQuality = FilterQuality.medium
-      ..colorFilter = ColorFilter.mode(
-          color.withValues(alpha: .5 * strength), BlendMode.srcIn)
-      ..blendMode = BlendMode.screen);
+    canvas.drawImageRect(
+      light,
+      glowSource,
+      rect.inflate(2),
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9)
+        ..colorFilter = ColorFilter.mode(
+          color.withValues(alpha: .55 * strength),
+          BlendMode.srcIn,
+        ),
+    );
+    canvas.drawImageRect(
+      light,
+      glowSource,
+      rect,
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..colorFilter = ColorFilter.mode(
+          color.withValues(alpha: .5 * strength),
+          BlendMode.srcIn,
+        )
+        ..blendMode = BlendMode.screen,
+    );
   }
 
   void _badge(Canvas canvas, HandLayer layer) {
@@ -359,52 +431,95 @@ class HandPainter extends CustomPainter {
     final a = layer.opacity * layer.press;
     final color = fingerColors[sprite.finger];
     _halo(canvas, center, color, 2.1 * r, .45 * a * (.4 + .6 * glow));
-    canvas.drawCircle(center, r, Paint()
-      ..color = const Color(0xffe7edf2).withValues(alpha: .92 * a));
-    canvas.drawCircle(center, r, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(1.2, .14 * r)
-      ..color = const Color(0xff1c2731).withValues(alpha: a));
-    _label(canvas, '${sprite.finger}', center, 1.15 * r,
-        const Color(0xff1c2731).withValues(alpha: a));
+    canvas.drawCircle(
+      center,
+      r,
+      Paint()..color = const Color(0xffe7edf2).withValues(alpha: .92 * a),
+    );
+    canvas.drawCircle(
+      center,
+      r,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.2, .14 * r)
+        ..color = const Color(0xff1c2731).withValues(alpha: a),
+    );
+    _label(
+      canvas,
+      '${sprite.finger}',
+      center,
+      1.15 * r,
+      const Color(0xff1c2731).withValues(alpha: a),
+    );
   }
 
   void _neck(Canvas canvas, NeckView view) {
-    final neck = Rect.fromLTRB(-25, 55, math.min(545.0, view.wire(0)+3), 186);
+    final neck = Rect.fromLTRB(-25, 55, math.min(545.0, view.wire(0) + 3), 186);
     // The top edge of the neck is visible from the higher viewpoint.
-    final edge = Rect.fromLTRB(neck.left, neck.top - 11 * math.tan(NeckView.elevation),
-        neck.right, neck.top);
-    canvas.drawRect(edge, Paint()..shader = ui.Gradient.linear(
-      edge.topCenter, edge.bottomCenter,
-      const [Color(0xff26343e), Color(0xff475562), Color(0xff62707b)],
-      const [0, .8, 1],
-    ));
-    canvas.drawRect(neck, Paint()..shader = ui.Gradient.linear(
-      neck.topCenter, neck.bottomCenter,
-      const [Color(0xff3a2a22), Color(0xff1c120d), Color(0xff33241c)],
-      const [0, .45, 1],
-    ));
+    final edge = Rect.fromLTRB(
+      neck.left,
+      neck.top - 11 * math.tan(NeckView.elevation),
+      neck.right,
+      neck.top,
+    );
+    canvas.drawRect(
+      edge,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          edge.topCenter,
+          edge.bottomCenter,
+          const [Color(0xff26343e), Color(0xff475562), Color(0xff62707b)],
+          const [0, .8, 1],
+        ),
+    );
+    canvas.drawRect(
+      neck,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          neck.topCenter,
+          neck.bottomCenter,
+          const [Color(0xff3a2a22), Color(0xff1c120d), Color(0xff33241c)],
+          const [0, .45, 1],
+        ),
+    );
     for (var n = view.camera.floor() - 1; n <= view.camera.ceil() + 8; n++) {
       final x = view.wire(n.toDouble());
       if (x >= -20 && x <= 535) {
-        canvas.drawRect(Rect.fromLTRB(x-1.6,55,x+1.6,186), Paint()
-          ..color = const Color(0xff85929d));
-        canvas.drawLine(Offset(x-1,55),Offset(x-1,186),Paint()
-          ..color = const Color(0xffc7d1d9)..strokeWidth = 1.2);
+        canvas.drawRect(
+          Rect.fromLTRB(x - 1.6, 55, x + 1.6, 186),
+          Paint()..color = const Color(0xff85929d),
+        );
+        canvas.drawLine(
+          Offset(x - 1, 55),
+          Offset(x - 1, 186),
+          Paint()
+            ..color = const Color(0xffc7d1d9)
+            ..strokeWidth = 1.2,
+        );
         if (n == 0) {
-          canvas.drawRect(Rect.fromLTRB(x-3,55,x+4,186), Paint()
-            ..color = const Color(0xffe6dbc4));
+          canvas.drawRect(
+            Rect.fromLTRB(x - 3, 55, x + 4, 186),
+            Paint()..color = const Color(0xffe6dbc4),
+          );
         }
       }
       if (n < 1) continue;
       final mid = (x + view.wire(n - 1.0)) / 2;
       if (mid < 13 || mid > 507) continue;
       _label(canvas, '$n', Offset(mid, 24), 16, _silver);
-      if (const [3,5,7,9].contains(n % 12)) {
-        canvas.drawCircle(Offset(mid,120.5), 6, Paint()..color = const Color(0x99d6dbe0));
+      if (const [3, 5, 7, 9].contains(n % 12)) {
+        canvas.drawCircle(
+          Offset(mid, 120.5),
+          6,
+          Paint()..color = const Color(0x99d6dbe0),
+        );
       } else if (n % 12 == 0) {
-        for (final y in [99.5,141.5]) {
-          canvas.drawCircle(Offset(mid,y), 5, Paint()..color = const Color(0x99d6dbe0));
+        for (final y in [99.5, 141.5]) {
+          canvas.drawCircle(
+            Offset(mid, y),
+            5,
+            Paint()..color = const Color(0x99d6dbe0),
+          );
         }
       }
     }
@@ -413,30 +528,58 @@ class HandPainter extends CustomPainter {
   void _strings(Canvas canvas, Color tint) {
     for (var s = 1; s <= 6; s++) {
       final y = stringY(s.toDouble());
-      canvas.drawLine(Offset(-20, y), Offset(540, y), Paint()
-        ..strokeWidth = .65 + s * .26
-        ..color = const Color(0xffa9b4ba));
+      canvas.drawLine(
+        Offset(-20, y),
+        Offset(540, y),
+        Paint()
+          ..strokeWidth = .65 + s * .26
+          ..color = const Color(0xffa9b4ba),
+      );
     }
     final y = stringY(pose.string);
     for (final width in [13.0, 7.0, 2.8]) {
-      canvas.drawLine(Offset(-20, y), Offset(540, y), Paint()
-        ..color = tint.withValues(alpha: (width < 3 ? .95 : .13) *
-            (.5 + glow * .5))
-        ..strokeWidth = width);
+      canvas.drawLine(
+        Offset(-20, y),
+        Offset(540, y),
+        Paint()
+          ..color = tint.withValues(
+            alpha: (width < 3 ? .95 : .13) * (.5 + glow * .5),
+          )
+          ..strokeWidth = width,
+      );
     }
   }
 
   void _halo(Canvas canvas, Offset p, Color color, double r, double alpha) {
-    canvas.drawCircle(p, r, Paint()..shader = ui.Gradient.radial(
-      p, r, [color.withValues(alpha: alpha), color.withValues(alpha: 0)],
-    ));
+    canvas.drawCircle(
+      p,
+      r,
+      Paint()
+        ..shader = ui.Gradient.radial(p, r, [
+          color.withValues(alpha: alpha),
+          color.withValues(alpha: 0),
+        ]),
+    );
   }
 
-  void _label(Canvas canvas, String text, Offset center, double size, Color color) {
+  void _label(
+    Canvas canvas,
+    String text,
+    Offset center,
+    double size,
+    Color color,
+  ) {
     final label = TextPainter(
-      text: TextSpan(text: text, style: TextStyle(
-        fontFamily: 'IBM Plex Sans Arabic', color: color, fontSize: size, fontWeight: FontWeight.w800, height: 1,
-      )),
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontFamily: 'IBM Plex Sans Arabic',
+          color: color,
+          fontSize: size,
+          fontWeight: FontWeight.w800,
+          height: 1,
+        ),
+      ),
       textDirection: TextDirection.ltr,
     )..layout();
     label.paint(canvas, center - Offset(label.width, label.height) / 2);
@@ -444,6 +587,10 @@ class HandPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(HandPainter old) => pose != old.pose || glow != old.glow ||
-      follow != old.follow || hands != old.hands || glows != old.glows;
+  bool shouldRepaint(HandPainter old) =>
+      pose != old.pose ||
+      glow != old.glow ||
+      follow != old.follow ||
+      hands != old.hands ||
+      glows != old.glows;
 }

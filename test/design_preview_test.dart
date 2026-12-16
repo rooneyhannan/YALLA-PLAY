@@ -12,8 +12,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadDesignFonts);
   const capture = bool.fromEnvironment('CAPTURE_PREVIEWS');
-  testWidgets('Export the hand during a position shift', skip: !capture,
-      (tester) async {
+  testWidgets('Export the hand during a position shift', skip: !capture, (
+    tester,
+  ) async {
     final pictures = (await tester.runAsync(loadHandPictures))!;
     final poses = HandPose.sequence([
       for (final k in [1, 3, 1]) (position: 1, finger: k, string: 2),
@@ -22,11 +23,15 @@ void main() {
       ('1-1-1', 1.0, poses.first),
       for (var fret = 1; fret <= 5; fret++)
         for (var string = 1; string <= 6; string++)
-          ('f$fret-s$string', 1.0, HandPose.at((
-            position: fret == 5 ? 2 : 1,
-            finger: fret == 5 ? 4 : fret,
-            string: string,
-          ))),
+          (
+            'f$fret-s$string',
+            1.0,
+            HandPose.at((
+              position: fret == 5 ? 2 : 1,
+              finger: fret == 5 ? 4 : fret,
+              string: string,
+            )),
+          ),
       ('1-1-3', 1.0, poses[1]),
       ('release', 1.0, HandPose.blend(poses[1], poses.last, .5)),
       ('open', 1.0, HandPose.at((position: 1, finger: 0, string: 2))),
@@ -36,14 +41,27 @@ void main() {
       ('7-7-3', 7.0, HandPose.at((position: 7, finger: 3, string: 5))),
     ]) {
       const key = ValueKey('hand-preview');
-      await tester.pumpWidget(Center(child: RepaintBoundary(
-        key: key,
-        child: CustomPaint(size: const Size(780,540),
-          painter: HandPainter(pose, 1, camera,
-              hands: pictures.hands, glows: pictures.glows)),
-      )));
-      await expectLater(find.byKey(key),
-          matchesGoldenFile('previews/hand-$name.png'));
+      await tester.pumpWidget(
+        Center(
+          child: RepaintBoundary(
+            key: key,
+            child: CustomPaint(
+              size: const Size(780, 540),
+              painter: HandPainter(
+                pose,
+                1,
+                camera,
+                hands: pictures.hands,
+                glows: pictures.glows,
+              ),
+            ),
+          ),
+        ),
+      );
+      await expectLater(
+        find.byKey(key),
+        matchesGoldenFile('previews/hand-$name.png'),
+      );
     }
     await tester.pumpWidget(const SizedBox());
   });
