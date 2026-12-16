@@ -19,8 +19,11 @@ void main() {
         ui.FragmentProgram.fromAsset('shaders/fretting_hand.frag'));
     final skin = program!.fragmentShader();
     addTearDown(skin.dispose);
-    for (final frame in [(1, 1, 1, 2), (7, 5, 4, 4), (7, 7, 3, 5)]) {
-      final pose = HandPose.at((position: frame.$1, finger: frame.$3, string: frame.$4));
+    for (final frame in [(1, 1, 1, 2), (1, 1, 3, 2), (7, 5, 4, 4), (7, 7, 3, 5)]) {
+      final pose = HandPose.sequence([
+        if (frame.$1 == 1) (position: 1, finger: 1, string: 2),
+        (position: frame.$1, finger: frame.$3, string: frame.$4),
+      ]).last;
       const key = ValueKey('hand-preview');
       await tester.pumpWidget(Center(child: RepaintBoundary(
         key: key,
@@ -28,7 +31,7 @@ void main() {
           painter: HandPainter(pose, 1, frame.$2.toDouble(), skin)),
       )));
       await expectLater(find.byKey(key),
-          matchesGoldenFile('previews/hand-${frame.$1}-${frame.$2}.png'));
+          matchesGoldenFile('previews/hand-${frame.$1}-${frame.$2}-${frame.$3}.png'));
     }
     await tester.pumpWidget(const SizedBox());
   });

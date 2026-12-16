@@ -5,6 +5,50 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/features/game/presentation/hand_painter.dart';
 
 void main() {
+  test('1-3-1 keeps the index planted and leaves the other fingers still', () {
+    final poses = HandPose.sequence([
+      for (final k in [1,3,1]) (position: 1, string: 2, finger: k),
+    ]);
+    final view = NeckView(1,1);
+    expect(poses[1].pressure, [0,0,1,0]);
+    expect(poses[1].contacts.map((c) => c.down), [1,0,1,0]);
+    expect(poses[2].contacts.map((c) => c.down), [1,0,0,0]);
+    for (final i in [0,1,3]) {
+      for (var j = 0; j < 2; j++) {
+        for (final t in [0.0, .25, .5, .75, 1.0]) {
+          final p = HandPose.blend(poses[j], poses[j+1], t);
+          expect(p.fingertip(i, view), poses.first.fingertip(i, view));
+        }
+      }
+    }
+    expect(poses[1].fingertip(2,view), Offset(view.contactX(2), HandPainter.stringY(2)));
+  });
+
+  test('a nearby string keeps its own anchor, open only clears its string', () {
+    final poses = HandPose.sequence([
+      (position: 3, string: 3, finger: 1),
+      (position: 3, string: 2, finger: 3),
+      (position: 3, string: 2, finger: 0),
+    ]);
+    final view = NeckView(3,3);
+    for (final p in poses) {
+      expect(p.fingertip(0, view), Offset(view.contactX(0), HandPainter.stringY(3)));
+    }
+    expect(poses.last.contacts.map((c) => c.down), [1,0,0,0]);
+    expect(poses.last.pressure, [0,0,0,0]);
+  });
+
+  test('release the pinky before reaching across the neck and reset on shift', () {
+    final poses = HandPose.sequence([
+      (position: 1, string: 6, finger: 4),
+      (position: 1, string: 1, finger: 1),
+      (position: 6, string: 1, finger: 3),
+    ]);
+    expect(HandPose.blend(poses.first, poses[1], .5).contacts[3].down, 0);
+    expect(poses[1].contacts.map((c) => c.down), [1,0,0,0]);
+    expect(poses[2].contacts.map((c) => c.down), [0,0,1,0]);
+  });
+
   test('open strings preserve the last position and release all fingers', () {
     final stops = handStops([
       (fret: 7, string: 3, finger: 2),

@@ -119,9 +119,9 @@ class _GameScreenState extends State<GameScreen>
           finger: chart[i].finger ?? fingers[i],
         ),
     ];
-    _poses = handStops(_notes.map((n) => (
+    _poses = HandPose.sequence(handStops(_notes.map((n) => (
       fret: n.note.f, string: n.note.s, finger: n.finger,
-    ))).map(HandPose.at).toList();
+    ))));
     _ball = BallPath(
       landings: [for (final n in _notes) n.absoluteTime + _leadTicks],
       strings: [for (final n in _notes) n.note.s - 1],
