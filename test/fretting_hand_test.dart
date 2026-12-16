@@ -13,13 +13,33 @@ void main() {
         final pose = HandPose.at((position: 5, string: s, finger: i + 1));
         final target = pose.fingertip(i, view);
         final pad = NeckView.padCenter(target, radius, 0);
-        final crown = pad.dy - .84 * radius / 1.10;
+        final crown = pad.dy - .84 * radius / .82;
+        final dip = NeckView.distalJoint(target, radius, 1, 0);
+        final projected = (dip.dy - pad.dy) * math.cos(NeckView.elevation);
+        expect(projected, greaterThan(radius));
+        expect(dip.dx, target.dx);
+        expect(pad.dy - .31 * (dip.dy - pad.dy), greaterThan(target.dy));
         expect(NeckView.project(target, 0), target);
         expect(pad.dx, view.contactX(i));
         expect(target.dy, HandPainter.stringY(s.toDouble()));
         expect(target.dy - crown, inExclusiveRange(10, 20));
         expect(pad.dy, greaterThan(target.dy));
         expect(pose.contactLight(i), 1);
+      }
+    }
+  });
+
+  test('the nail stays between the tip and distal crease through a lift', () {
+    const target = Offset(221, 110);
+    for (final r in [20.5, 24.0, 24.5, 25.5]) {
+      for (final down in [0.0, .25, .50, .75, 1.0]) {
+        final pad = NeckView.padCenter(target, r, (1 - down) * 21);
+        final dip = NeckView.distalJoint(target, r, down, 2);
+        final nailTop = pad.dy - .31 * (dip.dy - pad.dy);
+        final nailBase = pad.dy + .55 * (dip.dy - pad.dy);
+        expect(nailTop, greaterThan(target.dy));
+        expect(nailBase - nailTop, greaterThan(r));
+        expect(dip.dy - nailBase, greaterThan(.5 * r));
       }
     }
   });
