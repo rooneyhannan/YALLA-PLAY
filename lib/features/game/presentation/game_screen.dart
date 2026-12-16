@@ -518,6 +518,8 @@ class _GameScreenState extends State<GameScreen>
     final i = _currentNote;
     final note = i == null ? null : _notes[i];
     final finger = note?.finger ?? 0;
+    final shifting = i != null && i > 0 &&
+        _poses[i].position != _poses[i - 1].position;
     var glow = 0.0;
     if (note != null) {
       final ahead =
@@ -537,8 +539,8 @@ class _GameScreenState extends State<GameScreen>
                       target: _poses[i],
                       glow: glow,
                       duration: Duration(milliseconds:
-                        (_notes[i].note.d * 360 / _ticksPerSecond)
-                            .round().clamp(35, 155).toInt()),
+                        (_notes[i].note.d * (shifting ? 620 : 360) / _ticksPerSecond)
+                            .round().clamp(shifting ? 70 : 35, shifting ? 205 : 155).toInt()),
                     ),
             ),
           ),

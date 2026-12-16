@@ -1,4 +1,6 @@
+import 'dart:ui' as ui;
 import 'test_fonts.dart';
+import 'package:yalla_play/features/game/presentation/hand_painter.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +13,25 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadDesignFonts);
   const capture = bool.fromEnvironment('CAPTURE_PREVIEWS');
+  testWidgets('Export the hand during a position shift', skip: !capture,
+      (tester) async {
+    final program = await tester.runAsync(() =>
+        ui.FragmentProgram.fromAsset('shaders/fretting_hand.frag'));
+    final skin = program!.fragmentShader();
+    addTearDown(skin.dispose);
+    for (final frame in [(1, 1, 1, 2), (7, 5, 4, 4), (7, 7, 3, 5)]) {
+      final pose = HandPose.at((position: frame.$1, finger: frame.$3, string: frame.$4));
+      const key = ValueKey('hand-preview');
+      await tester.pumpWidget(Center(child: RepaintBoundary(
+        key: key,
+        child: CustomPaint(size: const Size(780,540),
+          painter: HandPainter(pose, 1, frame.$2.toDouble(), skin)),
+      )));
+      await expectLater(find.byKey(key),
+          matchesGoldenFile('previews/hand-${frame.$1}-${frame.$2}.png'));
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
   for (final device in [
     ('mobile', const Size(390, 844)),
     ('desktop', const Size(1440, 900)),
