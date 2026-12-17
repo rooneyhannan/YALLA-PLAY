@@ -273,7 +273,7 @@ void main() {
       await tester.pumpAndSettle();
       if (!way.available) {
         // Coming soon: greyed out, and it stays.
-        expect(find.text('قريباً'), findsNWidgets(2));
+        expect(find.text('قريباً'), findsOneWidget);
         await tester.tapAt(const Offset(200, 20));
         await tester.pumpAndSettle();
       }
@@ -284,6 +284,7 @@ void main() {
       'studio/?start=audio',
       'studio/?start=gp',
       'studio/?start=json',
+      'studio/?start=youtube',
     ]);
   });
 }

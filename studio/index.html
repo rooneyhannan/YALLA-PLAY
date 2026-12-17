@@ -18,6 +18,7 @@
     <button id="record" class="button primary" title="Mit dem Mikrofon direkt hier aufnehmen">🎙 Aufnehmen</button>
     <label class="button" title="Eine Guitar-Pro-7/8-Datei (.gp) öffnen und in die Tabulatur der App umwandeln">🎼 Guitar Pro öffnen
       <input type="file" id="open-gp" accept=".gp" hidden></label>
+    <button id="open-youtube" class="button" title="Einen Song von YouTube holen: das Video läuft hier, das Studio schneidet seinen Ton mit">▶ YouTube-Link</button>
     <button id="open-app" class="button" title="Einen Song aus der Bibliothek der Yalla-Guitar-App öffnen, z. B. um seine Akkorde zu wählen">📚 Song aus der App</button>
     <label class="button">📄 JSON öffnen
       <input type="file" id="open-json" accept=".json,application/json" hidden></label>
@@ -37,6 +38,34 @@
   <label id="start-pick" class="button primary big"></label>
   <p id="start-hint" class="hint"></p>
   <button id="start-other" type="button" class="button small">Andere Quelle wählen</button>
+</section>
+
+<section id="youtube" class="youtube" hidden>
+  <form id="yt-form" class="yt-row">
+    <label class="grow">YouTube-Link <input id="yt-link" type="text" inputmode="url" spellcheck="false" placeholder="https://youtu.be/…" autocomplete="off"></label>
+    <button id="yt-load" class="button primary">Laden</button>
+    <button id="yt-close" type="button" class="button small">Schließen</button>
+  </form>
+  <p id="yt-error" class="hint error" hidden></p>
+  <div id="yt-video" hidden>
+    <div class="yt-frame"><iframe id="yt-frame" title="YouTube-Video" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+    <div class="yt-row">
+      <label class="grow">Titel <input id="yt-title" autocomplete="off"></label>
+      <label class="grow">Interpret <input id="yt-artist" autocomplete="off"></label>
+    </div>
+    <div id="yt-tab">
+      <div class="yt-row">
+        <button id="yt-capture" type="button" class="button primary">● Ton mitschneiden</button>
+        <span id="yt-state" class="rec-state">Bereit</span>
+        <span id="yt-time" class="time">0:00</span>
+      </div>
+      <p class="hint">Der Browser fragt, was geteilt werden soll: <strong>diesen Tab</strong> wählen und <strong>„Tab-Audio teilen“</strong> anhaken. Das Video startet dann von selbst. Mit ■ beendest du den Mitschnitt, am besten kurz nach dem Teil, den du spielen willst; danach geht es weiter wie bei einer Audiodatei (Ganzer Song). Der Ton bleibt auf deinem Gerät.</p>
+    </div>
+    <div id="yt-mic-way" hidden>
+      <p class="hint">Dieser Browser kann den Ton eines Tabs nicht mitschneiden (das geht in Chrome oder Edge am Computer). Stattdessen das Video laut abspielen und mit dem Mikrofon aufnehmen:</p>
+      <button id="yt-mic" type="button" class="button primary">🎙 Mit dem Mikrofon aufnehmen</button>
+    </div>
+  </div>
 </section>
 
 <section id="recorder" class="recorder" hidden>
