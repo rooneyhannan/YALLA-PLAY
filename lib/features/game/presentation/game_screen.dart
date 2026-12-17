@@ -78,6 +78,7 @@ class _GameScreenState extends State<GameScreen>
   bool _started = false, _playing = false, _listening = false;
   GameMode _mode = GameMode.play;
   double _level = 0;
+  double _handZoom = 1;
 
   /// Seconds practice has been waiting at the next note, or null while
   /// the song moves.
@@ -410,15 +411,32 @@ class _GameScreenState extends State<GameScreen>
     super.dispose();
   }
 
-  /// The note to finger now: the one practice waits at, else the one
-  /// sounding or next to reach the hit line. Once a note is judged, the
-  /// hand moves on to the next.
+  // Visual timing only. Budget both travel and a small settled lead before
+  // the next onset. Keep at least 45% of a fast interval on the old grip.
+  ({double travel, double lead}) _handTiming(int i) {
+    if (i == 0) return (travel: 0.0, lead: 0.0);
+    final gap = (_judge.starts[i] - _judge.starts[i - 1]) / _ticksPerSecond;
+    final shift = _poses[i].position != _poses[i - 1].position;
+    final length = _notes[i].note.d / _ticksPerSecond;
+    final travel = shift
+        ? (length * .62).clamp(.070, .205).toDouble()
+        : (length * .36).clamp(.035, .155).toDouble();
+    return (travel: math.min(travel, gap * .40), lead: math.min(.055, gap * .15));
+  }
+
+  /// In practice the open note always wins, even during a long wait.
+  /// Preserve the existing early preparation after a hit or during a rest.
   int? get _currentNote {
     if (_practicing) return _judge.firstOpen;
     for (var i = 0; i < _notes.length; i++) {
-      final n = _notes[i];
       if (_listening && _judge.verdicts[i] != null) continue;
-      if (n.absoluteTime + _leadTicks + n.note.d > _currentTick) return i;
+      if (_judge.starts[i] + _notes[i].note.d <= _currentTick) continue;
+      if (i + 1 < _notes.length) {
+        final next = _handTiming(i + 1);
+        final until = (_judge.starts[i + 1] - _currentTick) / _ticksPerSecond;
+        if (until <= next.travel + next.lead) continue;
+      }
+      return i;
     }
     return null;
   }
@@ -520,12 +538,14 @@ class _GameScreenState extends State<GameScreen>
     final i = _currentNote;
     final note = i == null ? null : _notes[i];
     final finger = note?.finger ?? 0;
-    final shifting = i != null && i > 0 &&
-        _poses[i].position != _poses[i - 1].position;
+    var move = Duration.zero;
     var glow = 0.0;
-    if (note != null) {
-      final ahead =
-          (note.absoluteTime + _leadTicks - _currentTick) / _ticksPerSecond;
+    if (i != null) {
+      final ahead = (_judge.starts[i] - _currentTick) / _ticksPerSecond;
+      final timing = _handTiming(i);
+      // A late frame or a practice hit can leave less time than planned.
+      final remaining = (ahead - timing.lead).clamp(0.0, timing.travel);
+      move = Duration(microseconds: (remaining * Duration.microsecondsPerSecond).round());
       glow = ahead <= .1 ? 1 : (1 - ahead / 1.5).clamp(0, 1).toDouble();
       glow = (glow * 30).round() / 30;
     }
@@ -540,9 +560,8 @@ class _GameScreenState extends State<GameScreen>
                   : FrettingHand(
                       target: _poses[i],
                       glow: glow,
-                      duration: Duration(milliseconds:
-                        (_notes[i].note.d * (shifting ? 620 : 360) / _ticksPerSecond)
-                            .round().clamp(shifting ? 70 : 35, shifting ? 205 : 155).toInt()),
+                      duration: move,
+                      zoom: _handZoom,
                     ),
             ),
           ),
@@ -564,10 +583,81 @@ class _GameScreenState extends State<GameScreen>
                 ),
               ),
             ),
+          if (_started) _zoomBar(),
         ],
       ),
     );
   }
+
+  void _zoomTo(double value) {
+    final next = value.clamp(PlayerView.minZoom,PlayerView.maxZoom).toDouble();
+    if (next != _handZoom) setState(() => _handZoom = next);
+  }
+
+  Widget _zoomBar() => SizedBox(
+    height: 40,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 350),
+      child: LayoutBuilder(builder: (context, box) {
+        final compact = box.maxWidth < 220;
+        Widget step(bool plus) => SizedBox(
+          width: compact ? 32 : 40,
+          child: IconButton(
+            key: ValueKey(plus ? 'hand-zoom-in' : 'hand-zoom-out'),
+            tooltip: plus ? 'تكبير لوحة الأصابع' : 'تصغير لوحة الأصابع',
+            padding: EdgeInsets.zero,
+            iconSize: 20,
+            color: AppTheme.cream,
+            onPressed: (plus ? _handZoom >= PlayerView.maxZoom : _handZoom <= PlayerView.minZoom)
+                ? null : () => _zoomTo((_handZoom * 10 + (plus ? 1 : -1)).round()/10),
+            icon: Icon(plus ? Icons.add_rounded : Icons.remove_rounded),
+          ),
+        );
+        return Row(children: [
+          step(false),
+          Expanded(
+            child: Semantics(
+              label: 'تقريب لوحة الأصابع',
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3,
+                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                ),
+                child: Slider(
+                  key: const ValueKey('hand-zoom'),
+                  min: PlayerView.minZoom,
+                  max: PlayerView.maxZoom,
+                  value: _handZoom,
+                  activeColor: AppTheme.gold,
+                  inactiveColor: const Color(0xff425050),
+                  semanticFormatterCallback: (v) => '${(100*v).round()}%',
+                  onChanged: _zoomTo,
+                ),
+              ),
+            ),
+          ),
+          step(true),
+          if (box.maxWidth >= 158)
+            Tooltip(
+              message: 'استعادة الحجم الأصلي',
+              child: SizedBox(
+                width: 48, height: 40,
+                child: TextButton(
+                  key: const ValueKey('hand-zoom-reset'),
+                  onPressed: () => _zoomTo(1),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    foregroundColor: AppTheme.gold,
+                  ),
+                  child: FittedBox(child: Text('${(_handZoom*100).round()}%')),
+                ),
+              ),
+            ),
+        ]);
+      }),
+    ),
+  );
 
   Widget _header() => Padding(
     padding: const EdgeInsets.fromLTRB(8, 6, 12, 0),

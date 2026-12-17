@@ -88,7 +88,87 @@ void main() {
     }
   });
 
-  test('returning to a note does not hold a second string', () {
+  test('1-3-4 keeps the first pad until 4 lands, with one marker', () {
+    final p = HandPose.sequence([
+      for (final k in [1,3,4]) (position: 1, string: 2, finger: k),
+    ]);
+    PlayerView show(HandPose pose) => PlayerView(pose,1);
+    List<int> down(HandPose pose) => [
+      for (var k = 1; k <= 4; k++) if (pose.contactDepth(k) == 1) k,
+    ];
+    expect(down(p.first), [1]);
+    expect(down(p[1]), [1,3]);
+    expect(down(p.last), [3,4]);
+    expect(show(p[1]).contact!.fret,3);
+    expect(show(p.last).contact!.fret,4);
+    final index = show(p.first).fingers.first.pad;
+    final ring = show(p[1]).fingers[2].pad;
+    for (final t in [.0,.25,.5,.75,1.0]) {
+      final a = show(HandPose.blend(p.first,p[1],t));
+      final b = show(HandPose.blend(p[1],p.last,t));
+      expect(a.fingers.first.pad,index);
+      expect(b.fingers[2].pad,ring);
+      if (b.contact == null) expect(b.fingers.first.pad,index);
+    }
+    const travel = Duration(milliseconds: 140);
+    final total = p.last.withRelease(travel);
+    final arrival = travel.inMicroseconds / total.inMicroseconds;
+    final landed = HandPose.blend(p[1],p.last,arrival);
+    expect(show(landed).contact!.fret,4);
+    expect(show(landed).fingers.first.pad,index);
+    expect(HandPose.blend(p[1],p.last,.85).contactDepth(1),inExclusiveRange(0,1));
+  });
+
+  test('same string must sound freely, different strings can overlap', () {
+    for (final next in [0,1]) {
+      final start = (position: 5, string: 4, finger: 3);
+      final blocked = HandPose.sequence([
+        start, (position:5,string:4,finger:next),
+      ]);
+      expect(blocked.last.contactDepth(3),0);
+      expect(HandPose.blend(blocked.first,blocked.last,.6).contactDepth(3),0);
+      final pair = HandPose.sequence([
+        start, (position:5,string:2,finger:next),
+      ]);
+      expect(pair.last.contactDepth(3),1);
+      for (final follow in [3.0,4.0,5.0]) {
+        final pad = PlayerView(pair.first,follow).fingers[2].pad;
+        for (final u in [.12,.5,.98,1.0]) {
+          final shown = PlayerView(HandPose.blend(pair.first,pair.last,u),follow);
+          expect(shown.fingers[2].pad,pad);
+          if (next == 0) expect(shown.contact,isNull);
+        }
+      }
+      expect(pair.last.pressure[2],0);
+    }
+  });
+
+  test('release before a shift, wide reach or reuse on another string', () {
+    for (final targets in [
+      [(position:5,string:3,finger:1),(position:7,string:3,finger:1)],
+      [(position:5,string:3,finger:1),(position:7,string:3,finger:2)],
+      [(position:1,string:6,finger:4),(position:1,string:1,finger:1)],
+      [(position:1,string:1,finger:1),(position:1,string:5,finger:4)],
+      [(position:1,string:3,finger:2),(position:1,string:4,finger:2)],
+    ]) {
+      final pair = HandPose.sequence(targets);
+      expect(HandPose.blend(pair.first,pair.last,.5)
+          .contactDepth(targets.first.finger),lessThan(.001));
+      expect([for (var k=1; k<=4; k++) pair.last.contactDepth(k)],
+          pair.last.pressure);
+    }
+  });
+
+  test('repeated notes preserve the pad but do not accumulate older holds', () {
+    final p = HandPose.sequence([
+      for (final k in [1,3,3,1]) (position: 1, string: 2, finger: k),
+    ]);
+    expect(HandPose.blend(p[1],p[2],.5).contactDepth(3),1);
+    expect(p[2].contactDepth(1),0);
+    expect(p.last.contactDepth(3),0);
+  });
+
+  test('a held index can sound again when the higher fret releases', () {
     final poses = HandPose.sequence([
       for (final k in [1,3,1,0]) (position: 1, string: 2, finger: k),
     ]);
@@ -142,6 +222,147 @@ void main() {
     final atRest = NeckView(7, 7).center;
     expect(NeckView(7, 4).center, lessThan(atRest - 60));
     expect(NeckView(7, 10).center, greaterThan(atRest + 60));
+  });
+
+  test('little finger gradually reveals its base on strings 4, 5 and 6', () {
+    double span(PlayerDigit f) => (f.pad-f.dip).distance+(f.dip-f.pip).distance;
+    double previous = 0;
+    for (var string = 1; string <= 6; string++) {
+      PlayerView show(int finger) => PlayerView(
+          HandPose.at((position:1,string:string,finger:finger)),1);
+      final active = show(4), relaxed = show(3);
+      final pinky = active.fingers[3];
+      expect(span(pinky)/span(active.fingers[1]), inExclusiveRange(.51,.55));
+      expect(span(pinky), closeTo(span(relaxed.fingers[3]),1e-6));
+      expect(relaxed.pinkyBase, relaxed.fingers[3].pip);
+      final visible = (pinky.pip-active.pinkyBase).distance;
+      if (string <= 3) {
+        expect(visible,0);
+      } else if (string == 4) {
+        expect(visible,inExclusiveRange(7,11));
+      } else {
+        expect(visible,greaterThan(previous+10));
+      }
+      if (string == 6) {
+        expect(visible,closeTo(37.17,.1));
+      }
+      previous = visible;
+    }
+    final pair = HandPose.sequence([
+      (position:1,string:6,finger:4), (position:1,string:3,finger:3),
+    ]);
+    final a = PlayerView(pair.first,1), b = PlayerView(pair.last,1);
+    expect(b.pinkyBase,a.pinkyBase);
+    expect(b.fingers[3].pad,a.fingers[3].pad);
+    expect(b.fingers[3].pressure,0);
+  });
+
+  test('player sees the high E beyond the bass E and the index on the left', () {
+    for (var fret=1; fret<=5; fret++) {
+      final i=math.min(fret,4)-1;
+      for (var string=1; string<=6; string++) {
+        final pose=HandPose.at((position:fret-i, string:string, finger:i+1));
+        final s=PlayerView(pose,1);
+        final pad=s.fingers[i];
+        final hit=s.contact!;
+        expect(hit.fret,fret);
+        expect(hit.point.dy-.091*(hit.point.dx-260),closeTo(s.contactY,1e-6));
+        expect((hit.point-PlayerView.tilt(pad.pad)).distance,lessThan(.72*pad.radius));
+        final pinky=s.fingers[3], ring=s.fingers[2];
+        expect(pinky.pad.dx-ring.pad.dx,inExclusiveRange(34,41));
+        double span(PlayerDigit f) => (f.pad-f.dip).distance+(f.dip-f.pip).distance;
+        expect(span(pinky),lessThan(.8*span(ring)));
+        expect(s.contactY, 132+13.6*(string-1));
+        expect(s.contactY-pad.pad.dy,closeTo(.48*pad.radius,1e-6));
+        double wire(int n)=>PlayerView.screenX(
+            s.origin+510-s.view.wire(n.toDouble()),s.contactY);
+        expect(pad.pad.dx,inExclusiveRange(wire(fret-1),wire(fret)));
+        for(var j=0;j<4;j++) {
+          final f=s.fingers[j];
+          expect(f.pressure,j==i?1.0:0.0);
+          expect(f.pip.dy,lessThan(f.dip.dy));
+          expect(f.dip.dy,lessThan(f.pad.dy));
+          if(j>0) expect(f.pad.dx,greaterThan(s.fingers[j-1].pad.dx));
+        }
+      }
+    }
+  });
+
+  test('fret numbers follow both wires throughout a camera change', () {
+    for (final position in [1, 2, 5, 9, 12, 16]) {
+      for (final offset in [-1.0, -.5, .0, .35, 1.1]) {
+        final pose = HandPose.at((position: position, string: 3, finger: 4));
+        final s = PlayerView(pose, position + offset);
+        final labels = s.labels.toList();
+        expect(labels.map((label) => label.fret), contains(position + 3));
+        if (position == 1 && offset == 0) {
+          expect(labels.map((e) => e.fret), orderedEquals([1, 2, 3, 4, 5, 6, 7]));
+        }
+        double x(int fret) => PlayerView.screenX(
+            s.origin + 510 - s.view.wire(fret.toDouble()), 223);
+        for (final entry in labels) {
+          final middle = (x(entry.fret - 1) + x(entry.fret)) / 2;
+          expect(entry.center.dx, closeTo(middle, 1e-6));
+          expect(entry.center.dy, closeTo(239 + .091 * (middle - 260), 1e-6));
+        }
+      }
+    }
+  });
+
+  test('the marker disappears during a release and on open strings', () {
+    final a=HandPose.at((position:1,string:1,finger:4));
+    final b=HandPose.at((position:9,string:6,finger:2));
+    final open=HandPose.at((position:9,string:6,finger:0));
+    for(final follow in [1.0,4.0,9.0]) {
+      expect(PlayerView(open,follow).contact,isNull);
+      for(final u in [.12,.5,.75,.98]) {
+        expect(PlayerView(HandPose.blend(a,b,u),follow).contact,isNull);
+      }
+      expect(PlayerView(b,follow).contact!.fret,10);
+    }
+  });
+
+  test('zoom keeps the active fret and its marker visible during shifts', () {
+    for (final zoom in [.4,.51,.65,.82,1.0,1.36,1.7]) {
+      for (var fret=1; fret<=24; fret++) {
+        for (final finger in {1, math.min(4,fret)}) {
+          final position = fret-finger+1;
+          for (final delta in [-3.0,3.0]) {
+            final pose = HandPose.at((position:position,string:6,finger:finger));
+            final scene = PlayerView(pose,position+delta,zoom:zoom);
+            final point = scene.project(scene.contact!.point);
+            expect(point.dx,inExclusiveRange(12,508));
+            expect(point.dy,inExclusiveRange(12,348));
+            expect(scene.labels.map((e)=>e.fret),contains(fret));
+            if (zoom == PlayerView.minZoom) {
+              expect(scene.view.camera,1);
+              for (final n in [0.0,24.0]) {
+                final x=scene.origin+510-scene.view.wire(n);
+                for (final y in [126.0,223.0]) {
+                  final wire=PlayerView.tilt(Offset(PlayerView.screenX(x,y),y));
+                  expect(scene.viewport.contains(wire),isTrue);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('index and ring are a little shorter than the middle finger', () {
+    for (var string = 1; string <= 6; string++) {
+      final fingers = PlayerView(HandPose.at(
+          (position:1,string:string,finger:2)),1).fingers;
+      double span(int i) {
+        final d = fingers[i];
+        return (d.pad-d.dip).distance+(d.dip-d.pip).distance;
+      }
+      for (final i in [0,2]) {
+        expect(span(i)/span(1),inExclusiveRange(.86,.95));
+        expect(span(i),greaterThan(span(3)));
+      }
+    }
   });
 
   testWidgets('a shift interpolates then settles on the requested string', (tester) async {
