@@ -22,7 +22,21 @@ void main() {
     final poses = HandPose.sequence([
       for (final k in [1, 3, 1]) (position: 1, finger: k, string: 2),
     ]);
+    final overlap = HandPose.sequence([
+      for (final k in [1,3,4]) (position: 1, finger: k, string: 2),
+    ]);
+    final cross = HandPose.sequence([
+      (position: 1, finger: 3, string: 4),
+      (position: 1, finger: 1, string: 2),
+    ]);
     for (final (name, camera, pose) in [
+      ('zoom-out', 1.0, overlap.last),
+      ('zoom-in', 1.0, overlap.last),
+      ('zoom-high', 18.0, HandPose.at((position:21,string:6,finger:4))),
+      ('hold-34', 1.0, overlap.last),
+      ('hold-cross', 1.0, cross.last),
+      ('hold-down', 1.0, poses.last),
+      ('hold-up', 1.0, HandPose.blend(overlap[1], overlap.last, .45)),
       ('1-1-1', 1.0, poses.first),
       for (var fret = 1; fret <= 5; fret++)
         for (var string = 1; string <= 6; string++)
@@ -44,7 +58,9 @@ void main() {
       await tester.pumpWidget(Center(child: RepaintBoundary(
         key: key,
         child: CustomPaint(size: const Size(780,540),
-          painter: HandPainter(pose, 1, camera, name == 'vector' ? null : skin)),
+          painter: HandPainter(pose, 1, camera, name == 'vector' ? null : skin,
+              zoom: name == 'zoom-in' ? PlayerView.maxZoom
+                  : name.startsWith('zoom-') ? PlayerView.minZoom : 1)),
       )));
       await expectLater(find.byKey(key),
           matchesGoldenFile('previews/hand-$name.png'));
