@@ -29,40 +29,117 @@ List<HandStop> handStops(Iterable<({int fret, int string, int finger})> tab) {
   return result;
 }
 
-/// Focus controls the direction of the relaxed fingers. Pressure is
-/// independent so the old contact can release before the next one lands.
+/// Each pad has its own string and physical contact. The four weights
+/// select the fret the relaxed hand fans out from, even during a camera pan.
+typedef _Pad = ({double string, double down, List<double> anchors});
+
 class HandPose {
   final double position;
   final double string;
   final List<double> focus;
+  // Only the sounding finger drives the colour, glow and contact marker.
   final List<double> pressure;
-  const HandPose._(this.position, this.string, this.focus, this.pressure);
+  final List<_Pad> _pads;
+  final int _releaseLast;
+  const HandPose._(this.position, this.string, this.focus, this.pressure,
+      this._pads, this._releaseLast);
 
-  factory HandPose.at(HandStop stop) {
-    final weights = <double>[
-      for (int i = 1; i <= 4; i++) i == stop.finger ? 1.0 : 0.0,
-    ];
+  double contactDepth(int finger) => _pads[finger - 1].down;
+
+  static List<double> _weights(int finger) =>
+      [for (var k = 1; k <= 4; k++) k == finger ? 1.0 : 0.0];
+
+  factory HandPose.at(HandStop stop) => _grip(stop, null, -1);
+
+  static HandPose _grip(HandStop stop, HandStop? held, int releaseLast) {
+    final active = stop.finger;
+    final weights = _weights(active);
+    final first = active == 0 ? held?.finger ?? 0 : active;
+    final other = held?.finger ?? first;
+    _Pad pad(int k) {
+      // Fingers between two planted pads spread across the intervening
+      // frets. Outside the pair, retain the usual relaxed spacing.
+      final pivot = k.clamp(math.min(first, other), math.max(first, other)).toInt();
+      return (
+        string: (held != null && k == held.finger ? held.string : stop.string).toDouble(),
+        down: k == active || k == held?.finger ? 1.0 : 0.0,
+        anchors: pivot == active ? weights : _weights(pivot),
+      );
+    }
     return HandPose._(stop.position.toDouble(), stop.string.toDouble(),
-        weights, weights);
+        weights, weights, [for (var k = 1; k <= 4; k++) pad(k)], releaseLast);
   }
 
-  static List<HandPose> sequence(Iterable<HandStop> stops) =>
-      stops.map(HandPose.at).toList(growable: false);
+  static bool _canHold(HandStop a, HandStop b) {
+    if (a.finger == 0 || a.finger == b.finger || a.position != b.position) {
+      return false;
+    }
+    // A higher fret would mute a lower fret or an open note on this string.
+    if (a.string == b.string) return a.finger < b.finger;
+    if (b.finger == 0) return true;
+    final across = (a.string - b.string).abs();
+    final span = (a.finger - b.finger).abs();
+    // Conservative reach limit for this rig, not a rule for scoring.
+    return across < 5 && !(across == 4 && span == 3);
+  }
+
+  static List<HandPose> sequence(Iterable<HandStop> stops) {
+    final poses = <HandPose>[];
+    HandStop? previous, held;
+    for (final stop in stops) {
+      final keep = previous != null && _canHold(previous, stop) ? previous : null;
+      // Let the oldest finger lift at the new attack only if it cannot
+      // obstruct that note. Never propagate it into the next settled grip.
+      final release = held != null && keep != null && _canHold(held, stop)
+          ? held.finger - 1 : -1;
+      poses.add(_grip(stop, keep, release));
+      held = keep;
+      previous = stop;
+    }
+    return poses;
+  }
+
+  // The new finger arrives at the original deadline. Only the return of
+  // the retiring finger continues briefly after contact.
+  double get _arrival => _releaseLast < 0 ? 1.0 : .70;
+  Duration withRelease(Duration travel) =>
+      Duration(microseconds: (travel.inMicroseconds / _arrival).round());
 
   static HandPose blend(HandPose a, HandPose b, double t) {
     if (t <= 0) return a;
     if (t >= 1) return b;
-    double mix(double x, double y) => x + (y - x) * t;
+    final phase = math.min(1.0, t / b._arrival);
+    final u = Curves.easeInOut.transform(phase);
+    double mix(double x, double y) => x + (y - x) * u;
     double contact(int i) {
       final old = a.pressure[i], next = b.pressure[i];
       if (a.string == b.string && a.position == b.position &&
           old == 1 && next == 1) return 1;
-      return old * math.max(0.0, 1 - 2*t) + next * math.max(0.0, 2*t - 1);
+      return old * math.max(0.0, 1 - 2*u) + next * math.max(0.0, 2*u - 1);
+    }
+    _Pad pad(int i) {
+      final from = a._pads[i], to = b._pads[i];
+      final delayed = i == b._releaseLast && from.down == 1 &&
+          a.position == b.position;
+      final v = delayed
+          ? Curves.easeInOut.transform(math.max(0.0, (t-b._arrival)/(1-b._arrival)))
+          : u;
+      double lerp(double x, double y) => x + (y - x) * v;
+      final same = a.position == b.position && from.string == to.string;
+      final depth = delayed || same && from.down == 1 && to.down == 1
+          ? lerp(from.down, to.down)
+          : from.down * math.max(0.0, 1 - 2*v) + to.down * math.max(0.0, 2*v - 1);
+      return (
+        string: lerp(from.string, to.string),
+        down: depth,
+        anchors: [for (var k=0; k<4; k++) lerp(from.anchors[k], to.anchors[k])],
+      );
     }
     return HandPose._(
       mix(a.position, b.position), mix(a.string, b.string),
       [for (var i = 0; i < 4; i++) mix(a.focus[i], b.focus[i])],
       [for (var i = 0; i < 4; i++) contact(i)],
+      [for (var i = 0; i < 4; i++) pad(i)], -1,
     );
   }
 }
@@ -125,8 +202,7 @@ class _FrettingHandState extends State<FrettingHand> {
       curve: const Interval(.16, 1, curve: Curves.easeInOutCubic),
       builder: (context, camera, _) => TweenAnimationBuilder<HandPose>(
         tween: _Reach(widget.target),
-        duration: instant ? Duration.zero : widget.duration,
-        curve: Curves.easeInOut,
+        duration: instant ? Duration.zero : widget.target.withRelease(widget.duration),
         builder: (context, pose, _) => CustomPaint(
           key: const ValueKey('finger-hand'),
           size: Size.infinite,
@@ -326,21 +402,29 @@ class PlayerView {
     // fingerboard target, even while the camera catches up with the wrist.
     const spacing = [75.0,25.0,-25.0,-61.5];
     final neutral = origin + 510 - view.center;
-    var x = neutral;
-    for (var i=0; i<4; i++) {
-      final anchor = origin + 510 - view.contactX(i) + spacing[i];
-      x += pose.focus[i]*(anchor-neutral);
+    double center(List<double> weights) {
+      var x = neutral;
+      for (var i=0; i<4; i++) {
+        final anchor = origin + 510 - view.contactX(i) + spacing[i];
+        x += weights[i]*(anchor-neutral);
+      }
+      return x;
     }
+    final x = center(pose.focus);
     final digits = <PlayerDigit>[];
-    final reach = pose.string-1;
+
     for (var i=0; i<4; i++) {
+      final target = pose._pads[i];
+      final padY = row(target.string);
+      final reach = target.string - 1;
       final chain = rig.fingers[i];
       final r = const [23.3,23.5,22.0,17.1][i];
       final clearance = 16 + 9*pose.focus[3]*(61-HandRig._posture(pose.string).tip)/51;
-      final lift = ((chain.pad.z-.79*chain.radius)/clearance).clamp(0.0,1.0).toDouble();
+      final relaxed = ((chain.pad.z-.79*chain.radius)/clearance).clamp(0.0,1.0).toDouble();
+      final lift = math.min(relaxed, 1 - target.down);
       final hover = const [1.0,0.0,-8.0,-32.0][i]-3-3.1*reach;
-      final py = y - .48*r + lift*hover;
-      final px = screenX(x-spacing[i],y) - const [3.0,3.0,2.0,0.0][i];
+      final py = padY - .48*r + lift*hover;
+      final px = screenX(center(target.anchors)-spacing[i],padY) - const [3.0,3.0,2.0,0.0][i];
       final (_,b,c) = HandRig.lengths[i];
       final dx = const [7.0,5.0,4.0,0.8][i]*(1.18-.056*reach);
       final mx = const [29.0,28.0,21.0,6.0][i]*(1.15-.06*reach);

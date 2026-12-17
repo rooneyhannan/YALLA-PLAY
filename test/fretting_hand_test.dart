@@ -88,7 +88,87 @@ void main() {
     }
   });
 
-  test('returning to a note does not hold a second string', () {
+  test('1-3-4 keeps the first pad until 4 lands, with one marker', () {
+    final p = HandPose.sequence([
+      for (final k in [1,3,4]) (position: 1, string: 2, finger: k),
+    ]);
+    PlayerView show(HandPose pose) => PlayerView(pose,1);
+    List<int> down(HandPose pose) => [
+      for (var k = 1; k <= 4; k++) if (pose.contactDepth(k) == 1) k,
+    ];
+    expect(down(p.first), [1]);
+    expect(down(p[1]), [1,3]);
+    expect(down(p.last), [3,4]);
+    expect(show(p[1]).contact!.fret,3);
+    expect(show(p.last).contact!.fret,4);
+    final index = show(p.first).fingers.first.pad;
+    final ring = show(p[1]).fingers[2].pad;
+    for (final t in [.0,.25,.5,.75,1.0]) {
+      final a = show(HandPose.blend(p.first,p[1],t));
+      final b = show(HandPose.blend(p[1],p.last,t));
+      expect(a.fingers.first.pad,index);
+      expect(b.fingers[2].pad,ring);
+      if (b.contact == null) expect(b.fingers.first.pad,index);
+    }
+    const travel = Duration(milliseconds: 140);
+    final total = p.last.withRelease(travel);
+    final arrival = travel.inMicroseconds / total.inMicroseconds;
+    final landed = HandPose.blend(p[1],p.last,arrival);
+    expect(show(landed).contact!.fret,4);
+    expect(show(landed).fingers.first.pad,index);
+    expect(HandPose.blend(p[1],p.last,.85).contactDepth(1),inExclusiveRange(0,1));
+  });
+
+  test('same string must sound freely, different strings can overlap', () {
+    for (final next in [0,1]) {
+      final start = (position: 5, string: 4, finger: 3);
+      final blocked = HandPose.sequence([
+        start, (position:5,string:4,finger:next),
+      ]);
+      expect(blocked.last.contactDepth(3),0);
+      expect(HandPose.blend(blocked.first,blocked.last,.6).contactDepth(3),0);
+      final pair = HandPose.sequence([
+        start, (position:5,string:2,finger:next),
+      ]);
+      expect(pair.last.contactDepth(3),1);
+      for (final follow in [3.0,4.0,5.0]) {
+        final pad = PlayerView(pair.first,follow).fingers[2].pad;
+        for (final u in [.12,.5,.98,1.0]) {
+          final shown = PlayerView(HandPose.blend(pair.first,pair.last,u),follow);
+          expect(shown.fingers[2].pad,pad);
+          if (next == 0) expect(shown.contact,isNull);
+        }
+      }
+      expect(pair.last.pressure[2],0);
+    }
+  });
+
+  test('release before a shift, wide reach or reuse on another string', () {
+    for (final targets in [
+      [(position:5,string:3,finger:1),(position:7,string:3,finger:1)],
+      [(position:5,string:3,finger:1),(position:7,string:3,finger:2)],
+      [(position:1,string:6,finger:4),(position:1,string:1,finger:1)],
+      [(position:1,string:1,finger:1),(position:1,string:5,finger:4)],
+      [(position:1,string:3,finger:2),(position:1,string:4,finger:2)],
+    ]) {
+      final pair = HandPose.sequence(targets);
+      expect(HandPose.blend(pair.first,pair.last,.5)
+          .contactDepth(targets.first.finger),lessThan(.001));
+      expect([for (var k=1; k<=4; k++) pair.last.contactDepth(k)],
+          pair.last.pressure);
+    }
+  });
+
+  test('repeated notes preserve the pad but do not accumulate older holds', () {
+    final p = HandPose.sequence([
+      for (final k in [1,3,3,1]) (position: 1, string: 2, finger: k),
+    ]);
+    expect(HandPose.blend(p[1],p[2],.5).contactDepth(3),1);
+    expect(p[2].contactDepth(1),0);
+    expect(p.last.contactDepth(3),0);
+  });
+
+  test('a held index can sound again when the higher fret releases', () {
     final poses = HandPose.sequence([
       for (final k in [1,3,1,0]) (position: 1, string: 2, finger: k),
     ]);

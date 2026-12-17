@@ -22,7 +22,18 @@ void main() {
     final poses = HandPose.sequence([
       for (final k in [1, 3, 1]) (position: 1, finger: k, string: 2),
     ]);
+    final overlap = HandPose.sequence([
+      for (final k in [1,3,4]) (position: 1, finger: k, string: 2),
+    ]);
+    final cross = HandPose.sequence([
+      (position: 1, finger: 3, string: 4),
+      (position: 1, finger: 1, string: 2),
+    ]);
     for (final (name, camera, pose) in [
+      ('hold-34', 1.0, overlap.last),
+      ('hold-cross', 1.0, cross.last),
+      ('hold-down', 1.0, poses.last),
+      ('hold-up', 1.0, HandPose.blend(overlap[1], overlap.last, .45)),
       ('1-1-1', 1.0, poses.first),
       for (var fret = 1; fret <= 5; fret++)
         for (var string = 1; string <= 6; string++)
