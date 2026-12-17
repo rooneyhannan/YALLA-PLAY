@@ -27,12 +27,24 @@ void main() {
     final song = mine.first;
     expect(song.title, 'Jingle Bells');
     expect(song.artist, 'Ich');
-    expect(song.category, MySongs.category);
-    expect(song.hasChart, isTrue);
+    // A song file says nothing of genre or level unless it has them.
+    expect(song.category, isEmpty);
+    expect(song.difficulty, isEmpty);
+    expect(song.source, isNotNull);
     final chart = SongChart.parse(song.source!);
     expect(chart.notes.length, 2);
     expect(chart.notes.last.finger, 3);
     expect(chart.bpm, 110);
+  });
+
+  test('a song from the Studio may name its genre and level', () {
+    final song = MySongs.parse(
+      jsonEncode([
+        {..._song('jingle'), 'genre': ' بوب ', 'difficulty': 'متوسط'},
+      ]),
+    ).single;
+    expect(song.category, 'بوب');
+    expect(song.difficulty, 'متوسط');
   });
 
   test('nothing stored, broken storage and broken songs are left out', () {
@@ -54,7 +66,10 @@ void main() {
         {'t': 0, 'd': 16, 'name': 'Dm'},
       ],
     };
-    final source = jsonEncode({'badak': edited, 'broken': {'id': 'x'}});
+    final source = jsonEncode({
+      'badak': edited,
+      'broken': {'id': 'x'},
+    });
     final chart = SongChart.parse(SongEdits.find(source, 'badak')!);
     expect(chart.chords.single.chord.name, 'Dm');
     expect(SongEdits.find(source, 'other'), isNull);

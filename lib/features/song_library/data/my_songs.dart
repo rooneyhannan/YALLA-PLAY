@@ -15,6 +15,7 @@ class MySongs {
   /// The storage key: a JSON list of `yalla-song/1` songs.
   static const key = 'yalla.mySongs';
 
+  /// The library's section with these songs.
   static const category = 'أغانيّ';
 
   /// Changes whenever the Studio adds a song or one is removed.
@@ -26,7 +27,14 @@ class MySongs {
     return notifier;
   }
 
-  static List<Song> all() => parse(store.read(key));
+  /// Reads and writes this browser's storage; a test puts its own here.
+  @visibleForTesting
+  static String? Function(String key) read = store.read;
+  @visibleForTesting
+  static void Function(String key, String value) write = store.write;
+
+  /// The songs from the Studio, in the order they were added.
+  static List<Song> all() => parse(read(key));
 
   /// The songs in [source]; entries that are not valid songs are left out.
   static List<Song> parse(String? source) {
@@ -47,12 +55,17 @@ class MySongs {
       } on FormatException {
         continue;
       }
+      String text(String key) => switch (entry[key]) {
+        final String value => value.trim(),
+        _ => '',
+      };
       songs.add(
         Song(
           id: 'mine-${chart.id}',
           title: chart.title.isEmpty ? chart.id : chart.title,
           artist: chart.artist,
-          category: category,
+          category: text('genre'),
+          difficulty: text('difficulty'),
           image: 's1_2.png',
           source: jsonEncode(entry),
         ),
@@ -63,12 +76,12 @@ class MySongs {
 
   /// Removes the song with this app [id] from the device.
   static void remove(String id) {
-    final source = store.read(key);
+    final source = read(key);
     if (source == null) return;
     final list = jsonDecode(source);
     if (list is! List) return;
     list.removeWhere((e) => e is Map && 'mine-${e['id']}' == id);
-    store.write(key, jsonEncode(list));
+    write(key, jsonEncode(list));
     changes.value++;
   }
 }

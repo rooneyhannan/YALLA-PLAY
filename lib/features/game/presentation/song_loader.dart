@@ -7,11 +7,8 @@ import '../data/song_chart.dart';
 import 'game_screen.dart';
 
 /// Loads a song's chart, then opens the play screen with it: as changed in
-/// Yalla Studio on this device, if it was. Songs without a chart of their
-/// own play the demo chart for illustration.
+/// Yalla Studio on this device, if it was.
 class SongLoader extends StatefulWidget {
-  static const demoChart = 'badak';
-
   final Song song;
   const SongLoader({super.key, required this.song});
   @override
@@ -26,7 +23,7 @@ class _SongLoaderState extends State<SongLoader> {
     final chart = song.chart;
     final source = song.source ?? (chart == null ? null : SongEdits.of(chart));
     if (source != null) return Future(() => SongChart.parse(source));
-    return SongChart.load(chart ?? SongLoader.demoChart);
+    return SongChart.load(chart!);
   }
 
   @override

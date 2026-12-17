@@ -27,6 +27,7 @@ Songs live as JSON files in `assets/songs/<id>.json`. Yalla Studio
 | `format` | Always `yalla-song/1`. |
 | `id` | File name without `.json`; the song list refers to it. |
 | `title`, `artist` | Shown in the app. `artist` may be empty. |
+| `genre`, `difficulty` | Optional, for a song added from Yalla Studio: its genre (such as `طرب`) and level (`مبتدئ`, `متوسط` or `متقدم`), under which the song page lists it too. Left out, the song is under neither. The songs the app ships with have theirs in `lib/core/models/song.dart`. |
 | `bpm` | Beats per minute at normal speed. |
 | `ticksPerBeat` | The smallest step of the song; 4 means sixteenth notes in 4/4. Default 4. |
 | `beatsPerBar` | Beats per bar, for bar lines and the metronome's stress. Default 4. |

@@ -75,11 +75,21 @@ starts (`withAttacks`): a pluck rises by 7 dB or more, a string swelling as it r
 turning its volume up as it fades) by 3 dB or less. The same note again without a pluck is the string
 ringing on and lengthens the note before, instead of becoming a new one.
 
-**➕ In die App** puts the song into the Yalla Guitar app's library, under *أغانيّ من الاستوديو*
-("my songs from the Studio"), with no new release of the app: the Studio and the app are served from
-the same site and so share this browser's storage (`localStorage`, key `yalla.mySongs`, a JSON list of
-`yalla-song/1` songs). The song is there on this device and in this browser; the app removes it with
-the bin on its card. A song for everyone still goes into `assets/songs/`.
+**➕ In die App** puts the song into the Yalla Guitar app's library, under *أغانيّ* ("my songs"),
+with no new release of the app: the Studio and the app are served from the same site and so share this
+browser's storage (`localStorage`, key `yalla.mySongs`, a JSON list of `yalla-song/1` songs; a song
+saved again moves to the end, and the app shows the last first). The song is there on this device and
+in this browser; the app removes it with the bin on its card. A song for everyone still goes into
+`assets/songs/`. After saving, **← Zur Songseite** leads to the app's song page (`../?tab=songs`), as the
+**← Songs** button at the top always does.
+
+**Opened from the app.** The plus button on the app's song page („أضف أغنية“) opens the Studio at
+`studio/?start=<way>`, and the Studio goes straight to that step (`startOf` in `transcribe.js`):
+`record` opens the recorder and the microphone; `audio`, `gp` and `json` ask for the file at once,
+or, since a browser opens a file dialog only on a tap, show one big button that does. `youtube` and
+`score` (MusicXML/PDF) are known but not ready: the app shows them greyed out as coming soon, and a
+link to them says so. To offer one, make it `ready` in `START_WAYS` (and `available` in the app's
+`StudioStart`, `lib/features/song_library/data/studio_link.dart`), with the panel that asks for the link.
 
 **🎼 Guitar Pro öffnen** (or dropping a file) reads a Guitar Pro 7/8 file (`.gp`: a ZIP archive with
 `Content/score.gpif`, XML) with `gpread.js`. A file with several guitar tracks asks which one.
@@ -92,9 +102,8 @@ The grid is sixteenths, or finer where triplets need it. Older formats (`.gpx`, 
 `assets/AssetManifest.bin.json`, loaded from `assets/assets/songs/`) and the ones added from here. Open one,
 choose its chords (one per bar: double-click the chord lane), and **➕ In der App übernehmen** keeps the song
 so in this browser's storage (key `yalla.songEdits`, a JSON object from the song's id to the changed song):
-the app then plays it with these chords on this device. **↺ Original** in the list drops the change. A song
-the app has no notes for yet (it plays the demo tune) is not listed. To change a song for everyone, save
-it as JSON and put it into `assets/songs/`.
+the app then plays it with these chords on this device. **↺ Original** in the list drops the change. To
+change a song for everyone, save it as JSON and put it into `assets/songs/`.
 
 **📋 Analyse-Bericht** shows what the Studio found (tempo, how steady, metre, first downbeat, key,
 the hook suggestions with their bars and times, how many notes were heard and kept, the steps
