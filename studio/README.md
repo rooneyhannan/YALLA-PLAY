@@ -166,3 +166,32 @@ in plain letters (Arabic spelt in Latin ones), as the format has no Unicode.
 - `studio.js`: the page. `transcribe.worker.js`: Basic Pitch in a worker on WebAssembly (no graphics card needed), falling back to the processor.
 - `vendor/`: Basic Pitch and its model (Apache 2.0).
 - Tests: `node --test 'studio/test/*.test.mjs'`.
+
+## Gesang: the melody sung (voice.js, sung.js)
+
+With **🎤 Melodie aus dem Gesang** ticked in the hook dialog, the chosen hook is
+read from the singing voice, all on the device (`voice.worker.js`):
+
+1. **Separation**: UVR-MDX-NET-Voc_FT (`models/voice/vocals.onnx`) takes the voice
+   out of the mix at 44.1 kHz. Its spectra (n_fft 7680, hop 1024, 3072 bins, 256
+   frames a piece) are made in `voice.js` (`separate`, a mixed-radix FFT); the
+   result equals UVR's Python inference to 130 dB.
+2. **Notes**: ROSVOT, exported to ONNX in pieces (`rmvpe`, `mel`, `rwbd`,
+   `rosvot`, `pitch`); the pitch curve, the boundary rules (`regulate`) and the
+   note decoding are in `voice.js` (`singNotes`), the same steps as ROSVOT's
+   `inference/rosvot.py`. On the same input it gives the same notes as ROSVOT
+   in PyTorch. At most about 20 s at a time (as trained), longer is cut at the
+   quietest moment (`cutAtRests`).
+3. **Basic Pitch** on the voice alone: the highest voice of a choir and what is
+   heard on the beat grid (`readMelody` evidence).
+4. **Writing** (`sung.js`, `writeSung`): onto the beat grid; where a choir sings
+   in two voices the upper one (a note a few semitones over the one read, most
+   of its length); sung legato (a gap under a beat closes); then `simplify`
+   (repeats kept), `inMaqam`, `polish` (alike phrases the same), `rhythms`
+   (a rhythm coming again with other notes the same) and `structure`.
+
+The models (182 MB, loaded once and kept in the browser's cache `yalla-voice-1`)
+are stored smaller than exported: float16 weights (ROSVOT, separation) and per
+channel int8 (RMVPE, cut in two files under 50 MB); see `models/voice/NOTICE.md`.
+On one WebAssembly thread a 50 s hook takes about four minutes on a laptop; with
+WebGPU (where the browser offers it) the separation runs on the graphics card.

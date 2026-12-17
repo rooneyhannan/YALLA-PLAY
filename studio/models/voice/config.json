@@ -1,0 +1,12 @@
+{
+ "audio_sample_rate": 24000,
+ "hop_size": 128,
+ "note_bd_threshold": 0.8,
+ "note_bd_min_gap": 90,
+ "note_bd_ref_min_gap": 40,
+ "note_num": 85,
+ "note_start": 30,
+ "word_bd_threshold": 0.9,
+ "word_bd_min_gap": 90,
+ "min_word_dur": 20
+}

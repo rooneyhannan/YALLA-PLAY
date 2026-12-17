@@ -1,0 +1,106 @@
+// The melody of a sung hook, written from the notes ROSVOT read in the voice
+// (voice.js) and what Basic Pitch heard in it: put on the beat grid, the
+// highest voice where a choir sings in two, sung legato, simplified, in the
+// maqam, and read over again for its structure: phrases and rhythms that
+// come again are written the same (structure.js).
+import { simplify, inMaqam, polish, rhythms, structure } from './structure.js';
+
+/** The highest voice of polyphonic notes [{start, duration, midi, amplitude}] (s):
+ * overtones (an octave or more over a note sounding with it) and stray blips
+ * far above the line go; then at each moment the highest note sounds. */
+export function skyline(notes, { step = 0.02, minAmp = 0.3, merge = 0.06 } = {}) {
+  const ok = notes.filter((n) => (n.amplitude ?? 1) >= minAmp);
+  const overtone = (n) => ok.some((m) => m !== n && (n.midi - m.midi) % 12 === 0 && n.midi - m.midi >= 12
+    && m.start < n.start + n.duration && n.start < m.start + m.duration);
+  const kept = ok.filter((n) => !overtone(n));
+  // the line's register: the median pitch, weighted by duration
+  const pitches = kept.flatMap((n) => Array(Math.max(1, Math.round(n.duration / step))).fill(n.midi)).sort((a, b) => a - b);
+  const centre = pitches[Math.floor(pitches.length / 2)] ?? 60;
+  const voice = kept.filter((n) => n.midi <= centre + 12);
+  if (!voice.length) return [];
+  const first = Math.min(...voice.map((n) => n.start)), end = Math.max(...voice.map((n) => n.start + n.duration));
+  const out = [];
+  for (let k = 0, t = first; t < end; k++, t = first + k * step) {
+    let best = null;
+    for (const n of voice) if (n.start <= t && t < n.start + n.duration && (!best || n.midi > best.midi)) best = n;
+    if (!best) continue;
+    const last = out[out.length - 1];
+    if (last && last.midi === best.midi && t - (last.start + last.duration) <= merge) last.duration = t + step - last.start;
+    else out.push({ start: t, duration: step, midi: best.midi });
+  }
+  return out.filter((n) => n.duration >= 0.08);
+}
+
+/** The beat position (fractional) of time [t] on [beats] (s), straight on past both ends. */
+export function beatAt(beats, t) {
+  if (beats.length < 2) return 0;
+  let k = 0;
+  while (k + 2 < beats.length && beats[k + 1] <= t) k++;
+  return k + (t - beats[k]) / (beats[k + 1] - beats[k]);
+}
+
+/**
+ * The melody sung: {notes: [{tick, midi, length}] from the hook's first
+ * downbeat (beats[0]), groups: what was written alike}.
+ * sung: [{start, end, midi}] (s) read by ROSVOT; heard: Basic Pitch's notes
+ * in the voice [{start, duration, midi, amplitude}] (s), for the highest
+ * voice; beats: the beat times from the hook's first downbeat; evidence:
+ * what was heard on the grid (readMelody), to choose between versions.
+ */
+export function writeSung(sung, { heard = [], beats, key = null, bars, beatsPerBar = 4, ticksPerBeat = 4, evidence = null }) {
+  const barTicks = beatsPerBar * ticksPerBeat, size = bars * barTicks;
+  const tickOf = (t) => Math.round(beatAt(beats, t) * ticksPerBeat);
+  let notes = sung.filter((n) => n.midi > 0).map((n) => {
+    const tick = tickOf(n.start);
+    return { tick, midi: n.midi, length: Math.max(1, tickOf(n.end) - tick) };
+  });
+  // Sung in more than one voice: the highest is the melody. Where the
+  // highest voice heard lies a few semitones over the note read (not an
+  // octave: that is an overtone) most of the note long, it is taken …
+  const top = skyline(heard);
+  const upper = new Set();
+  notes = notes.map((n, i) => {
+    const s = sung.filter((m) => m.midi > 0)[i], over = new Map();
+    for (const k of top) {
+      const o = Math.min(s.end, k.start + k.duration) - Math.max(s.start, k.start);
+      if (o > 0) over.set(k.midi, (over.get(k.midi) ?? 0) + o);
+    }
+    const [p, o] = [...over].sort((a, b) => b[1] - a[1])[0] ?? [];
+    if (p != null && p - n.midi >= 3 && (p - n.midi) % 12 !== 0 && o >= 0.35 * (s.end - s.start)) {
+      upper.add(i);
+      return { ...n, midi: p };
+    }
+    return n;
+  });
+  // … and in such a bar a note far under the upper voice is the lower one.
+  const lowest = new Map();
+  notes.forEach((n, i) => {
+    if (!upper.has(i)) return;
+    const b = Math.floor(n.tick / barTicks);
+    lowest.set(b, Math.min(lowest.get(b) ?? Infinity, n.midi));
+  });
+  notes = notes.filter((n, i) => {
+    const u = lowest.get(Math.floor(n.tick / barTicks));
+    return upper.has(i) || u == null || n.midi >= u - 5;
+  });
+  // On the grid, inside the hook, one note at a time.
+  notes = notes.filter((n) => n.tick >= 0 && n.tick < size).sort((a, b) => a.tick - b.tick);
+  notes = notes.filter((n, i) => !notes[i + 1] || notes[i + 1].tick !== n.tick);
+  for (let i = 0; i < notes.length; i++) {
+    const next = notes[i + 1]?.tick ?? size;
+    notes[i].length = Math.max(1, Math.min(notes[i].length, next - notes[i].tick));
+  }
+  // Sung legato: a note lasts until the next one when the gap is under a beat.
+  for (let i = 0; i + 1 < notes.length; i++) {
+    const gap = notes[i + 1].tick - notes[i].tick - notes[i].length;
+    if (gap > 0 && gap < ticksPerBeat) notes[i].length += gap;
+  }
+  const opts = { key, bars, beatsPerBar, ticksPerBeat };
+  notes = simplify(notes, { ticksPerBeat, level: 1, repeats: true });
+  if (key) notes = inMaqam(notes, key, { ticksPerBeat });
+  const phrases = polish(notes, { ...opts, evidence });
+  const locked = phrases.groups.flatMap((g) => g.bars.flatMap((b) => Array.from({ length: g.size }, (_, k) => b + k)));
+  const rhythm = rhythms(phrases.notes, { ...opts, evidence, skip: locked });
+  const st = structure(rhythm.notes, { ...opts, unify: 1 });
+  return { notes: st.notes, phrases: phrases.groups, rhythms: rhythm.groups, units: st.units, size: st.size };
+}

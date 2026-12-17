@@ -7,6 +7,7 @@ import {
 } from './transcribe.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
+import { writeSung } from './sung.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
 
@@ -165,6 +166,32 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null 
           read = readMelody([{ notes: detected, ...tempo, beats: chosen.beats.filter((b) => b >= tempo.offset - 0.05), posteriors: detected.posteriors }],
             { key: chosen.key, bars: chosen.bars.length, beatsPerBar });
         }
+      } else if (choice.voice) {
+        // The melody sung: the voice taken out of the chosen hook, its notes
+        // read by ROSVOT and written with the hook's structure (sung.js).
+        const hook = chosen.hooks[choice.hook];
+        const grid = gridOf(chosen, hook.pick, hook.bars);
+        const start = chosen.bars[hook.pick].start, end = chosen.bars[Math.min(chosen.bars.length - 1, hook.pick + hook.bars - 1)].end;
+        const from = Math.max(0, start - 0.3), to = Math.min(decoded.duration, end + 0.3);
+        const sung = await singVoice(decoded, from, to);
+        diagnose(false, `Gesang: ${sung.notes.length} Noten gesungen`);
+        // Basic Pitch in the voice alone: the highest voice of a choir, and
+        // what is heard on the grid to choose between versions.
+        const heard = await recognize(sung.voice, 0, sung.voice.length / RATE, 'Gesang');
+        const inSong = heard.map((n) => ({ ...n, start: n.start + from }));
+        const pace = 60 / grid.bpm;
+        const beats = chosen.beats.filter((b) => b >= start - 0.05 && b <= end + 1.5 * pace);
+        const occurrence = { notes: inSong, ...grid, posteriors: heard.posteriors && { ...heard.posteriors, start: from },
+          ...(beats.length >= hook.bars * beatsPerBar ? { beats } : {}) };
+        read = readMelody([occurrence], { key: chosen.key, bars: hook.bars, beatsPerBar });
+        const written = writeSung(sung.notes.map((n) => ({ ...n, start: n.start + from, end: n.end + from })),
+          { heard: inSong, beats: occurrence.beats ?? read.beats, key: chosen.key, bars: hook.bars, beatsPerBar, evidence: read.evidence });
+        read.notes = written.notes;
+        raw = { bars: hook.bars, occurrences: [occurrence] };
+        tempo = { bpm: Math.round(read.bpm * 10) / 10, offset: read.offset };
+        detected = inSong.filter((n) => n.start >= tempo.offset - 0.15 * pace);
+        part = ` · Takt ${hook.pick + 1}–${hook.pick + hook.bars}, gesungen` +
+          (written.phrases.length ? ` · ${written.phrases.length}× gleiche Phrase` : '') + (written.rhythms.length ? ` · ${written.rhythms.length}× gleicher Rhythmus` : '');
       } else {
         // Every time the hook comes (up to four), the chosen one first: the
         // melody is what sounds the same each time.
@@ -700,7 +727,7 @@ function chooseHook(first, fileName) {
       const rows = analysis.hooks.map((h, i) => {
         const name = `${i === 0 ? '⭐ Hook' : `Teil ${i + 1}`} · Takt ${h.pick + 1}–${h.pick + h.bars} · ${clock(h.start)}–${clock(h.end)}`;
         const badge = `${h.bars} Takte · ${h.repeats}× im Lied${h.loudness >= 2 ? ' · lauter' : h.loudness <= -2 ? ' · leiser' : ''}`;
-        const li = row(name, badge, [['Nehmen', () => finish({ analysis, hook: i })]]);
+        const li = row(name, badge, [['Nehmen', () => finish({ analysis, hook: i, voice: $('hook-voice').checked })]]);
         const listen = Object.assign(document.createElement('button'), { type: 'button', className: 'button small', textContent: '▶', title: 'Anhören' });
         listen.addEventListener('click', () => play(listen, h.start, h.end));
         li.prepend(listen);
@@ -721,10 +748,53 @@ function chooseHook(first, fileName) {
     $('hook-double').onclick = () => redo({ tempo: analysis.bpm * 2, beatsPerBar: analysis.beatsPerBar });
     $('hook-metre').onchange = () => redo({ tempo: analysis.bpm, beatsPerBar: +$('hook-metre').value });
     $('hook-file').textContent = fileName;
+    $('hook-voice').checked = localStorage.getItem(VOICE_CHOICE) === '1';
+    $('hook-voice').onchange = () => localStorage.setItem(VOICE_CHOICE, $('hook-voice').checked ? '1' : '0');
     dialog.onclose = () => finish(null);
     show();
     dialog.showModal();
   });
+}
+
+/** Remembers whether the melody is read from the singing voice. */
+const VOICE_CHOICE = 'yalla.studio.voice';
+
+/** The singing voice of [from, to] s of the recording and the notes sung in
+ * it, in a worker (voice.worker.js): {notes: [{start, end, midi}] (s from
+ * [from]), voice: the voice at 22 050 Hz}. The first time it loads the models. */
+async function singVoice(decoded, from, to) {
+  const rate = 44100, length = Math.ceil((to - from) * rate);
+  const offline = new OfflineAudioContext(2, length, rate);
+  const source = offline.createBufferSource();
+  source.buffer = decoded;
+  source.connect(offline.destination);
+  source.start(0, from, to - from);
+  const mix = await offline.startRendering();
+  const left = mix.getChannelData(0).slice(), right = mix.getChannelData(mix.numberOfChannels > 1 ? 1 : 0).slice();
+  const minutes = clock(to - from);
+  let engine = 'wird gestartet';
+  const stages = {
+    load: (p, mb) => `Lade die Gesangs-Modelle (einmalig, ${mb} MB) … ${Math.round(p * 100)} %`,
+    separate: (p) => `Trenne den Gesang von der Musik … ${Math.round(p * 100)} % · ${minutes} min · ${engine}`,
+    notes: (p) => `Lese die gesungenen Noten … ${Math.round(p * 100)} %`,
+  };
+  showProgress(stages.separate(0), 0);
+  const worker = new Worker(new URL(`./voice.worker.js${VERSION}`, import.meta.url), { type: 'module' });
+  try {
+    return await new Promise((resolve, reject) => {
+      cancelRecognition = () => reject(Object.assign(new Error('Abgebrochen'), { cancelled: true }));
+      worker.onmessage = ({ data }) => {
+        if (data.engine) { engine = data.engine; diagnose(false, `Gesang: ${engine}`); }
+        else if (data.stage) showProgress(stages[data.stage](data.progress, data.megabytes), data.progress);
+        else if (data.error) reject(new Error(data.error));
+        else resolve(data);
+      };
+      worker.onerror = (e) => reject(new Error(e.message || 'Die Gesangserkennung konnte nicht starten.'));
+      worker.postMessage({ left, right }, [left.buffer, right.buffer]);
+    });
+  } finally {
+    worker.terminate();
+  }
 }
 
 /** Runs Basic Pitch on [from, to] s of the prepared recording, in a worker on
