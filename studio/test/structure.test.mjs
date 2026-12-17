@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { readMelody } from '../melody.js';
-import { degreeOf, inMaqam, pitchOf, simplify, structure } from '../structure.js';
+import { degreeOf, inMaqam, melodyScore, pitchOf, polish, simplify, structure } from '../structure.js';
 import { f1, melodyOf, unpack } from './raw.mjs';
 
 const C_NAHAWAND = { tonic: 0, maqam: 'nahawand' };
@@ -84,4 +84,24 @@ test('the motifs of maaol.txt are not written worse than read', () => {
   const read = readMelody(data.occurrences, opts);
   const st = structure(read.notes, { ...opts, evidence: read.evidence, unify: 0.6 });
   assert.ok(f1(st.notes, truth, 0) >= f1(read.notes, truth, 0) - 1e-9);
+});
+
+test('a phrase heard twice, once with mistakes, is written the same twice', () => {
+  // Two bars, then the same two bars with a wrong note and a missed one.
+  const phrase = [n(0, 60, 4), n(4, 62, 4), n(8, 63, 4), n(12, 65, 4), n(16, 67, 8), n(24, 65, 4), n(28, 63, 4)];
+  const again = phrase.map((x) => ({ ...x, tick: x.tick + 32 }));
+  const misheard = again.filter((x) => x.tick !== 44).map((x) => (x.tick === 40 ? { ...x, midi: 64 } : x));
+  const truth = [...phrase, ...again];
+  const { notes, groups } = polish(inMaqam([...phrase, ...misheard], C_NAHAWAND), { key: C_NAHAWAND, bars: 4, evidence: heard(truth, 64) });
+  assert.deepEqual(notes, truth);
+  assert.deepEqual(groups[0].bars, [0, 2]);
+});
+
+test('without what was heard, the version that sounds more like a melody wins', () => {
+  // The same bar twice; one reading has a stray sixteenth and a leap.
+  const clean = [n(0, 67, 4), n(4, 65, 4), n(8, 63, 4), n(12, 60, 4)];
+  const odd = [n(16, 67, 4), n(20, 65, 3), n(23, 75, 1), n(24, 63, 4), n(28, 60, 4)];
+  assert.ok(melodyScore(clean, C_NAHAWAND, { closing: true }) > melodyScore(odd, C_NAHAWAND, { closing: true }));
+  const { notes } = polish([...clean, ...odd], { key: C_NAHAWAND, bars: 2 });
+  assert.deepEqual(notes.filter((x) => x.tick >= 16).map((x) => x.midi), [67, 65, 63, 60]);
 });

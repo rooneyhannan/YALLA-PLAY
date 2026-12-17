@@ -360,3 +360,109 @@ export function fitter(ev, { ticksPerBeat = 4 } = {}) {
   };
 }
 
+
+/**
+ * How much notes sound like a melody in [key], apart from what was heard:
+ * they stay in the maqam, move mostly by steps, start on the beats rather
+ * than on stray sixteenths, are not a row of slivers, and a phrase comes to
+ * rest on the tonic (or its fifth or third) at its end ([closing]).
+ */
+export function melodyScore(notes, key, { ticksPerBeat = 4, closing = false } = {}) {
+  if (!notes.length) return 0;
+  const m = key && MAQAMS[key.maqam];
+  const rel = (midi) => ((midi - (key?.tonic ?? 0)) % 12 + 12) % 12;
+  let score = 0;
+  for (const [i, n] of notes.entries()) {
+    if (m && !m.scale.includes(rel(n.midi)) && !m.also?.includes(rel(n.midi))) score -= 0.5;
+    if (n.tick % ticksPerBeat === 0) score += 0.1;
+    else if (n.tick % (ticksPerBeat / 2) !== 0) score -= 0.05;
+    if (n.length < 2) score -= 0.1;
+    const before = notes[i - 1];
+    if (before) score -= 0.1 * Math.max(0, Math.abs(n.midi - before.midi) - 5);
+  }
+  if (closing && key) {
+    const last = rel(notes[notes.length - 1].midi);
+    score += last === 0 ? 0.6 : last === 7 ? 0.3 : (last === 3 || last === 4) ? 0.2 : 0;
+  }
+  return score;
+}
+
+/**
+ * The melody read over: what sounds alike was most likely the same and was
+ * only heard differently, so it is written the same. Stretches of four, then
+ * two, then one bar (starting at any bar) that are alike, moved by whole
+ * degrees (a few, or an octave) or not, by at least [similar] (per length:
+ * a whole phrase may differ more than one bar) make a group; of the group's
+ * versions the one that fits all its places best wins (what was heard there,
+ * [evidence], and how much it sounds like a melody, see melodyScore) and is
+ * written in every place, moved to its degree. A bar written once is not
+ * written again by a shorter group.
+ * Returns {notes, groups: [{size, bars, shifts, from (bar of the chosen version)}]}.
+ */
+export function polish(notes, { key, bars, beatsPerBar = 4, ticksPerBeat = 4, evidence = null, similar = { 4: 0.45, 2: 0.5, 1: 0.6 }, sizes = [4, 2, 1] } = {}) {
+  const bar = beatsPerBar * ticksPerBeat;
+  const fit = evidence ? fitter(evidence) : null;
+  let out = notes.map((n) => ({ ...n })).sort((a, b) => a.tick - b.tick);
+  const locked = new Set();
+  const groups = [];
+  for (const size of sizes) {
+    if (bars < 2 * size) continue;
+    const span = size * bar;
+    const unit = (b) => unitOf(out, b * bar, span, key);
+    const free = (b) => { for (let k = b; k < b + size; k++) if (locked.has(k)) return false; return true; };
+    const pairs = [];
+    for (let i = 0; i + size <= bars; i++) {
+      if (!free(i)) continue;
+      const a = unit(i);
+      if (a.length < 3) continue;
+      for (let j = i + size; j + size <= bars; j++) {
+        if (!free(j)) continue;
+        const b = unit(j);
+        if (b.length < 3) continue;
+        const l = likeness(a, b);
+        // A sequence moves a few degrees, or an octave.
+        const moved = Math.abs(l.shift) <= 3 || Math.abs(l.shift) === 7;
+        if (moved && l.similarity >= (typeof similar === 'number' ? similar : similar[size])) pairs.push({ i, j, ...l });
+      }
+    }
+    pairs.sort((x, y) => y.similarity - x.similarity);
+    const taken = new Set(); // bars inside a group of this size
+    const own = new Map(); // start bar -> its group
+    const overlaps = (b) => { for (let k = b; k < b + size; k++) if (taken.has(k)) return true; return false; };
+    const add = (g, b, shift) => { g.members.push({ bar: b, shift }); own.set(b, g); for (let k = b; k < b + size; k++) taken.add(k); };
+    for (const p of pairs) {
+      const gi = own.get(p.i), gj = own.get(p.j);
+      if (gi && gj) continue;
+      if (gi && !overlaps(p.j)) add(gi, p.j, gi.members.find((m) => m.bar === p.i).shift + p.shift);
+      else if (gj && !overlaps(p.i)) add(gj, p.i, gj.members.find((m) => m.bar === p.j).shift - p.shift);
+      else if (!gi && !gj && !overlaps(p.i) && !overlaps(p.j)) {
+        const g = { members: [] };
+        groups.push(g);
+        add(g, p.i, 0);
+        add(g, p.j, p.shift);
+        g.size = size;
+      }
+    }
+    for (const g of groups.filter((x) => x.size === size)) {
+      const place = (version, m) => version.map((v) => ({
+        tick: m.bar * bar + v.at, midi: pitchOf(v.degree + m.shift, key), length: Math.min(v.length, span - v.at),
+      }));
+      const versions = g.members.map((m) => ({ from: m.bar, version: relative(unit(m.bar), m.shift) }));
+      const worth = (version) => g.members.reduce((sum, m) => {
+        const placed = place(version, m);
+        return sum + (fit ? fit(placed, m.bar * bar, span) : 0) + melodyScore(placed, key, { ticksPerBeat, closing: size > 1 });
+      }, 0);
+      const best = versions.map((v) => ({ ...v, worth: worth(v.version) })).sort((x, y) => y.worth - x.worth)[0];
+      for (const m of g.members) {
+        out = out.filter((n) => n.tick < m.bar * bar || n.tick >= m.bar * bar + span).concat(place(best.version, m));
+        for (let k = m.bar; k < m.bar + size; k++) locked.add(k);
+      }
+      out.sort((a, b) => a.tick - b.tick);
+      g.from = best.from;
+    }
+  }
+  return {
+    notes: out,
+    groups: groups.map((g) => ({ size: g.size, bars: g.members.map((m) => m.bar), shifts: g.members.map((m) => m.shift), from: g.from })),
+  };
+}
