@@ -47,9 +47,11 @@ export function pitchOf(degree, key) {
  * A note shorter than an eighth that does not start on an eighth and lies a
  * step or two from the note before is an ornament (a neighbour note, a turn,
  * a slide into the next note): its time goes to the note before. Notes of
- * the same pitch that meet after that become one. [level] 0 keeps all.
+ * the same pitch that meet after that become one, unless [repeats] (notes
+ * read one per syllable: the same pitch sung again is the melody's rhythm).
+ * [level] 0 keeps all.
  */
-export function simplify(notes, { ticksPerBeat = 4, level = 1 } = {}) {
+export function simplify(notes, { ticksPerBeat = 4, level = 1, repeats = false } = {}) {
   if (!level) return notes.map((n) => ({ ...n }));
   const eighth = ticksPerBeat / 2;
   let out = notes.map((n) => ({ ...n }));
@@ -65,7 +67,7 @@ export function simplify(notes, { ticksPerBeat = 4, level = 1 } = {}) {
         before.length = n.tick + n.length - before.tick;
         continue;
       }
-      if (touching && before.midi === n.midi && before.tick + before.length === n.tick && pass > 0) {
+      if (!repeats && touching && before.midi === n.midi && before.tick + before.length === n.tick && pass > 0) {
         before.length += n.length;
         continue;
       }

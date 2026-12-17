@@ -33,6 +33,10 @@ test('a short neighbour note between the eighths is an ornament', () => {
   assert.deepEqual(simplify(sung), [n(0, 62, 8)]);
   // On the eighth it is a note of the melody.
   assert.equal(simplify([n(0, 62, 2), n(2, 63, 2), n(4, 62, 4)]).length, 3);
+  // Read one note per syllable, the same pitch sung again stays two notes.
+  const syllables = [n(0, 62, 2), n(2, 62, 2), n(4, 62, 4)];
+  assert.equal(simplify(syllables).length, 1);
+  assert.equal(simplify(syllables, { repeats: true }).length, 3);
 });
 
 test('notes outside the maqam move to the scale', () => {
