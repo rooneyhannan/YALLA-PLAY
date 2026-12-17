@@ -128,6 +128,12 @@ in plain letters (Arabic spelt in Latin ones), as the format has no Unicode.
   Basic Pitch's minimum (about 127 ms, longer than a sixteenth at 104 BPM) or too quiet to
   pass its thresholds still count there. `test/posteriors_maqam.json.gz` holds them for
   the sung maqam hooks (`basic_pitch_maqam.json`).
+- `structure.js` (not yet used by the page): the melody as phrases and motifs. It leaves
+  out a singer's ornaments (`simplify`), moves notes outside the maqam to its scale
+  (`inMaqam`: a slide into the next note becomes that note; Nahawand's raised seventh stays
+  only on the way up), names each bar's motif (A, B, A-1 for A a degree lower), and with
+  what was heard (`readMelody(...).evidence`) writes a motif like its repeat where the
+  reading missed notes and nothing heard speaks against it. `structure.test.mjs`.
 - `gpread.js`: the `.gp` reader (ZIP, a small XML reader, the score, one track as a song).
 - `guitarpro.js`: the `.gp5` writer, byte for byte as PyGuitarPro writes version 5.10
   (`test/*.gp5` are its reference files).
