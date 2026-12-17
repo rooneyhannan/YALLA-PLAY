@@ -535,6 +535,7 @@ class _GameScreenState extends State<GameScreen>
   /// The fretting hand with the finger for the current note lit, and what
   /// to play in words.
   Widget _handGuide() {
+    var release = 0.0;
     final i = _currentNote;
     final note = i == null ? null : _notes[i];
     final finger = note?.finger ?? 0;
@@ -543,6 +544,13 @@ class _GameScreenState extends State<GameScreen>
     if (i != null) {
       final ahead = (_judge.starts[i] - _currentTick) / _ticksPerSecond;
       final timing = _handTiming(i);
+      // Use chart time, including the time spent waiting on this practice
+      // note. Zoom and frame rate cannot restart the release.
+      final span = i+1 < _notes.length
+          ? (_judge.starts[i+1] - _judge.starts[i]) / _ticksPerSecond - _handTiming(i+1).lead
+          : _notes[i].note.d / _ticksPerSecond;
+      final elapsed = -ahead + (_practicing ? _waited ?? 0.0 : 0.0);
+      release = (elapsed / math.max(.001, span)).clamp(0.0,1.0).toDouble();
       // A late frame or a practice hit can leave less time than planned.
       final remaining = (ahead - timing.lead).clamp(0.0, timing.travel);
       move = Duration(microseconds: (remaining * Duration.microsecondsPerSecond).round());
@@ -561,6 +569,7 @@ class _GameScreenState extends State<GameScreen>
                       target: _poses[i],
                       glow: glow,
                       duration: move,
+                      releaseProgress: release,
                       zoom: _handZoom,
                     ),
             ),

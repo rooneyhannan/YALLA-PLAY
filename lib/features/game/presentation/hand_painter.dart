@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+
 import 'package:flutter/material.dart';
 
 /// One color per finger of the fretting hand, 0 = open string, 1 = index
@@ -40,18 +41,18 @@ class HandPose {
   // Only the sounding finger drives the colour, glow and contact marker.
   final List<double> pressure;
   final List<_Pad> _pads;
-  final int _releaseLast;
+  final HandPose? _rest;
   const HandPose._(this.position, this.string, this.focus, this.pressure,
-      this._pads, this._releaseLast);
+      this._pads, this._rest);
 
   double contactDepth(int finger) => _pads[finger - 1].down;
 
   static List<double> _weights(int finger) =>
       [for (var k = 1; k <= 4; k++) k == finger ? 1.0 : 0.0];
 
-  factory HandPose.at(HandStop stop) => _grip(stop, null, -1);
+  factory HandPose.at(HandStop stop) => _grip(stop, null);
 
-  static HandPose _grip(HandStop stop, HandStop? held, int releaseLast) {
+  static HandPose _grip(HandStop stop, HandStop? held) {
     final active = stop.finger;
     final weights = _weights(active);
     final first = active == 0 ? held?.finger ?? 0 : active;
@@ -67,7 +68,8 @@ class HandPose {
       );
     }
     return HandPose._(stop.position.toDouble(), stop.string.toDouble(),
-        weights, weights, [for (var k = 1; k <= 4; k++) pad(k)], releaseLast);
+        weights, weights, [for (var k = 1; k <= 4; k++) pad(k)],
+        held == null ? null : HandPose.at(stop));
   }
 
   static bool _canHold(HandStop a, HandStop b) {
@@ -85,31 +87,39 @@ class HandPose {
 
   static List<HandPose> sequence(Iterable<HandStop> stops) {
     final poses = <HandPose>[];
-    HandStop? previous, held;
+    HandStop? previous;
     for (final stop in stops) {
       final keep = previous != null && _canHold(previous, stop) ? previous : null;
-      // Let the oldest finger lift at the new attack only if it cannot
-      // obstruct that note. Never propagate it into the next settled grip.
-      final release = held != null && keep != null && _canHold(held, stop)
-          ? held.finger - 1 : -1;
-      poses.add(_grip(stop, keep, release));
-      held = keep;
+      poses.add(_grip(stop, keep));
       previous = stop;
     }
     return poses;
   }
 
-  // The new finger arrives at the original deadline. Only the return of
-  // the retiring finger continues briefly after contact.
-  double get _arrival => _releaseLast < 0 ? 1.0 : .70;
-  Duration withRelease(Duration travel) =>
-      Duration(microseconds: (travel.inMicroseconds / _arrival).round());
+  // The sounding stop and its marker stay fixed. Only the previous contact
+  // relaxes, with the surrounding fingers returning to their natural spacing.
+  HandPose release(double progress) {
+    final rest = _rest;
+    if (rest == null || progress <= 0) return this;
+    if (progress >= 1) return rest;
+    final t = progress*progress*(3 - 2*progress);
+    double mix(double a, double b) => a + (b-a)*t;
+    _Pad pad(int i) {
+      final a = _pads[i], b = rest._pads[i];
+      return (
+        string: mix(a.string, b.string),
+        down: mix(a.down, b.down),
+        anchors: [for (var j=0; j<4; j++) mix(a.anchors[j], b.anchors[j])],
+      );
+    }
+    return HandPose._(position,string,focus,pressure,
+        [for (var i=0; i<4; i++) pad(i)],null);
+  }
 
   static HandPose blend(HandPose a, HandPose b, double t) {
     if (t <= 0) return a;
     if (t >= 1) return b;
-    final phase = math.min(1.0, t / b._arrival);
-    final u = Curves.easeInOut.transform(phase);
+    final u = Curves.easeInOut.transform(t);
     double mix(double x, double y) => x + (y - x) * u;
     double contact(int i) {
       final old = a.pressure[i], next = b.pressure[i];
@@ -119,14 +129,11 @@ class HandPose {
     }
     _Pad pad(int i) {
       final from = a._pads[i], to = b._pads[i];
-      final delayed = i == b._releaseLast && from.down == 1 &&
-          a.position == b.position;
-      final v = delayed
-          ? Curves.easeInOut.transform(math.max(0.0, (t-b._arrival)/(1-b._arrival)))
-          : u;
+      final v = u;
       double lerp(double x, double y) => x + (y - x) * v;
       final same = a.position == b.position && from.string == to.string;
-      final depth = delayed || same && from.down == 1 && to.down == 1
+      final depth = (from.down < 1 && to.down == 0) ||
+          (same && from.down == 1 && to.down == 1)
           ? lerp(from.down, to.down)
           : from.down * math.max(0.0, 1 - 2*v) + to.down * math.max(0.0, 2*v - 1);
       return (
@@ -139,16 +146,9 @@ class HandPose {
       mix(a.position, b.position), mix(a.string, b.string),
       [for (var i = 0; i < 4; i++) mix(a.focus[i], b.focus[i])],
       [for (var i = 0; i < 4; i++) contact(i)],
-      [for (var i = 0; i < 4; i++) pad(i)], -1,
+      [for (var i = 0; i < 4; i++) pad(i)], null,
     );
   }
-}
-
-class _Reach extends Tween<HandPose> {
-  _Reach(HandPose pose) : super(begin: pose, end: pose);
-
-  @override
-  HandPose lerp(double t) => HandPose.blend(begin!, end!, t);
 }
 
 /// Hand and camera take separate paths. A fast change of target interrupts
@@ -157,12 +157,14 @@ class FrettingHand extends StatefulWidget {
   final HandPose target;
   final double glow;
   final Duration duration;
+  final double releaseProgress;
   final double zoom;
   const FrettingHand({
     super.key,
     required this.target,
     required this.glow,
     required this.duration,
+    this.releaseProgress = 0,
     this.zoom = 1,
   });
 
@@ -170,12 +172,34 @@ class FrettingHand extends StatefulWidget {
   State<FrettingHand> createState() => _FrettingHandState();
 }
 
-class _FrettingHandState extends State<FrettingHand> {
+class _FrettingHandState extends State<FrettingHand> with SingleTickerProviderStateMixin {
+  late final AnimationController _attack;
+  late HandPose _from;
+
+  HandPose _display(FrettingHand frame) => HandPose.blend(
+      _from, frame.target.release(frame.releaseProgress), _attack.value);
+
+  @override
+  void didUpdateWidget(FrettingHand oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.target == widget.target) return;
+    // Capture the partly lifted finger, even on a fast interruption.
+    _from = _display(oldWidget);
+    _attack.duration = widget.duration;
+    if (widget.duration == Duration.zero || MediaQuery.disableAnimationsOf(context)) {
+      _attack.value = 1;
+    } else {
+      _attack.forward(from: 0);
+    }
+  }
+
   ui.FragmentShader? _skin;
 
   @override
   void initState() {
     super.initState();
+    _from = widget.target;
+    _attack = AnimationController(vsync: this, value: 1);
     _loadSkin();
   }
 
@@ -191,6 +215,7 @@ class _FrettingHandState extends State<FrettingHand> {
 
   @override
   void dispose() {
+    _attack.dispose();
     _skin?.dispose();
     super.dispose();
   }
@@ -202,13 +227,12 @@ class _FrettingHandState extends State<FrettingHand> {
       tween: Tween<double>(end: widget.target.position),
       duration: instant ? Duration.zero : const Duration(milliseconds: 365),
       curve: const Interval(.16, 1, curve: Curves.easeInOutCubic),
-      builder: (context, camera, _) => TweenAnimationBuilder<HandPose>(
-        tween: _Reach(widget.target),
-        duration: instant ? Duration.zero : widget.target.withRelease(widget.duration),
-        builder: (context, pose, _) => CustomPaint(
+      builder: (context, camera, _) => AnimatedBuilder(
+        animation: _attack,
+        builder: (context, _) => CustomPaint(
           key: const ValueKey('finger-hand'),
           size: Size.infinite,
-          painter: HandPainter(pose, widget.glow, camera, _skin, zoom: widget.zoom),
+          painter: HandPainter(instant ? widget.target : _display(widget), widget.glow, camera, _skin, zoom: widget.zoom),
         ),
       ),
     );
@@ -367,7 +391,7 @@ typedef PlayerDigit = ({
 /// The shader and the vector renderer consume the same joint positions.
 class PlayerView {
   final NeckView view;
-  static const minZoom = .4, maxZoom = 1.7;
+  static const minZoom = .2, maxZoom = 1.7;
   static const lastFret = 24;
   final double origin, palmX, string, contactY, zoom;
   final Offset eye;
@@ -430,14 +454,15 @@ class PlayerView {
     final tracking = NeckView(pose.position, follow);
     // Keep the hand rig independent of the lens. Widening the view pans
     // smoothly back to the nut and eventually locks the whole neck in place.
-    final wide = math.max(0.0, (1/zoom-1)/(1/minZoom-1));
+    final wide = ((1/zoom-1)/1.5).clamp(0.0,1.0).toDouble();
+    final full = math.max(0.0, (1/zoom-2.5)/2.5);
     final close = math.max(0.0, (zoom-1)/(maxZoom-1));
     final view = NeckView._at(pose.position, 1+(tracking.camera-1)*(1-wide));
     final rig = HandRig(pose, tracking);
     final origin = 30.0 - (1-wide)*math.max(0.0, 510-tracking.contactX(3)-457);
     final centerX = origin + 510 - view.center;
     const fullNeck = NeckView._at(1,1);
-    final overview = 30 + (510-fullNeck.wire(lastFret.toDouble()))/2;
+    final overview = 30 + (510-fullNeck.wire(lastFret.toDouble()))/2 + 220*full;
     final pan = 260 + tracking.center-view.center;
     final eyeX = pan + (overview-pan)*wide + (centerX-pan-9)*close;
     final eye = tilt(Offset(eyeX,180-19*close));
@@ -570,7 +595,10 @@ class HandPainter extends CustomPainter {
     Offset pt(double x,double y) => PlayerView.tilt(Offset(x,y));
     Offset board(double x,double y) => pt(PlayerView.screenX(x,y),y);
     final x = scene.palmX;
-    final left=scene.viewport.left-10, right=scene.viewport.right+10;
+    final stretch = math.pow(2.0,(scene.view.camera-1)/12).toDouble();
+    double world(double u) => scene.origin+1425.38+(u-1425.38)*stretch;
+    final left = scene.origin+510-scene.view.wire(0);
+    final right = scene.origin+510-scene.view.wire(24)+15*stretch;
     c.drawRect(scene.viewport,Paint()..color=const Color(0xff202d3b));
     void link(Offset a,Offset b,double r,Color color) {
       final v = b-a;
@@ -582,16 +610,57 @@ class HandPainter extends CustomPainter {
           [shade,color,shade],const [0,.45,1]));
     }
     const palm = Color(0xff858999);
-    link(pt(x+57,265),pt(x+390,804),55,palm);
+    c.saveLayer(scene.viewport, Paint()..color=const Color(0xd9ffffff));
+    c.drawLine(pt(x+57,265),pt(x+208,510),Paint()
+      ..strokeWidth=109..strokeCap=StrokeCap.round
+      ..shader=ui.Gradient.linear(pt(x+105,344),pt(x+208,510),
+        [palm,palm.withAlpha(0)]));
     link(pt(x-23,213),pt(x+42,217),79,palm);
     link(pt(x-62,244),pt(x-10,261),33,palm);
     for(final f in scene.fingers) {
       final base = f == scene.fingers[3] ? scene.pinkyBase : f.pip;
       link(PlayerView.tilt(base),pt(f.pad.dx+7,165),f.radius,palm);
     }
-    c.drawPath(Path()..moveTo(left,126+.091*(left-260))..lineTo(right,126+.091*(right-260))
-      ..lineTo(right,223+.091*(right-260))..lineTo(left,223+.091*(left-260))..close(),
-      Paint()..color=const Color(0xff49342f));
+    c.restore();
+    // Draw the acoustic silhouette in the same nut-relative space as the GPU.
+    c.save();
+    c.transform(Matrix4.fromList([
+      stretch,.091*stretch,0,0, .13,1.01183,0,0, 0,0,1,0,
+      world(0),166+.091*(world(0)-260),0,1,
+    ]).storage);
+    final body = Path()..moveTo(895,0)
+      ..cubicTo(895,-201,1083,-291,1258,-214)
+      ..cubicTo(1374,-155,1390,-334,1570,-334)
+      ..cubicTo(1970,-334,1970,334,1570,334)
+      ..cubicTo(1390,334,1374,155,1258,214)
+      ..cubicTo(1083,291,895,201,895,0)..close();
+    const ebony = Color(0xff40241b);
+    c.drawPath(body.shift(const Offset(6,44)),Paint()..color=ebony);
+    c.drawPath(body,Paint()..shader=ui.Gradient.linear(
+      const Offset(980,-180),const Offset(1500,300),
+      const [Color(0xfff0b86f),Color(0xffbb6a31)]));
+    c.drawPath(body,Paint()..style=PaintingStyle.stroke..strokeWidth=7
+      ..color=const Color(0xfff5dab2));
+    c.drawCircle(const Offset(1208,0),87,Paint()..color=ebony);
+    c.drawCircle(const Offset(1208,0),107,Paint()..style=PaintingStyle.stroke
+      ..strokeWidth=11..color=ebony);
+    c.drawRRect(RRect.fromLTRBR(1406,-126,1462,126,const Radius.circular(12)),
+      Paint()..color=ebony);
+    c.drawRRect(RRect.fromLTRBR(-306,-70,0,70,const Radius.circular(18)),
+      Paint()..color=ebony);
+    for(final sign in [-1.0,1.0]) {
+      for(var i=0;i<3;i++) {
+        final u=-61.0-74*i;
+        c.drawLine(Offset(u,sign*42),Offset(u,sign*100),
+          Paint()..strokeWidth=7..color=const Color(0xffdbc091));
+        c.drawCircle(Offset(u,sign*100),13,Paint()..color=const Color(0xffdbc091));
+        c.drawLine(Offset(u,sign*42),Offset(0,sign*(34-i*13.6)),
+          Paint()..strokeWidth=2..color=const Color(0xffefdfba));
+      }
+    }
+    c.restore();
+    c.drawPath(Path()..addPolygon([board(left,126),board(right,126),
+      board(right,223),board(left,223)],true),Paint()..color=const Color(0xff49342f));
     for(var n=0; n<=PlayerView.lastFret; n++) {
       final wire = scene.origin+510-scene.view.wire(n.toDouble());
       c.drawLine(board(wire,126),board(wire,212),Paint()
@@ -599,11 +668,12 @@ class HandPainter extends CustomPainter {
     }
     for(var i=1;i<=6;i++){
       final y=PlayerView.row(i.toDouble());
-      c.drawLine(pt(left,y),pt(right,y),Paint()
+      c.drawLine(board(left,y),pt(world(1448)+.13*(y-166),y),Paint()
         ..color=const Color(0xffc7bfb4)..strokeWidth=.5+.3*i);
     }
-    c.drawLine(pt(left,scene.contactY),pt(right,scene.contactY),
+    c.drawLine(board(left,scene.contactY),board(right,scene.contactY),
       Paint()..color=tint..strokeWidth=2.3);
+    c.saveLayer(scene.viewport,Paint()..color=const Color(0xd9ffffff));
     link(pt(x-108,221),pt(x-55,254),15.5,palm);
     final pinky = scene.fingers[3];
     if (scene.pinkyBase != pinky.pip) {
@@ -622,6 +692,7 @@ class HandPainter extends CustomPainter {
         Radius.circular(.443*f.radius)), Paint()..color=const Color(0x55ffffff));
       c.restore();
     }
+    c.restore();
   }
 
   @override

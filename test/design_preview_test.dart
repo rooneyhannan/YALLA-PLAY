@@ -36,7 +36,7 @@ void main() {
       ('hold-34', 1.0, overlap.last),
       ('hold-cross', 1.0, cross.last),
       ('hold-down', 1.0, poses.last),
-      ('hold-up', 1.0, HandPose.blend(overlap[1], overlap.last, .45)),
+      ('hold-up', 1.0, overlap[1].release(.5)),
       ('1-1-1', 1.0, poses.first),
       for (var fret = 1; fret <= 5; fret++)
         for (var string = 1; string <= 6; string++)

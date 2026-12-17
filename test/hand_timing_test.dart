@@ -47,6 +47,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('hand-zoom-reset')));
     await tester.pump();
     expect(hand().zoom,1);
+    expect(hand().pose.contactDepth(1), greaterThan(.99));
+    await tester.pump(const Duration(milliseconds: 210));
+    expect(hand().pose.contactDepth(1), inExclusiveRange(.4,.6));
+    expect(hand().pose.contactDepth(3),1);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 140));
+    expect(hand().pose.contactDepth(1),0);
+    expect(hand().pose.contactDepth(2),1);
     await tester.pumpWidget(const SizedBox());
   });
 
