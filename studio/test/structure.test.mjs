@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { readMelody } from '../melody.js';
-import { degreeOf, inMaqam, melodyScore, pitchOf, polish, simplify, structure } from '../structure.js';
+import { degreeOf, inMaqam, melodyScore, pitchOf, polish, rhythms, simplify, structure } from '../structure.js';
 import { f1, melodyOf, unpack } from './raw.mjs';
 
 const C_NAHAWAND = { tonic: 0, maqam: 'nahawand' };
@@ -104,4 +104,23 @@ test('without what was heard, the version that sounds more like a melody wins', 
   assert.ok(melodyScore(clean, C_NAHAWAND, { closing: true }) > melodyScore(odd, C_NAHAWAND, { closing: true }));
   const { notes } = polish([...clean, ...odd], { key: C_NAHAWAND, bars: 2 });
   assert.deepEqual(notes.filter((x) => x.tick >= 16).map((x) => x.midi), [67, 65, 63, 60]);
+});
+
+test('a rhythm comes again with other notes and is written the same', () => {
+  // Quarter, quarter, four eighths: three bars with other notes, one heard
+  // with its eighths a sixteenth off.
+  const pattern = [0, 4, 8, 10, 12, 14];
+  const lengths = [4, 4, 2, 2, 2, 2];
+  const bar = (b, pitches, at = pattern) => at.map((t, k) => n(b * 16 + t, pitches[k], lengths[k]));
+  const melody = [
+    ...bar(0, [60, 62, 63, 62, 60, 58]),
+    ...bar(1, [63, 65, 67, 65, 63, 62]),
+    ...bar(2, [67, 65, 63, 65, 67, 68], [0, 4, 9, 10, 12, 15]),
+  ];
+  const { notes, groups } = rhythms(melody, { key: C_NAHAWAND, bars: 3 });
+  assert.equal(groups[0].bars.length, 3);
+  const third = notes.filter((x) => x.tick >= 32).map((x) => x.tick - 32);
+  assert.deepEqual(third, pattern);
+  // Its notes stay its own.
+  assert.deepEqual(notes.filter((x) => x.tick >= 32).map((x) => x.midi), [67, 65, 63, 65, 67, 68]);
 });

@@ -466,3 +466,82 @@ export function polish(notes, { key, bars, beatsPerBar = 4, ticksPerBeat = 4, ev
     groups: groups.map((g) => ({ size: g.size, bars: g.members.map((m) => m.bar), shifts: g.members.map((m) => m.shift), from: g.from })),
   };
 }
+
+/** A bar's rhythm: its notes' onsets (ticks into the bar) and lengths. */
+function rhythmOf(notes, from, length) {
+  return notes.filter((n) => n.tick >= from && n.tick < from + length)
+    .map((n) => ({ at: n.tick - from, length: Math.min(n.length, from + length - n.tick) }));
+}
+
+/** How alike two rhythms are: onsets at the same place (one tick off counts half), against the fuller. */
+export function rhythmLikeness(a, b) {
+  if (!a.length || !b.length) return 0;
+  const one = (x, y) => {
+    let s = 0;
+    for (const p of x) {
+      if (y.some((q) => q.at === p.at)) s += 1;
+      else if (y.some((q) => Math.abs(q.at - p.at) === 1)) s += 0.5;
+    }
+    return s / Math.max(x.length, y.length);
+  };
+  return Math.min(one(a, b), one(b, a));
+}
+
+/**
+ * The rhythms of a melody made consistent: a rhythm (quarter, quarter, four
+ * eighths, …) comes again with other notes. Bars whose rhythms are alike by
+ * at least [similar] make a group; the rhythm that suits all of them best
+ * (what was heard, and how much it sounds like a melody) is given to each,
+ * with each bar's own notes: at each onset of the rhythm the note the bar
+ * had there (or nearest), unless what was heard there speaks clearly against
+ * it ([tolerance]). Bars in [skip] (already written by polish) stay.
+ * Returns {notes, groups: [{bars, from}]}.
+ */
+export function rhythms(notes, { key, bars, beatsPerBar = 4, ticksPerBeat = 4, evidence = null, similar = 0.65, skip = [], tolerance = 0.5 } = {}) {
+  const bar = beatsPerBar * ticksPerBeat;
+  const fit = evidence ? fitter(evidence) : null;
+  let out = notes.map((n) => ({ ...n })).sort((a, b) => a.tick - b.tick);
+  const skipped = new Set(skip);
+  const bars0 = Array.from({ length: bars }, (_, b) => b).filter((b) => !skipped.has(b));
+  const rh = new Map(bars0.map((b) => [b, rhythmOf(out, b * bar, bar)]));
+  // Groups: each bar joins the group whose first bar it is most like.
+  const groups = [];
+  for (const b of bars0) {
+    const r = rh.get(b);
+    if (r.length < 3) continue;
+    let best = null;
+    for (const g of groups) {
+      const l = rhythmLikeness(rh.get(g.bars[0]), r);
+      if (l >= similar && (!best || l > best.l)) best = { g, l };
+    }
+    if (best) best.g.bars.push(b); else groups.push({ bars: [b] });
+  }
+  // A bar's notes on a rhythm: at each onset the note sounding there, else the nearest.
+  const onto = (rhythm, b) => {
+    const own = out.filter((n) => n.tick >= b * bar - bar && n.tick < b * bar + bar);
+    return rhythm.map((x) => {
+      const t = b * bar + x.at;
+      const sounding = own.filter((n) => n.tick <= t && t < n.tick + n.length).pop();
+      const near = sounding ?? own.filter((n) => n.tick >= b * bar).sort((p, q) => Math.abs(p.tick - t) - Math.abs(q.tick - t))[0];
+      return near ? { tick: t, midi: near.midi, length: x.length } : null;
+    }).filter(Boolean);
+  };
+  const result = [];
+  for (const g of groups) {
+    if (g.bars.length < 2) continue;
+    const worth = (rhythm) => g.bars.reduce((sum, b) => {
+      const placed = onto(rhythm, b);
+      return sum + (fit ? fit(placed, b * bar, bar) : 0) + melodyScore(placed, key, { ticksPerBeat });
+    }, 0);
+    const best = g.bars.map((b) => ({ from: b, rhythm: rh.get(b), worth: worth(rh.get(b)) })).sort((x, y) => y.worth - x.worth)[0];
+    // A bar keeps its own rhythm where what was heard there clearly speaks against the other.
+    const written = g.bars.map((b) => ({ b, placed: onto(best.rhythm, b) }))
+      .filter(({ b, placed }) => !fit || fit(placed, b * bar, bar) >= fit(onto(rh.get(b), b), b * bar, bar) - tolerance);
+    for (const { b, placed } of written) {
+      out = out.filter((n) => n.tick < b * bar || n.tick >= (b + 1) * bar).concat(placed);
+    }
+    out.sort((a, b) => a.tick - b.tick);
+    result.push({ bars: written.map((w) => w.b), from: best.from });
+  }
+  return { notes: out, groups: result };
+}

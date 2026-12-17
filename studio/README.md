@@ -146,7 +146,9 @@ in plain letters (Arabic spelt in Latin ones), as the format has no Unicode.
   melody over: phrases of four, two or one bar that sound alike were most likely the same,
   so the version that fits what was heard and sounds most like a melody (`melodyScore`: in
   the maqam, by steps, on the beats, a phrase coming to rest on the tonic) is written in
-  every place. `structure.test.mjs`.
+  every place. `rhythms` does the same for rhythm alone: a rhythm (quarter, quarter, four
+  eighths …) that comes again with other notes is written the same in each bar, each bar
+  keeping its own notes. `structure.test.mjs`.
 - `gpread.js`: the `.gp` reader (ZIP, a small XML reader, the score, one track as a song).
 - `guitarpro.js`: the `.gp5` writer, byte for byte as PyGuitarPro writes version 5.10
   (`test/*.gp5` are its reference files).
