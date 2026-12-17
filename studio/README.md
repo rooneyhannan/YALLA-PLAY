@@ -142,7 +142,11 @@ in plain letters (Arabic spelt in Latin ones), as the format has no Unicode.
   (`inMaqam`: a slide into the next note becomes that note; Nahawand's raised seventh stays
   only on the way up), names each bar's motif (A, B, A-1 for A a degree lower), and with
   what was heard (`readMelody(...).evidence`) writes a motif like its repeat where the
-  reading missed notes and nothing heard speaks against it. `structure.test.mjs`.
+  reading missed notes and nothing heard speaks against it. `polish` reads the written
+  melody over: phrases of four, two or one bar that sound alike were most likely the same,
+  so the version that fits what was heard and sounds most like a melody (`melodyScore`: in
+  the maqam, by steps, on the beats, a phrase coming to rest on the tonic) is written in
+  every place. `structure.test.mjs`.
 - `gpread.js`: the `.gp` reader (ZIP, a small XML reader, the score, one track as a song).
 - `guitarpro.js`: the `.gp5` writer, byte for byte as PyGuitarPro writes version 5.10
   (`test/*.gp5` are its reference files).
