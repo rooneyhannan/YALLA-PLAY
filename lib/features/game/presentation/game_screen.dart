@@ -608,9 +608,7 @@ class _GameScreenState extends State<GameScreen>
           ],
         ),
         Text(
-          !widget.song.hasChart
-              ? 'نغمات توضيحية • نوتة هذه الأغنية ستتوفر لاحقاً'
-              : !_listening
+          !_listening
               ? 'اعزف مع حركة النغمات • التقييم غير مفعّل'
               : _practicing
               ? 'وضع التدريب • ننتظرك عند كل نغمة'

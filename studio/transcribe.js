@@ -848,3 +848,45 @@ export function slug(title) {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   return s || 'song';
 }
+
+// ---------------------------------------------------------------- ways in
+
+/**
+ * The ways into the Studio that the app's „Song hinzufügen“ links to, as
+ * `?start=<name>` (the same names as `StudioStart` in
+ * lib/features/song_library/data/studio_link.dart): what each opens, and
+ * whether the Studio can do it yet. A way that is not ready is known, so a
+ * link to it says so instead of being ignored; making one ready is all the
+ * YouTube link will need here.
+ */
+export const START_WAYS = Object.freeze({
+  record: { ready: true, label: 'Aufnehmen' },
+  audio: { ready: true, label: 'Audiodatei öffnen', input: 'open-audio' },
+  gp: { ready: true, label: 'Guitar-Pro-Datei öffnen', input: 'open-gp' },
+  json: { ready: true, label: 'Yalla-Song öffnen', input: 'open-json' },
+  youtube: { ready: false, label: 'YouTube-Link' },
+  score: { ready: false, label: 'Noten (MusicXML/PDF)' },
+});
+
+/**
+ * The way in that the page's query ([search], as `location.search`) asks
+ * for: `{name, ...START_WAYS[name]}`, or null when it asks for none or for
+ * one the Studio does not know.
+ */
+export function startOf(search) {
+  const name = new URLSearchParams(search ?? '').get('start')?.trim().toLowerCase();
+  return name && Object.hasOwn(START_WAYS, name) ? { name, ...START_WAYS[name] } : null;
+}
+
+/** Where the Studio's back button and the button after saving lead: the app's song page. */
+export const SONG_PAGE = '../?tab=songs';
+
+/**
+ * The app's songs from the Studio ([list], as stored) with [song] put in:
+ * a song with its id is replaced, and the song comes last, where the app
+ * looks for the latest, which it shows first under „Meine Songs“.
+ */
+export function withSong(list, song) {
+  const others = (Array.isArray(list) ? list : []).filter((s) => s?.id !== song.id);
+  return [...others, song];
+}

@@ -17,7 +17,7 @@ body {
   color: var(--text);
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
-header, main, .drop, .progress, .recorder, footer { max-width: 1280px; margin: 0 auto; padding: 0 20px; }
+header, main, .drop, .progress, .recorder, .start, .saved, footer { max-width: 1280px; margin: 0 auto; padding: 0 20px; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding-top: 18px; }
 h1 { margin: 0; font-size: 26px; }
 h1 span { color: var(--gold); }
@@ -123,3 +123,20 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; }
 .app-songs .badge { font-size: 12px; opacity: .7; }
 .hook-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
 .report-text { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; background: rgba(0, 0, 0, .3); color: var(--text); border: 1px solid rgba(255, 255, 255, .15); border-radius: 8px; padding: 8px; margin-bottom: 12px; }
+
+.back { text-decoration: none; padding: 6px 12px; }
+.start, .saved { margin-top: 18px; }
+.start > *, .saved > * { margin: 0; }
+.start {
+  display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center;
+  padding-top: 28px; padding-bottom: 28px; border: 1px solid var(--gold); border-radius: 16px; background: var(--surface);
+}
+.start-title { font-size: 18px; }
+.button.big { font-size: 18px; padding: 14px 26px; border-radius: 14px; }
+.saved {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  padding-top: 12px; padding-bottom: 12px; border: 1px solid var(--gold); border-radius: 14px; background: var(--surface);
+}
+.saved p { flex: 1 1 260px; }
+.saved .button { text-decoration: none; }
+body.starting header .lead, body.starting header .actions, body.starting .drop { display: none; }

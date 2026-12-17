@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/design_widgets.dart';
 import '../../game/presentation/song_loader.dart';
 import '../../learn/presentation/learn_screen.dart';
+import '../../song_library/data/studio_link.dart';
 import '../../song_library/presentation/songs_screen.dart';
 import '../../tuner/presentation/tuner_screen.dart';
 import 'dashboard_screen.dart';
@@ -17,9 +18,12 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
-  int _selected = 0;
+  /// The song page when the Studio sent the player back to it.
+  int _selected = StudioLink.backFromStudio ? 2 : 0;
   final Set<String> _favorites = {};
-  Song? _recent;
+
+  /// The ids of the songs played, the latest first.
+  final List<String> _recent = [];
   static const labels = ['الرئيسية', 'تعلم', 'الأغاني', 'دوزان'];
   static const icons = [
     Icons.home_rounded,
@@ -28,18 +32,14 @@ class _MainScreenState extends State<MainScreen> {
     Icons.tune_rounded,
   ];
 
-  /// Plays [song], or for a song without a chart of its own says that it
-  /// is not available yet: no demo stands in for it.
+  /// Plays [song] and remembers it as played last.
   void _openSong(Song song) {
-    if (!song.hasChart) {
-      showPreviewInfo(
-        context,
-        title: 'الأغنية غير متوفرة بعد',
-        message: 'نوتة «${song.title}» قيد التحضير وستتوفر قريباً.',
-      );
-      return;
-    }
-    setState(() => _recent = song);
+    setState(() {
+      _recent
+        ..remove(song.id)
+        ..insert(0, song.id);
+      if (_recent.length > 20) _recent.removeLast();
+    });
     Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => SongLoader(song: song)));

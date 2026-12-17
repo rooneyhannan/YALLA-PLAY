@@ -3,6 +3,7 @@
 import {
   BACKING_GUITARS, BACKING_RHYTHMS, CHORD_QUALITIES, DEFAULT_BACKING, ROOT_NAMES, appSongIds, backingOf, assignFingers, chartNotes, fingerTab, chordName, chordTones, detectTempo, findMaqam, fromJson,
   hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks,
+  SONG_PAGE, startOf, withSong,
 } from './transcribe.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
@@ -80,6 +81,46 @@ document.addEventListener('drop', (e) => {
   else if (/\.(gpx|gp[345])$/i.test(file.name)) alert('Diese Guitar-Pro-Version kann das Studio noch nicht lesen. Speichere die Datei in Guitar Pro 7 oder 8 als .gp, oder schick sie mir.');
   else openAudio(file);
 });
+
+// ---------------------------------------------------------------- ways in
+
+// The app's „Song hinzufügen“ opens the Studio with ?start=…: straight into
+// recording, or with the file to open asked for at once. A browser opens a
+// file dialog only on a tap, so if it does not open by itself one big
+// button does it.
+const START_PICK = {
+  audio: ['🎵 Audiodatei wählen', 'MP3, WAV, M4A, OGG oder FLAC. Unten wählst du, ob es ein ganzer Song ist oder eine einzelne Stimme.'],
+  gp: ['🎼 Guitar-Pro-Datei wählen', 'Eine .gp-Datei aus Guitar Pro 7 oder 8.'],
+  json: ['📄 Yalla-Song wählen', 'Eine .json-Datei, die du hier im Studio gespeichert hast.'],
+};
+for (const id of ['back', 'saved-back']) $(id).href = SONG_PAGE;
+for (const id of ['open-audio', 'open-gp', 'open-json', 'record']) {
+  $(id).addEventListener(id === 'record' ? 'click' : 'change', () => showStart(false));
+}
+
+$('start-other').addEventListener('click', () => showStart(false));
+
+/** Shows or hides the start for a way in; while it shows, the page is only it. */
+function showStart(shown) {
+  $('start').hidden = !shown;
+  document.body.classList.toggle('starting', shown);
+}
+function startWith(way) {
+  if (!way) return;
+  if (way.name === 'record' && way.ready) return $('record').click();
+  showStart(true);
+  $('start-title').textContent = way.ready ? way.label : `${way.label}: kommt bald`;
+  $('start-pick').hidden = !way.ready;
+  if (!way.ready) {
+    $('start-hint').textContent = 'Das kann das Studio noch nicht. Bis dahin: eine Aufnahme oder Datei öffnen, wie unten beschrieben.';
+    return;
+  }
+  const [label, hint] = START_PICK[way.name];
+  $('start-pick').htmlFor = way.input;
+  $('start-pick').textContent = label;
+  $('start-hint').textContent = hint;
+  try { $(way.input).showPicker(); } catch { /* needs a tap: the button is there */ }
+}
 
 async function openAudio(file, { asked = false, mode: given = null } = {}) {
   if (!asked && state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
@@ -340,7 +381,10 @@ async function listen(deviceId) {
   }
   await fillDevices(rec.stream.getAudioTracks()[0]?.getSettings().deviceId);
   const audio = audioContext();
-  await audio.resume();
+  // Opened from a link, the page has had no tap yet: the level shows from
+  // the first one on.
+  audio.resume();
+  if (audio.state !== 'running') document.addEventListener('pointerdown', () => audio.resume(), { once: true });
   rec.source = audio.createMediaStreamSource(rec.stream);
   const analyser = audio.createAnalyser();
   analyser.fftSize = 2048;
@@ -802,10 +846,7 @@ $('to-app').addEventListener('click', () => {
     }
     state.edited = false;
     setStatus(`„${song.title}“ ist in der App aktualisiert (in diesem Browser)`);
-    if (confirm(`Die App spielt „${song.title}“ jetzt so, mit deinen Akkorden: auf diesem Gerät, in diesem Browser.\n\nDie App jetzt öffnen?`)) {
-      window.open('../', 'yalla-app');
-    }
-    return;
+    return showSaved(`Die App spielt „${song.title}“ jetzt so, mit deinen Akkorden: auf diesem Gerät, in diesem Browser.`);
   }
   let list = [];
   try {
@@ -814,19 +855,23 @@ $('to-app').addEventListener('click', () => {
   } catch { list = []; }
   const at = list.findIndex((s) => s?.id === song.id);
   if (at >= 0 && !(state.origin?.kind === 'mine' && state.origin.id === song.id) && !confirm(`In der App gibt es schon einen Song mit der Datei-ID „${song.id}“ („${list[at].title}“). Ersetzen?`)) return;
-  if (at >= 0) list[at] = song;
-  else list.push(song);
   try {
-    localStorage.setItem(MY_SONGS, JSON.stringify(list));
+    localStorage.setItem(MY_SONGS, JSON.stringify(withSong(list, song)));
   } catch (error) {
     return alert('Konnte den Song nicht speichern: ' + (error.message ?? error));
   }
   state.edited = false;
-  setStatus(`„${song.title}“ ist in der App · Songs › أغانيّ من الاستوديو`);
-  if (confirm(`„${song.title}“ ist jetzt in der Yalla-Guitar-App, unter Songs › „أغانيّ من الاستوديو“.\n\nDie App jetzt öffnen?`)) {
-    window.open('../', 'yalla-app');
-  }
+  setStatus(`„${song.title}“ ist in der App · Songs › أغانيّ`);
+  showSaved(`„${song.title}“ ist jetzt in der Yalla-Guitar-App: auf der Songseite ganz vorn unter „أغانيّ“ (Meine Songs).`);
 });
+
+/** Says that the song is in the app, with the way back to the song page. */
+function showSaved(text) {
+  $('saved-text').textContent = text;
+  $('saved').hidden = false;
+  $('saved').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  $('saved-back').focus({ preventScroll: true });
+}
 
 $('save-gp5').addEventListener('click', () => {
   readMeta();
@@ -908,6 +953,8 @@ addEventListener('unhandledrejection', (e) => {
 
 function openEditor(status, origin = null) {
   state.origin = origin;
+  $('saved').hidden = true;
+  showStart(false);
   $('to-app').textContent = origin?.kind === 'app' ? '➕ In der App übernehmen' : '➕ In die App';
   hideProgress();
   $('drop').hidden = true;
@@ -1767,3 +1814,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 addEventListener('beforeunload', (e) => {
   if (state.edited || recording() || (rec.blob && !rec.converted)) e.preventDefault();
 });
+
+// Last, once every button has its handler.
+startWith(startOf(location.search));

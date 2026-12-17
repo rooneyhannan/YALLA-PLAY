@@ -1,77 +1,289 @@
+import 'dart:convert';
+
 import 'test_fonts.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/core/models/song.dart';
-import 'package:yalla_play/features/game/presentation/song_loader.dart';
+import 'package:yalla_play/features/game/presentation/game_screen.dart';
+import 'package:yalla_play/features/song_library/data/library_sections.dart';
+import 'package:yalla_play/features/song_library/data/my_songs.dart';
+import 'package:yalla_play/features/song_library/data/studio_link.dart';
 import 'package:yalla_play/main.dart';
+
+/// A song as Yalla Studio stores it for the app.
+Map<String, Object> _studioSong(String id, String title, {String? genre}) => {
+  'format': 'yalla-song/1',
+  'id': id,
+  'title': title,
+  'artist': 'أنا',
+  'genre': ?genre,
+  'bpm': 100,
+  'ticksPerBeat': 4,
+  'beatsPerBar': 4,
+  'notes': [
+    {'t': 0, 's': 1, 'f': 0, 'd': 4},
+  ],
+};
+
+Song _song(
+  String id, {
+  String artist = 'أ',
+  String category = 'طرب',
+  String difficulty = 'مبتدئ',
+}) => Song(
+  id: id,
+  title: id,
+  artist: artist,
+  category: category,
+  difficulty: difficulty,
+  image: 's1_2.png',
+  chart: id,
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadDesignFonts);
 
-  test('songs with a chart come first, otherwise in their order', () {
-    const a = Song(id: 'a', title: 'A', artist: '', category: '', image: '');
-    const b = Song(id: 'b', title: 'B', artist: '', category: '', image: '');
-    const c = Song(
-      id: 'c',
-      title: 'C',
-      artist: '',
-      category: '',
-      image: '',
-      chart: 'c',
-    );
-    const d = Song(
-      id: 'd',
-      title: 'D',
-      artist: '',
-      category: '',
-      image: '',
-      source: '{}',
-    );
-    final ids = playableFirst([a, c, b, d]).map((s) => s.id);
-    expect(ids, ['c', 'd', 'a', 'b']);
-    expect(playableFirst(<Song>[]), isEmpty);
+  /// What the Studio has put in this browser's storage.
+  var stored = <String, String>{};
+  setUp(() {
+    stored = {};
+    MySongs.read = (key) => stored[key];
+    MySongs.write = (key, value) => stored[key] = value;
   });
+  void storeMine(List<Map<String, Object>> list) =>
+      stored[MySongs.key] = jsonEncode(list);
 
-  test('the library holds only Arabic songs', () {
+  Future<void> openSongs(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const YallaGuitarApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-2')));
+    await tester.pumpAndSettle();
+  }
+
+  Finder section(String id) => find.byKey(ValueKey('section-$id'));
+
+  /// Scrolls the page, not one of its rows, until [id] is in view.
+  Future<void> scrollTo(WidgetTester tester, String id, double by) =>
+      tester.scrollUntilVisible(
+        section(id),
+        by,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const PageStorageKey('songs')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+
+  test('the library holds only Arabic songs, each with its chart', () {
     final latin = RegExp('[A-Za-z]');
+    expect(songs.map((s) => s.id), ['badak', 'lamma-bada', 'bint-shalabiya']);
     for (final song in songs) {
       expect(latin.hasMatch(song.title), isFalse, reason: song.title);
       expect(latin.hasMatch(song.artist), isFalse, reason: song.artist);
+      expect(song.chart, isNotNull, reason: song.title);
     }
   });
 
-  testWidgets('the song list marks the songs that are not available yet', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const YallaGuitarApp());
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-2')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('demo-note')), findsOneWidget);
-    expect(find.byKey(const ValueKey('song-badak')), findsOneWidget);
-    expect(find.byKey(const ValueKey('demo-badak')), findsNothing);
-    expect(find.byKey(const ValueKey('demo-enta-omri')), findsOneWidget);
-    // Ba’dak, a song with a chart, comes before those without.
-    final badak = tester.getTopLeft(find.byKey(const ValueKey('song-badak')));
-    final other = tester.getTopLeft(
-      find.byKey(const ValueKey('song-enta-omri')),
+  test('genres, levels and artists come from the songs there are', () {
+    final library = Library.of(
+      songs: [
+        _song('a', artist: 'فيروز', difficulty: 'متقدم'),
+        _song('b', artist: 'زياد', category: 'جاز'),
+        _song('c', artist: 'فيروز', category: '', difficulty: ''),
+      ],
+      mine: const [],
     );
-    // The app reads right to left.
-    expect(badak.dx, greaterThan(other.dx));
+    expect(library.genres.map((g) => g.name), ['طرب', 'جاز']);
+    expect(library.artists.map((g) => g.name), ['فيروز', 'زياد']);
+    expect(library.artists.first.songs.map((s) => s.id), ['a', 'c']);
+    // Levels from easy to hard, whatever order the songs come in.
+    expect(library.levels.map((g) => g.name), ['مبتدئ', 'متقدم']);
+    expect(library.recent, isEmpty);
+    expect(library.favorites, isEmpty);
   });
 
-  testWidgets('a song without a chart says it is not available, no demo', (
+  test('songs from the Studio come first, the latest first, and count', () {
+    final mine = MySongs.parse(
+      jsonEncode([
+        _studioSong('one', 'واحد'),
+        _studioSong('two', 'اثنان', genre: 'بوب'),
+      ]),
+    );
+    final library = Library.of(
+      songs: songs,
+      mine: mine,
+      recent: ['badak', 'gone', 'mine-one'],
+      favorites: {'mine-two', 'gone'},
+    );
+    expect(library.mine.map((s) => s.id), ['mine-two', 'mine-one']);
+    expect(library.all.first.id, 'mine-two');
+    expect(library.all, hasLength(5));
+    expect(library.recent.map((s) => s.id), ['badak', 'mine-one']);
+    expect(library.favorites.map((s) => s.id), ['mine-two']);
+    expect(library.genres.map((g) => g.name), ['بوب', 'طرب', 'كلاسيكي']);
+    expect(library.artists.first.name, 'أنا');
+  });
+
+  test('a count of songs reads as Arabic says it', () {
+    expect(songCount(1), 'أغنية واحدة');
+    expect(songCount(2), 'أغنيتان');
+    expect(songCount(3), '3 أغانٍ');
+    expect(songCount(11), '11 أغنية');
+  });
+
+  testWidgets('only sections with songs show, each one row from the right', (
     tester,
   ) async {
-    await tester.pumpWidget(const YallaGuitarApp());
+    await openSongs(tester);
+    for (final empty in ['recent', 'favorites', 'mine']) {
+      expect(section(empty), findsNothing, reason: empty);
+    }
+    for (final id in ['all', 'genres', 'levels', 'artists']) {
+      await scrollTo(tester, id, 100);
+      expect(section(id), findsOneWidget, reason: id);
+      final row = tester.widget<ListView>(find.byKey(ValueKey('row-$id')));
+      expect(row.scrollDirection, Axis.horizontal, reason: id);
+    }
+    // Made from the songs: no jazz, no artist without songs.
+    expect(find.byKey(const ValueKey('genres-طرب')), findsOneWidget);
+    expect(find.byKey(const ValueKey('genres-كلاسيكي')), findsOneWidget);
+    expect(find.byKey(const ValueKey('genres-جاز')), findsNothing);
+    expect(find.byKey(const ValueKey('levels-متقدم')), findsNothing);
+    expect(find.byKey(const ValueKey('artists-فيروز')), findsOneWidget);
+    expect(find.byKey(const ValueKey('artists-أم كلثوم')), findsNothing);
+    expect(find.text('غير متوفرة بعد', findRichText: true), findsNothing);
+    await scrollTo(tester, 'all', -100);
+    // The app reads right to left: the first song is on the right.
+    final first = tester.getTopRight(find.byKey(const ValueKey('song-badak')));
+    final second = tester.getTopRight(
+      find.byKey(const ValueKey('song-lamma-bada')),
+    );
+    expect(first.dx, greaterThan(second.dx));
+    expect(first.dx, closeTo(390 - 16, 1));
+    expect(tester.getSize(find.byKey(const ValueKey('song-badak'))).width, 110);
+  });
+
+  testWidgets('a heading opens the whole section', (tester) async {
+    await openSongs(tester);
+    await tester.tap(find.byKey(const ValueKey('section-all-all')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-2')));
+    for (final song in songs) {
+      expect(find.byKey(ValueKey('collection-${song.id}')), findsOneWidget);
+    }
+    await tester.tapAt(const Offset(200, 20));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('song-enta-omri')));
+    await scrollTo(tester, 'artists', 100);
+    await tester.tap(find.byKey(const ValueKey('section-artists-all')));
     await tester.pumpAndSettle();
-    expect(find.text('الأغنية غير متوفرة بعد'), findsOneWidget);
-    expect(find.byType(SongLoader), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('group-artists-فيروز')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('collection-badak')), findsOneWidget);
+    expect(find.byKey(const ValueKey('collection-lamma-bada')), findsNothing);
+  });
+
+  testWidgets('favourites and songs played show in their own rows', (
+    tester,
+  ) async {
+    await openSongs(tester);
+    await tester.tap(find.byKey(const ValueKey('favorite-all-bint-shalabiya')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('favorites-bint-shalabiya')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('song-lamma-bada')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(GameScreen), findsOneWidget);
+    Navigator.of(tester.element(find.byType(GameScreen))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('recent-lamma-bada')), findsOneWidget);
+    // Played last, so first; favourites under it.
+    expect(
+      tester.getTopLeft(section('recent')).dy,
+      lessThan(tester.getTopLeft(section('favorites')).dy),
+    );
+  });
+
+  testWidgets('songs from the Studio show under mine and can be removed', (
+    tester,
+  ) async {
+    storeMine([
+      _studioSong('old', 'قديمة'),
+      _studioSong('new', 'جديدة', genre: 'بوب'),
+    ]);
+    await openSongs(tester);
+    expect(section('mine'), findsOneWidget);
+    expect(
+      tester.getTopLeft(section('mine')).dy,
+      lessThan(tester.getTopLeft(section('all')).dy),
+    );
+    // The latest on the right, where the row begins.
+    expect(
+      tester.getTopRight(find.byKey(const ValueKey('mine-mine-new'))).dx,
+      greaterThan(
+        tester.getTopRight(find.byKey(const ValueKey('mine-mine-old'))).dx,
+      ),
+    );
+    await scrollTo(tester, 'genres', 100);
+    expect(find.byKey(const ValueKey('genres-بوب')), findsOneWidget);
+    await scrollTo(tester, 'mine', -100);
+    await tester.tap(find.byKey(const ValueKey('remove-mine-new')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('remove-song-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mine-mine-new')), findsNothing);
+    expect(find.byKey(const ValueKey('genres-بوب')), findsNothing);
+    expect(MySongs.all().map((s) => s.id), ['mine-old']);
+  });
+
+  testWidgets('search finds songs from the Studio too', (tester) async {
+    storeMine([_studioSong('mine', 'لحني')]);
+    await openSongs(tester);
+    await tester.tap(find.byKey(const ValueKey('song-search')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'لحن');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('search-mine-mine')), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-badak')), findsNothing);
+  });
+
+  testWidgets('the plus button opens the Studio at the step chosen', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    final open = StudioLink.open;
+    StudioLink.open = opened.add;
+    addTearDown(() => StudioLink.open = open);
+    await openSongs(tester);
+    for (final way in StudioStart.values) {
+      await tester.tap(find.byKey(const ValueKey('add-song')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('add-song-sheet')), findsOneWidget);
+      final option = find.byKey(ValueKey('add-${way.name}'));
+      expect(option, findsOneWidget);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      if (!way.available) {
+        // Coming soon: greyed out, and it stays.
+        expect(find.text('قريباً'), findsNWidgets(2));
+        await tester.tapAt(const Offset(200, 20));
+        await tester.pumpAndSettle();
+      }
+      expect(find.byKey(const ValueKey('add-song-sheet')), findsNothing);
+    }
+    expect(opened, [
+      'studio/?start=record',
+      'studio/?start=audio',
+      'studio/?start=gp',
+      'studio/?start=json',
+    ]);
   });
 }
