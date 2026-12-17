@@ -392,7 +392,8 @@ export function scaleOf(key) {
 /**
  * The melody of a hook from all its occurrences: {notes: [{tick, midi,
  * length}] on a grid of [ticksPerBeat] per beat from the hook's first
- * downbeat, offset and bpm: that grid in the first occurrence, put right}.
+ * downbeat, offset and bpm: that grid in the first occurrence, put right,
+ * evidence: what was heard on that grid, see [evidence]}.
  * occurrences: [{notes, beats (s, from the first downbeat on)} or {notes,
  * offset (s of the first downbeat), bpm}]; key: {tonic, maqam} of the song. Two passes: the second follows the motifs the first
  * found.
@@ -414,21 +415,22 @@ export function readMelody(occurrences, { key = null, bars, beatsPerBar = 4, tic
     const down = notes.filter((n) => n.tick % (ticksPerBeat * beatsPerBar) === 0).length;
     return (on + 0.5 * down) / notes.length;
   };
-  let notes = read(ev);
+  let notes = read(ev), heard = ev;
   let best = { score: onBeat(notes) + 0.15 };
   // (Not over a whole song: its grid follows the beats heard.)
   for (const shift of ticks <= 512 ? [-0.5, 0.5] : []) {
     const moved = lined.map((o) => ({ ...o, beats: remap(o.beats, shift) }));
-    const other = read(evidence(moved, { ticks, ticksPerBeat }));
+    const there = evidence(moved, { ticks, ticksPerBeat });
+    const other = read(there);
     const score = onBeat(other);
-    if (score > best.score) best = { score, notes: other, lined: moved };
+    if (score > best.score) best = { score, notes: other, lined: moved, heard: there };
   }
-  if (best.notes) ({ notes, lined } = best);
+  if (best.notes) ({ notes, lined, heard } = best);
   // The chart's steady grid: the first occurrence's beats, as a line.
   const beats = lined[0].beats.slice(0, bars * beatsPerBar + 1);
   const n = beats.length, mean = (n - 1) / 2, mt = beats.reduce((a, b) => a + b, 0) / n;
   let sxy = 0, sxx = 0;
   beats.forEach((t, k) => { sxy += (k - mean) * (t - mt); sxx += (k - mean) ** 2; });
   const slope = sxy / sxx;
-  return { notes, offset: mt - slope * mean, bpm: 60 / slope, beats: lined[0].beats };
+  return { notes, offset: mt - slope * mean, bpm: 60 / slope, beats: lined[0].beats, evidence: heard };
 }

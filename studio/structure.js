@@ -76,6 +76,56 @@ export function simplify(notes, { ticksPerBeat = 4, level = 1 } = {}) {
   return out;
 }
 
+/**
+ * The melody in its maqam: a note outside the scale (a slide, a quarter tone
+ * between two frets, a note the singer bends) is moved to the scale tone
+ * next to it: the one the next note lies on (a slide into it), else the one
+ * the note before lies on, else the one nearer the notes around it. A note
+ * the maqam adds only on the way up (Nahawand's raised seventh) stays where
+ * the next note is a semitone above it. A short note that lands on the pitch
+ * of the note next to it joins that note.
+ */
+export function inMaqam(notes, key, { ticksPerBeat = 4 } = {}) {
+  if (!key || !MAQAMS[key.maqam]) return notes.map((n) => ({ ...n }));
+  const m = MAQAMS[key.maqam];
+  const rel = (midi) => ((midi - key.tonic) % 12 + 12) % 12;
+  const inScale = (midi) => m.scale.includes(rel(midi));
+  const out = [];
+  for (const [i, n] of notes.entries()) {
+    const before = out[out.length - 1], next = notes[i + 1];
+    let midi = n.midi;
+    const leading = m.also?.includes(rel(midi)) && next && next.midi === midi + 1;
+    if (!inScale(midi) && !leading) {
+      let down = midi - 1, up = midi + 1;
+      while (!inScale(down)) down--;
+      while (!inScale(up)) up++;
+      const near = [next?.midi, before?.midi].find((p) => p === down || p === up);
+      if (near != null) midi = near;
+      else {
+        const around = [before?.midi, next?.midi].filter((p) => p != null);
+        const centre = around.length ? around.reduce((a, b) => a + b, 0) / around.length : midi;
+        midi = Math.abs(down - centre) <= Math.abs(up - centre) ? down : up;
+      }
+    }
+    const short = n.length < ticksPerBeat;
+    if (midi !== n.midi && short && before && before.midi === midi && before.tick + before.length >= n.tick) {
+      before.length = n.tick + n.length - before.tick;
+      continue;
+    }
+    out.push({ ...n, midi });
+  }
+  // A short moved note that met the next note's pitch joins it.
+  for (let i = out.length - 2; i >= 0; i--) {
+    const a = out[i], b = out[i + 1];
+    const moved = notes.find((n) => n.tick === a.tick)?.midi !== a.midi;
+    if (moved && a.length < ticksPerBeat && a.midi === b.midi && a.tick + a.length >= b.tick) {
+      a.length = b.tick + b.length - a.tick;
+      out.splice(i + 1, 1);
+    }
+  }
+  return out;
+}
+
 /** A stretch of the melody as degrees: [{at (tick in the stretch), degree, length}]. */
 function unitOf(notes, from, length, key) {
   return notes.filter((n) => n.tick >= from && n.tick < from + length)
@@ -164,10 +214,14 @@ export function phrases(notes, { key = null, bars, beatsPerBar = 4, ticksPerBeat
  * it is like: A, B, … and A+1 for A a degree higher. Where a motif is very
  * like an earlier one, it is written like it ([unify]): the reading of one
  * helps the other, and what comes again looks the same.
+ * [evidence] is what was heard on the grid (readMelody's evidence): with it
+ * a motif the reading missed notes of, or got a note wrong in, is written as
+ * its repeat was, moved to its degree, as long as what was heard there does
+ * not speak against it ([tolerance] per bar).
  * Returns {size (bars a motif), units: [{bar, label, of, shift, similarity}],
  * notes}.
  */
-export function structure(notes, { key = null, bars, beatsPerBar = 4, ticksPerBeat = 4, unify = 0.7 } = {}) {
+export function structure(notes, { key = null, bars, beatsPerBar = 4, ticksPerBeat = 4, unify = 0.7, evidence = null, tolerance = 0.3 } = {}) {
   const bar = beatsPerBar * ticksPerBeat;
   const cut = (size) => {
     const units = [];
@@ -211,43 +265,96 @@ export function structure(notes, { key = null, bars, beatsPerBar = 4, ticksPerBe
       named.push({ bar: u.bar, label: LETTERS[letters++ % 26], of: null, shift: 0, similarity: 1 });
     }
   }
-  // What is very like its motif is written like it: for each note place the
-  // motif and its repeats agree on (moved by their shifts), the most of them.
+  // What is very like its motif is written like it. With what was heard
+  // ([evidence]) each motif's versions are ranked by how well they fit all
+  // its places (moved by their shifts), and each place takes the first that
+  // fits it about as well as its own reading: notes one reading missed come
+  // in from another, and a place heard differently keeps its variation.
+  // Without, the notes most of three or more agree on.
   let out = notes.map((n) => ({ ...n }));
-  if (unify < 1) {
-    const groups = new Map();
-    named.forEach((u, i) => {
-      const root = u.of ?? i;
-      if (u.of == null || u.similarity >= unify) (groups.get(root) ?? groups.set(root, []).get(root)).push(i);
-    });
-    const length = size * bar;
-    for (const members of groups.values()) {
-      if (members.length < 3) continue; // two that differ: no majority
-      // Votes per place in the motif: degree (relative to the motif) and length.
-      const votes = new Map();
+  const length = size * bar;
+  const groups = new Map();
+  named.forEach((u, i) => {
+    const root = u.of ?? i;
+    if (u.of == null || u.similarity >= unify) (groups.get(root) ?? groups.set(root, []).get(root)).push(i);
+  });
+  const place = (version, i) => version.map((v) => ({
+    tick: units[i].bar * bar + v.at, midi: pitchOf(v.degree + named[i].shift, key), length: v.length,
+  }));
+  const fit = evidence ? fitter(evidence) : null;
+  const written = new Map();
+  for (const members of groups.values()) {
+    if (members.length < 2 || unify >= 1) continue;
+    if (fit) {
+      const at = (version, i) => fit(place(version, i), units[i].bar * bar, length);
+      const versions = members.map((j) => relative(units[j].notes, named[j].shift))
+        .map((version) => ({ version, total: members.reduce((a, i) => a + at(version, i), 0) }))
+        .sort((a, b) => b.total - a.total);
       for (const i of members) {
-        for (const n of units[i].notes) {
-          const k = `${n.at}:${n.degree - named[i].shift}`;
-          const v = votes.get(k) ?? { at: n.at, degree: n.degree - named[i].shift, lengths: [], count: 0 };
-          v.count++;
-          v.lengths.push(n.length);
-          votes.set(k, v);
-        }
+        const own = at(relative(units[i].notes, named[i].shift), i);
+        const chosen = versions.find((v) => at(v.version, i) >= own - tolerance * size);
+        if (chosen) written.set(i, chosen.version);
       }
-      const agreed = [...votes.values()].filter((v) => v.count * 2 > members.length)
-        .map((v) => ({ at: v.at, degree: v.degree, length: v.lengths.sort((a, b) => a - b)[Math.floor(v.lengths.length / 2)] }))
-        .sort((a, b) => a.at - b.at);
-      if (!agreed.length) continue;
-      for (const i of members) {
-        const from = units[i].bar * bar;
-        out = out.filter((n) => n.tick < from || n.tick >= from + length);
-        for (const [k, v] of agreed.entries()) {
-          const next = agreed[k + 1]?.at ?? length;
-          out.push({ tick: from + v.at, midi: pitchOf(v.degree + named[i].shift, key), length: Math.min(v.length, next - v.at) });
-        }
-      }
-      out.sort((a, b) => a.tick - b.tick);
+    } else if (members.length >= 3) {
+      const agreed = majority(members.map((i) => relative(units[i].notes, named[i].shift)), length);
+      if (agreed.length) for (const i of members) written.set(i, agreed);
     }
   }
+  for (const [i, version] of written) {
+    const from = units[i].bar * bar;
+    out = out.filter((n) => n.tick < from || n.tick >= from + length).concat(place(version, i));
+  }
+  out.sort((a, b) => a.tick - b.tick);
   return { size, units: named, notes: out };
 }
+
+/** A motif's notes as degrees from where its first instance lies. */
+function relative(notes, shift) {
+  return notes.map((n) => ({ at: n.at, degree: n.degree - shift, length: n.length }));
+}
+
+/** The notes most of several versions of a motif agree on, in degrees. */
+function majority(versions, length) {
+  const votes = new Map();
+  for (const version of versions) {
+    for (const n of version) {
+      const k = `${n.at}:${n.degree}`;
+      const v = votes.get(k) ?? { at: n.at, degree: n.degree, lengths: [], count: 0 };
+      v.count++;
+      v.lengths.push(n.length);
+      votes.set(k, v);
+    }
+  }
+  const agreed = [...votes.values()].filter((v) => v.count * 2 > versions.length)
+    .map((v) => ({ at: v.at, degree: v.degree, length: v.lengths.sort((a, b) => a - b)[Math.floor(v.lengths.length / 2)] }))
+    .sort((a, b) => a.at - b.at);
+  return agreed.map((v, k) => ({ ...v, length: Math.min(v.length, (agreed[k + 1]?.at ?? length) - v.at) }));
+}
+
+/**
+ * How well notes fit what was heard from tick [from] for [length] ticks: a
+ * note gains for each tick its pitch sounds (against the strongest there)
+ * and for being heard to start, and loses where it is not heard; a rest
+ * loses where something clearly sounds.
+ */
+export function fitter(ev, { ticksPerBeat = 4 } = {}) {
+  const top = ev.sustain.map((row) => Math.max(1e-6, ...row));
+  const usual = [...top].sort((a, b) => a - b)[Math.floor(top.length * 0.6)] ?? 1;
+  const P = ev.sustain[0]?.length ?? 0;
+  return (notes, from, length) => {
+    const at = new Map();
+    for (const n of notes) for (let t = n.tick; t < n.tick + n.length; t++) at.set(t, n);
+    let score = 0;
+    for (let t = from; t < Math.min(from + length, ev.sustain.length); t++) {
+      const norm = Math.max(top[t], 0.8 * usual);
+      const n = at.get(t);
+      if (!n) { score -= 0.3 * Math.max(0, top[t] / norm - 0.4); continue; }
+      const p = n.midi - ev.low;
+      const heard = p >= 0 && p < P ? ev.sustain[t][p] / norm : 0;
+      score += heard - 0.35;
+      if (t === n.tick && p >= 0 && p < P) score += 0.3 * Math.min(1, ev.onset[t][p] / 0.4);
+    }
+    return score;
+  };
+}
+
