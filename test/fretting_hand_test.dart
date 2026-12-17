@@ -232,7 +232,7 @@ void main() {
           HandPose.at((position:1,string:string,finger:finger)),1);
       final active = show(4), relaxed = show(3);
       final pinky = active.fingers[3];
-      expect(span(pinky)/span(active.fingers[2]), inExclusiveRange(.53,.57));
+      expect(span(pinky)/span(active.fingers[1]), inExclusiveRange(.51,.55));
       expect(span(pinky), closeTo(span(relaxed.fingers[3]),1e-6));
       expect(relaxed.pinkyBase, relaxed.fingers[3].pip);
       final visible = (pinky.pip-active.pinkyBase).distance;
@@ -319,6 +319,49 @@ void main() {
         expect(PlayerView(HandPose.blend(a,b,u),follow).contact,isNull);
       }
       expect(PlayerView(b,follow).contact!.fret,10);
+    }
+  });
+
+  test('zoom keeps the active fret and its marker visible during shifts', () {
+    for (final zoom in [.4,.51,.65,.82,1.0,1.36,1.7]) {
+      for (var fret=1; fret<=24; fret++) {
+        for (final finger in {1, math.min(4,fret)}) {
+          final position = fret-finger+1;
+          for (final delta in [-3.0,3.0]) {
+            final pose = HandPose.at((position:position,string:6,finger:finger));
+            final scene = PlayerView(pose,position+delta,zoom:zoom);
+            final point = scene.project(scene.contact!.point);
+            expect(point.dx,inExclusiveRange(12,508));
+            expect(point.dy,inExclusiveRange(12,348));
+            expect(scene.labels.map((e)=>e.fret),contains(fret));
+            if (zoom == PlayerView.minZoom) {
+              expect(scene.view.camera,1);
+              for (final n in [0.0,24.0]) {
+                final x=scene.origin+510-scene.view.wire(n);
+                for (final y in [126.0,223.0]) {
+                  final wire=PlayerView.tilt(Offset(PlayerView.screenX(x,y),y));
+                  expect(scene.viewport.contains(wire),isTrue);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('index and ring are a little shorter than the middle finger', () {
+    for (var string = 1; string <= 6; string++) {
+      final fingers = PlayerView(HandPose.at(
+          (position:1,string:string,finger:2)),1).fingers;
+      double span(int i) {
+        final d = fingers[i];
+        return (d.pad-d.dip).distance+(d.dip-d.pip).distance;
+      }
+      for (final i in [0,2]) {
+        expect(span(i)/span(1),inExclusiveRange(.86,.95));
+        expect(span(i),greaterThan(span(3)));
+      }
     }
   });
 

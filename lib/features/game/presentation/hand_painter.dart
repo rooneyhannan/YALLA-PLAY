@@ -157,11 +157,13 @@ class FrettingHand extends StatefulWidget {
   final HandPose target;
   final double glow;
   final Duration duration;
+  final double zoom;
   const FrettingHand({
     super.key,
     required this.target,
     required this.glow,
     required this.duration,
+    this.zoom = 1,
   });
 
   @override
@@ -206,7 +208,7 @@ class _FrettingHandState extends State<FrettingHand> {
         builder: (context, pose, _) => CustomPaint(
           key: const ValueKey('finger-hand'),
           size: Size.infinite,
-          painter: HandPainter(pose, widget.glow, camera, _skin),
+          painter: HandPainter(pose, widget.glow, camera, _skin, zoom: widget.zoom),
         ),
       ),
     );
@@ -334,6 +336,8 @@ class NeckView {
       : camera = math.max(1.0, position - 1.14 -
             (position - follow).clamp(-1.14, 1.22).toDouble());
 
+  const NeckView._at(this.position, this.camera);
+
   // Orthographic view looking down onto the neck. Project
   // depth first, then foreshorten the complete scene once in paint().
   static const elevation = 32 * math.pi / 180;
@@ -345,7 +349,12 @@ class NeckView {
       (1.0 - math.pow(2.0, -(fret - camera + 1) / 12)) /
       (1.0 - math.pow(2.0, -1 / 12));
 
-  double contactX(int i) => wire(position + i) + 22;
+  double contactX(int i) {
+    final fret = position + i;
+    // In the overview the upper frets get narrower than the usual inset.
+    final width = wire(fret-1) - wire(fret);
+    return wire(fret) + math.min(22.0, .40*width);
+  }
   double get center => (contactX(0) + contactX(3)) / 2;
 }
 
@@ -358,10 +367,15 @@ typedef PlayerDigit = ({
 /// The shader and the vector renderer consume the same joint positions.
 class PlayerView {
   final NeckView view;
-  final double origin, palmX, string, contactY;
+  static const minZoom = .4, maxZoom = 1.7;
+  static const lastFret = 24;
+  final double origin, palmX, string, contactY, zoom;
+  final Offset eye;
+  Rect get viewport => Rect.fromCenter(center: eye, width: 520/zoom, height: 360/zoom);
+  Offset project(Offset point) => const Offset(260,180) + (point-eye)*zoom;
   final List<PlayerDigit> fingers;
   const PlayerView._(this.view, this.origin, this.palmX, this.string,
-      this.contactY, this.fingers);
+      this.contactY, this.fingers, this.zoom, this.eye);
 
   // Measure from the little finger's own knuckle so a held bass note
   // stays extended even when another finger takes over the melody.
@@ -393,21 +407,40 @@ class PlayerView {
   // upright as the unrounded camera position moves past the fingerboard.
   Iterable<({int fret, Offset center})> get labels sync* {
     double edge(int n) => screenX(origin + 510 - view.wire(n.toDouble()), 223);
-    final first = math.max(1, view.camera.floor() - 1);
-    var left = edge(first - 1);
-    for (var n = first; n <= first + 10; n++) {
-      final right = edge(n);
-      final x = (left + right) / 2;
-      if (x > 506) break;
-      if (x >= 14) yield (fret: n, center: tilt(Offset(x, 239)));
-      left = right;
+    final active = contact?.fret;
+    final bounds = viewport;
+    double mid(int n) => (edge(n-1) + edge(n)) / 2;
+    final spacing = 26 / math.min(zoom, 1.0);
+    var last = double.negativeInfinity;
+    for (var n = 1; n <= lastFret; n++) {
+      final x = mid(n);
+      if (x > bounds.right - 14/zoom) break;
+      if (x < bounds.left + 14/zoom) continue;
+      // Keep high fret labels legible without hiding the sounding fret.
+      if (n != active && zoom < 1) {
+        if (x-last < spacing || (active != null && (mid(active)-x).abs() < spacing)) continue;
+      }
+      yield (fret: n, center: tilt(Offset(x, zoom < 1 ? 223 + 16/zoom : 239)));
+      last = x;
     }
   }
 
-  factory PlayerView(HandPose pose, double follow) {
-    final view = NeckView(pose.position, follow);
-    final rig = HandRig(pose, view);
-    final origin = 30.0 - math.max(0.0, 510-view.contactX(3)-457);
+  factory PlayerView(HandPose pose, double follow, {double zoom = 1}) {
+    zoom = zoom.clamp(minZoom, maxZoom).toDouble();
+    final tracking = NeckView(pose.position, follow);
+    // Keep the hand rig independent of the lens. Widening the view pans
+    // smoothly back to the nut and eventually locks the whole neck in place.
+    final wide = math.max(0.0, (1/zoom-1)/(1/minZoom-1));
+    final close = math.max(0.0, (zoom-1)/(maxZoom-1));
+    final view = NeckView._at(pose.position, 1+(tracking.camera-1)*(1-wide));
+    final rig = HandRig(pose, tracking);
+    final origin = 30.0 - (1-wide)*math.max(0.0, 510-tracking.contactX(3)-457);
+    final centerX = origin + 510 - view.center;
+    const fullNeck = NeckView._at(1,1);
+    final overview = 30 + (510-fullNeck.wire(lastFret.toDouble()))/2;
+    final pan = 260 + tracking.center-view.center;
+    final eyeX = pan + (overview-pan)*wide + (centerX-pan-9)*close;
+    final eye = tilt(Offset(eyeX,180-19*close));
     final y = row(pose.string);
     // Keep relaxed pads together. The sounding pad stays exactly on the
     // fingerboard target, even while the camera catches up with the wrist.
@@ -433,12 +466,12 @@ class PlayerView {
       final clearance = 16 + 9*pose.focus[3]*(61-HandRig._posture(pose.string).tip)/51;
       final relaxed = ((chain.pad.z-.79*chain.radius)/clearance).clamp(0.0,1.0).toDouble();
       final lift = math.min(relaxed, 1 - target.down);
-      final hover = const [1.0,0.0,-8.0,-46.0][i]-3-3.1*reach;
+      final hover = const [-5.0,0.0,-12.0,-46.0][i]-3-3.1*reach;
       final py = padY - .48*r + lift*hover;
       final px = screenX(center(target.anchors)-spacing[i],padY) - const [3.0,3.0,2.0,0.0][i];
-      // Foreshorten only the little finger in player view. Its two visible
-      // links keep the same scale even when the base comes over the neck.
-      final scale = i == 3 ? .74 : 1.0;
+      // Keep the projected links independent of the string and the zoom.
+      // Retain the middle and little finger as the two length references.
+      final scale = const [.94,1.0,.95,.74][i];
       final (_,b,c) = HandRig.lengths[i];
       final dx = const [7.0,5.0,4.0,0.8][i]*(1.18-.056*reach);
       final mx = const [29.0,28.0,21.0,6.0][i]*(1.15-.06*reach);
@@ -449,7 +482,7 @@ class PlayerView {
       digits.add((pad:pad, pip:dip-Offset(mx,middle)*scale, dip:dip,
           radius:r, pressure:pose.pressure[i]));
     }
-    return PlayerView._(view, origin, x, pose.string, y, digits);
+    return PlayerView._(view, origin, x, pose.string, y, digits, zoom, eye);
   }
 }
 
@@ -458,7 +491,8 @@ class HandPainter extends CustomPainter {
   final double glow;
   final double follow;
   final ui.FragmentShader? shader;
-  const HandPainter(this.pose, this.glow, this.follow, this.shader);
+  final double zoom;
+  const HandPainter(this.pose, this.glow, this.follow, this.shader, {this.zoom=1});
   static const _frame = Rect.fromLTWH(0, 0, 520, 360);
   // Longitudinal rig coordinates, before turning to the player's side.
   static double stringY(double s) => 173 - (s - 1) * 21;
@@ -472,7 +506,11 @@ class HandPainter extends CustomPainter {
         (size.height-_frame.height*scale)/2);
     canvas.scale(scale);
     canvas.clipRRect(RRect.fromRectAndRadius(_frame,const Radius.circular(16)));
-    final scene = PlayerView(pose,follow);
+    final scene = PlayerView(pose,follow,zoom:zoom);
+    final lens = scene.zoom;
+    canvas.translate(260,180);
+    canvas.scale(lens);
+    canvas.translate(-scene.eye.dx,-scene.eye.dy);
     final active = pose.pressure.indexWhere((p)=>p>0);
     final tint = fingerColors[active+1];
     final skin = shader;
@@ -491,27 +529,28 @@ class HandPainter extends CustomPainter {
           ..setFloat(k+16,f.pip.dx)..setFloat(k+17,f.pip.dy)
           ..setFloat(k+18,f.dip.dx)..setFloat(k+19,f.dip.dy);
       }
-      canvas.drawRect(_frame,Paint()..shader=skin);
+      canvas.drawRect(scene.viewport,Paint()..shader=skin);
     }
     final hit = scene.contact;
     for (final label in scene.labels) {
-      _number(canvas, label.center, label.fret, label.fret == hit?.fret);
+      _number(canvas, label.center, label.fret, label.fret == hit?.fret, lens);
     }
     if (hit != null) {
-      canvas.drawCircle(hit.point,4.7,Paint()..color=const Color(0xe6111824));
-      canvas.drawCircle(hit.point,3.05,Paint()..color=Colors.white);
+      final mark = math.max(1.0, .8/lens);
+      canvas.drawCircle(hit.point,4.7*mark,Paint()..color=const Color(0xe6111824));
+      canvas.drawCircle(hit.point,3.05*mark,Paint()..color=Colors.white);
     }
     canvas.restore();
   }
 
-  void _number(Canvas canvas, Offset center, int fret, bool active) {
+  void _number(Canvas canvas, Offset center, int fret, bool active, double lens) {
     final label = TextPainter(
       text: TextSpan(
         text: '$fret',
         style: TextStyle(
           fontFamily: 'IBM Plex Sans Arabic',
           color: active ? Colors.white : const Color(0xdfe6ebf0),
-          fontSize: 17,
+          fontSize: (17*lens).clamp(15.0,22.0)/lens,
           fontWeight: active ? FontWeight.w700 : FontWeight.w500,
           height: 1,
           shadows: const [
@@ -531,7 +570,8 @@ class HandPainter extends CustomPainter {
     Offset pt(double x,double y) => PlayerView.tilt(Offset(x,y));
     Offset board(double x,double y) => pt(PlayerView.screenX(x,y),y);
     final x = scene.palmX;
-    c.drawRect(_frame,Paint()..color=const Color(0xff202d3b));
+    final left=scene.viewport.left-10, right=scene.viewport.right+10;
+    c.drawRect(scene.viewport,Paint()..color=const Color(0xff202d3b));
     void link(Offset a,Offset b,double r,Color color) {
       final v = b-a;
       final normal = Offset(-v.dy,v.dx)*(r/math.max(.1,v.distance));
@@ -542,28 +582,27 @@ class HandPainter extends CustomPainter {
           [shade,color,shade],const [0,.45,1]));
     }
     const palm = Color(0xff858999);
-    link(pt(x+57,265),pt(x+149,414),55,palm);
+    link(pt(x+57,265),pt(x+390,804),55,palm);
     link(pt(x-23,213),pt(x+42,217),79,palm);
     link(pt(x-62,244),pt(x-10,261),33,palm);
     for(final f in scene.fingers) {
       final base = f == scene.fingers[3] ? scene.pinkyBase : f.pip;
       link(PlayerView.tilt(base),pt(f.pad.dx+7,165),f.radius,palm);
     }
-    c.drawPath(Path()..moveTo(-20,126-.091*280)..lineTo(540,126+.091*280)
-      ..lineTo(540,223+.091*280)..lineTo(-20,223-.091*280)..close(),
+    c.drawPath(Path()..moveTo(left,126+.091*(left-260))..lineTo(right,126+.091*(right-260))
+      ..lineTo(right,223+.091*(right-260))..lineTo(left,223+.091*(left-260))..close(),
       Paint()..color=const Color(0xff49342f));
-    for(var n=math.max(0,scene.view.camera.floor()-2);
-        n<=scene.view.camera.ceil()+9;n++) {
+    for(var n=0; n<=PlayerView.lastFret; n++) {
       final wire = scene.origin+510-scene.view.wire(n.toDouble());
       c.drawLine(board(wire,126),board(wire,212),Paint()
         ..color=const Color(0xffb7b2aa)..strokeWidth=n==0?6:3);
     }
     for(var i=1;i<=6;i++){
       final y=PlayerView.row(i.toDouble());
-      c.drawLine(pt(-20,y),pt(540,y),Paint()
+      c.drawLine(pt(left,y),pt(right,y),Paint()
         ..color=const Color(0xffc7bfb4)..strokeWidth=.5+.3*i);
     }
-    c.drawLine(pt(-20,scene.contactY),pt(540,scene.contactY),
+    c.drawLine(pt(left,scene.contactY),pt(right,scene.contactY),
       Paint()..color=tint..strokeWidth=2.3);
     link(pt(x-108,221),pt(x-55,254),15.5,palm);
     final pinky = scene.fingers[3];
@@ -587,5 +626,5 @@ class HandPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(HandPainter old) => pose != old.pose || glow != old.glow ||
-      follow != old.follow || shader != old.shader;
+      follow != old.follow || shader != old.shader || zoom != old.zoom;
 }

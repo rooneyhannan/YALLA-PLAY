@@ -12,6 +12,44 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadDesignFonts);
 
+  testWidgets('zoom can change while the song and finger animation continue', (tester) async {
+    const chart = SongChart(
+      id: 'lens', title: 'Zoom', artist: '', bpm: 120,
+      notes: [
+        ChartNote(0, Note(1, 1, 4), finger: 1),
+        ChartNote(4, Note(2, 3, 4), finger: 3),
+        ChartNote(8, Note(3, 2, 4), finger: 2),
+      ],
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: GameScreen(song: songs.first, chart: chart),
+    ));
+    await tester.tap(find.byKey(const ValueKey('game-start-preview')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 3100));
+    HandPainter hand() => tester.widget<CustomPaint>(
+        find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter;
+    expect(hand().zoom,1);
+    await tester.tap(find.byKey(const ValueKey('hand-zoom-in')));
+    await tester.pump();
+    expect(hand().zoom,closeTo(1.1,.001));
+    await tester.pump(const Duration(milliseconds: 1060));
+    await tester.pump(const Duration(milliseconds: 60));
+    final moving = hand().pose.string;
+    expect(moving,inExclusiveRange(1,2));
+    await tester.drag(find.byKey(const ValueKey('hand-zoom')),const Offset(-140,0));
+    await tester.pump();
+    expect(hand().zoom,lessThan(1));
+    expect(hand().pose.string,closeTo(moving,.001));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(hand().pose.string,2);
+    expect(hand().zoom,lessThan(1));
+    await tester.tap(find.byKey(const ValueKey('hand-zoom-reset')));
+    await tester.pump();
+    expect(hand().zoom,1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('the hand settles before the beat and keeps fast notes visible',
       (tester) async {
     const chart = SongChart(

@@ -78,6 +78,7 @@ class _GameScreenState extends State<GameScreen>
   bool _started = false, _playing = false, _listening = false;
   GameMode _mode = GameMode.play;
   double _level = 0;
+  double _handZoom = 1;
 
   /// Seconds practice has been waiting at the next note, or null while
   /// the song moves.
@@ -560,6 +561,7 @@ class _GameScreenState extends State<GameScreen>
                       target: _poses[i],
                       glow: glow,
                       duration: move,
+                      zoom: _handZoom,
                     ),
             ),
           ),
@@ -581,10 +583,81 @@ class _GameScreenState extends State<GameScreen>
                 ),
               ),
             ),
+          if (_started) _zoomBar(),
         ],
       ),
     );
   }
+
+  void _zoomTo(double value) {
+    final next = value.clamp(PlayerView.minZoom,PlayerView.maxZoom).toDouble();
+    if (next != _handZoom) setState(() => _handZoom = next);
+  }
+
+  Widget _zoomBar() => SizedBox(
+    height: 40,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 350),
+      child: LayoutBuilder(builder: (context, box) {
+        final compact = box.maxWidth < 220;
+        Widget step(bool plus) => SizedBox(
+          width: compact ? 32 : 40,
+          child: IconButton(
+            key: ValueKey(plus ? 'hand-zoom-in' : 'hand-zoom-out'),
+            tooltip: plus ? 'تكبير لوحة الأصابع' : 'تصغير لوحة الأصابع',
+            padding: EdgeInsets.zero,
+            iconSize: 20,
+            color: AppTheme.cream,
+            onPressed: (plus ? _handZoom >= PlayerView.maxZoom : _handZoom <= PlayerView.minZoom)
+                ? null : () => _zoomTo((_handZoom * 10 + (plus ? 1 : -1)).round()/10),
+            icon: Icon(plus ? Icons.add_rounded : Icons.remove_rounded),
+          ),
+        );
+        return Row(children: [
+          step(false),
+          Expanded(
+            child: Semantics(
+              label: 'تقريب لوحة الأصابع',
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3,
+                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                ),
+                child: Slider(
+                  key: const ValueKey('hand-zoom'),
+                  min: PlayerView.minZoom,
+                  max: PlayerView.maxZoom,
+                  value: _handZoom,
+                  activeColor: AppTheme.gold,
+                  inactiveColor: const Color(0xff425050),
+                  semanticFormatterCallback: (v) => '${(100*v).round()}%',
+                  onChanged: _zoomTo,
+                ),
+              ),
+            ),
+          ),
+          step(true),
+          if (box.maxWidth >= 158)
+            Tooltip(
+              message: 'استعادة الحجم الأصلي',
+              child: SizedBox(
+                width: 48, height: 40,
+                child: TextButton(
+                  key: const ValueKey('hand-zoom-reset'),
+                  onPressed: () => _zoomTo(1),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    foregroundColor: AppTheme.gold,
+                  ),
+                  child: FittedBox(child: Text('${(_handZoom*100).round()}%')),
+                ),
+              ),
+            ),
+        ]);
+      }),
+    ),
+  );
 
   Widget _header() => Padding(
     padding: const EdgeInsets.fromLTRB(8, 6, 12, 0),

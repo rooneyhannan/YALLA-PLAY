@@ -27,7 +27,7 @@ float capsule(vec2 p,vec2 a,vec2 b,float ra,float rb) {
 // A rounded thenar mound sweeps into the heel of the hand. All the
 // creases are measured in moving hand coordinates, away from the board.
 float palmDist(vec2 q) {
-  float wrist=capsule(q,vec2(57.0,265.0),vec2(149.0,414.0),49.0,60.0);
+  float wrist=capsule(q,vec2(57.0,265.0),vec2(389.91,804.0),49.0,88.79);
   vec2 v=q-vec2(10.0,218.0);
   float heel=length(vec2(v.x*.776,v.y-.065*v.x))-80.0;
   vec2 w=q-vec2(-38.0,257.0);
@@ -101,11 +101,11 @@ vec3 board(vec3 bg,vec2 p) {
   } else {
     float dotF=mod(ceil(f),12.0);
     float dotX=abs(fract(f)-.5)*pitch;
-    if(f>0.0 && (dotF==3.0 || dotF==5.0 || dotF==7.0 || dotF==9.0 || dotF==0.0)) {
+    if(f>0.0 && f<=24.0 && (dotF==3.0 || dotF==5.0 || dotF==7.0 || dotF==9.0 || dotF==0.0)) {
       float my=dotF==0.0 ? abs(y-166.0)-22.5 : y-166.0;
       wood=mix(wood,vec3(.75,.74,.70),fillAt(length(vec2(dotX,my*1.26))-6.0));
     }
-    if(n>=0.0) {
+    if(n>=0.0 && n<=24.0) {
       wood*=1.0-.43*exp(-sq((dx+2.3)/2.9));
       float chrome=.44+.44*exp(-sq((dx-.32)/.91))-.081*dx+.05*sin(.21*y);
       vec3 metal=vec3(.99,1.0,.99)*chrome;
