@@ -856,15 +856,14 @@ export function slug(title) {
  * `?start=<name>` (the same names as `StudioStart` in
  * lib/features/song_library/data/studio_link.dart): what each opens, and
  * whether the Studio can do it yet. A way that is not ready is known, so a
- * link to it says so instead of being ignored; making one ready is all the
- * YouTube link will need here.
+ * link to it says so instead of being ignored.
  */
 export const START_WAYS = Object.freeze({
   record: { ready: true, label: 'Aufnehmen' },
   audio: { ready: true, label: 'Audiodatei öffnen', input: 'open-audio' },
   gp: { ready: true, label: 'Guitar-Pro-Datei öffnen', input: 'open-gp' },
   json: { ready: true, label: 'Yalla-Song öffnen', input: 'open-json' },
-  youtube: { ready: false, label: 'YouTube-Link' },
+  youtube: { ready: true, label: 'YouTube-Link' },
   score: { ready: false, label: 'Noten (MusicXML/PDF)' },
 });
 
@@ -889,4 +888,59 @@ export const SONG_PAGE = '../?tab=songs';
 export function withSong(list, song) {
   const others = (Array.isArray(list) ? list : []).filter((s) => s?.id !== song.id);
   return [...others, song];
+}
+
+// ---------------------------------------------------------------- YouTube
+
+/**
+ * The id of the YouTube video that [link] names: a watch, short, embed,
+ * live or youtu.be address (with or without https://, www., m. or music.),
+ * or the bare 11-character id; null for anything else.
+ */
+export function youtubeId(link) {
+  const text = String(link ?? '').trim();
+  const ID = /^[A-Za-z0-9_-]{11}$/;
+  if (ID.test(text)) return text;
+  let url;
+  try {
+    url = new URL(/^[a-z]+:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase().replace(/^(www|m|music)\./, '');
+  const path = url.pathname.split('/').filter(Boolean);
+  let id = null;
+  if (host === 'youtu.be') id = path[0];
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    id = path[0] === 'watch' || path.length === 0 ? url.searchParams.get('v')
+      : ['shorts', 'embed', 'live', 'v', 'e'].includes(path[0]) ? path[1] : null;
+  }
+  return id && ID.test(id) ? id : null;
+}
+
+/** What videos put into their titles that is not the song's name. */
+const VIDEO_NOISE = new RegExp([
+  'official( music| lyrics?)? (video|audio|clip|visualizer)', 'music video', 'lyrics?( video)?', 'audio', 'video ?clip', 'clip officiel',
+  'hd', 'hq', '4k( remaster(ed)?)?', 'remaster(ed)?', 'live', 'full song', 'karaoke',
+  'فيديو كليب', 'كليب', 'حصري[اًا]?', 'بالكلمات', 'مع الكلمات', 'كاملة', 'اغنية', 'أغنية',
+].map((w) => `^\\s*(${w})\\s*$`).join('|'), 'i');
+
+/**
+ * The song's title and artist from a YouTube video's [title] and channel
+ * ([author]): „Artist - Title (Official Video)“ gives both, without what is
+ * in brackets or after a „|“ when that is not the name; otherwise the
+ * whole title, and the channel as artist (without „ - Topic“ or „VEVO“).
+ */
+export function songOfVideo(title, author = '') {
+  let text = String(title ?? '').replace(/\s+/g, ' ').trim();
+  // „Arabic name | Latin name“: the first part is enough.
+  text = text.split(/\s[|｜]\s|\s\/\/\s/)[0];
+  // Brackets with words like „Official Video“ go; others (a featured artist) stay.
+  text = text.replace(/\s*[([【]([^)\]】]*)[)\]】]/g, (whole, inner) =>
+    VIDEO_NOISE.test(inner) || /^(official|offizielle?s?|ft\.?$)/i.test(inner.trim()) ? '' : whole);
+  text = text.replace(/\s*#\S+/g, '').trim();
+  const artistOf = (name) => String(name ?? '').replace(/\s*-\s*topic$/i, '').replace(/vevo$/i, '').trim();
+  const dash = text.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (dash) return { title: dash[2].trim(), artist: dash[1].trim() };
+  return { title: text, artist: artistOf(author) };
 }

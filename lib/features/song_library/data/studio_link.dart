@@ -13,19 +13,16 @@ enum StudioStart {
   gp,
   json,
 
-  /// A YouTube link. To come: the Studio reads `start=youtube` already and
-  /// shows that it cannot yet; set [available] once it can.
+  /// A YouTube link: the Studio plays the video and records its sound.
   youtube,
 
-  /// Sheet music, MusicXML or PDF. To come, like [youtube].
+  /// Sheet music, MusicXML or PDF. To come: the Studio reads `start=score`
+  /// already and shows that it cannot yet; set [available] once it can.
   score;
 
   /// Whether the Studio can do this yet. Those that cannot are shown, but
   /// greyed out as coming soon.
-  bool get available => switch (this) {
-    youtube || score => false,
-    _ => true,
-  };
+  bool get available => this != score;
 
   /// The Studio's address for this way in, relative to the app's.
   String get path => 'studio/?start=$name';

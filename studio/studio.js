@@ -3,7 +3,7 @@
 import {
   BACKING_GUITARS, BACKING_RHYTHMS, CHORD_QUALITIES, DEFAULT_BACKING, ROOT_NAMES, appSongIds, backingOf, assignFingers, chartNotes, fingerTab, chordName, chordTones, detectTempo, findMaqam, fromJson,
   hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks,
-  SONG_PAGE, startOf, withSong,
+  SONG_PAGE, songOfVideo, startOf, withSong, youtubeId,
 } from './transcribe.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
@@ -108,6 +108,7 @@ function showStart(shown) {
 function startWith(way) {
   if (!way) return;
   if (way.name === 'record' && way.ready) return $('record').click();
+  if (way.name === 'youtube' && way.ready) return showYoutube(true);
   showStart(true);
   $('start-title').textContent = way.ready ? way.label : `${way.label}: kommt bald`;
   $('start-pick').hidden = !way.ready;
@@ -122,7 +123,12 @@ function startWith(way) {
   try { $(way.input).showPicker(); } catch { /* needs a tap: the button is there */ }
 }
 
-async function openAudio(file, { asked = false, mode: given = null } = {}) {
+/**
+ * Opens a recording: a file, or what was recorded here. [meta] gives the
+ * song's title, artist and id when they are known (from a YouTube video);
+ * otherwise the title is the file's name.
+ */
+async function openAudio(file, { asked = false, mode: given = null, meta = null } = {}) {
   if (!asked && state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
   diagnose(true, `${browser()} · ${file.name} (${(file.size / 1e6).toFixed(1)} MB)`);
   showProgress('Lese die Aufnahme …', 0);
@@ -138,7 +144,7 @@ async function openAudio(file, { asked = false, mode: given = null } = {}) {
     state.song = null;
     const mode = given ?? document.querySelector('input[name="open-mode"]:checked')?.value ?? 'song';
     const samples = await prepare(decoded);
-    const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+    const title = meta?.title || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
     let detected, tempo, beatsPerBar = 4, part = '';
     if (mode === 'song') {
       // A whole song: first its beat, bars, key and hook from the whole
@@ -196,7 +202,7 @@ async function openAudio(file, { asked = false, mode: given = null } = {}) {
     const melody = pickMelody(detected, mode);
     if (!melody.length) throw new Error('In der Aufnahme wurden keine Gitarrennoten gefunden.');
     tempo ??= detectTempo(melody, { ticksPerBeat: 4 });
-    state.meta = { id: slug(title), title, artist: '', bpm: tempo.bpm, ticksPerBeat: 4, beatsPerBar };
+    state.meta = { id: meta?.id || slug(title), title, artist: meta?.artist ?? '', bpm: tempo.bpm, ticksPerBeat: 4, beatsPerBar };
     state.offset = tempo.offset;
     setNotes(chartNotes(detected, { ...tempo, ticksPerBeat: 4, ...state.arrange, melody: state.song?.melody }).map((n) => ({ ...n, fingerAuto: true })));
     if (state.song) Object.assign(state.song, { heard: detected.length, notes: state.notes.length });
@@ -354,6 +360,7 @@ const recExtension = (type) => (type.includes('mp4') ? 'm4a' : type.includes('og
 const recording = () => rec.recorder?.state === 'recording';
 
 $('record').addEventListener('click', async () => {
+  fromVideo = null;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     return alert('Dein Browser kann hier nicht aufnehmen. Nimm Chrome, Edge, Firefox oder Safari in aktueller Version.');
   }
@@ -532,9 +539,10 @@ $('rec-convert').addEventListener('click', () => {
   $('rec-audio').pause();
   rec.converted = true;
   const file = new File([rec.blob], `Aufnahme.${recExtension(rec.blob.type)}`, { type: rec.blob.type });
+  const video = fromVideo;
   closeRecorder();
-  // Recorded here: the guitar alone.
-  openAudio(file, { asked: true, mode: 'single' });
+  // Recorded here: the guitar alone, or a YouTube video played aloud, a whole song.
+  openAudio(file, video ? { asked: true, mode: 'song', meta: video } : { asked: true, mode: 'single' });
 });
 $('rec-close').addEventListener('click', () => {
   if (recording() || (rec.blob && !rec.converted)) {
@@ -544,6 +552,7 @@ $('rec-close').addEventListener('click', () => {
 });
 
 function closeRecorder() {
+  fromVideo = null;
   stopCountdown();
   if (recording()) {
     rec.recorder.onstop = null;
@@ -955,6 +964,7 @@ function openEditor(status, origin = null) {
   state.origin = origin;
   $('saved').hidden = true;
   showStart(false);
+  showYoutube(false);
   $('to-app').textContent = origin?.kind === 'app' ? '➕ In der App übernehmen' : '➕ In die App';
   hideProgress();
   $('drop').hidden = true;
@@ -1814,6 +1824,157 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 addEventListener('beforeunload', (e) => {
   if (state.edited || recording() || (rec.blob && !rec.converted)) e.preventDefault();
 });
+
+// ---------------------------------------------------------------- YouTube
+
+// A song from YouTube: the video plays here, embedded, and the Studio
+// records what this tab plays (the browser asks to share the tab with its
+// sound). Nothing is downloaded from YouTube. Where a tab cannot be shared
+// (phones, Safari), the microphone records the video played aloud.
+const yt = { id: null, stream: null, recorder: null, chunks: [], since: 0, clock: null };
+/** Title, artist and id of the video the microphone is recording, if it is. */
+let fromVideo = null;
+const canShareTab = () => Boolean(navigator.mediaDevices?.getDisplayMedia) && window.MediaRecorder &&
+  !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
+$('open-youtube').addEventListener('click', () => showYoutube(true));
+$('yt-close').addEventListener('click', () => showYoutube(false));
+$('yt-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  loadVideo($('yt-link').value);
+});
+$('yt-capture').addEventListener('click', () => (yt.recorder?.state === 'recording' ? stopCapture() : startCapture()));
+$('yt-mic').addEventListener('click', () => {
+  $('record').click();
+  fromVideo = videoMeta();
+});
+
+function showYoutube(shown) {
+  if (!shown && yt.recorder?.state === 'recording') stopCapture();
+  $('youtube').hidden = !shown;
+  document.body.classList.toggle('starting', shown);
+  if (shown) {
+    showStart(false);
+    document.body.classList.add('starting');
+    $('youtube').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (!yt.id) $('yt-link').focus();
+  }
+}
+
+function ytError(text) {
+  $('yt-error').textContent = text;
+  $('yt-error').hidden = !text;
+}
+
+/** Embeds the video [link] names and fills in its title and artist. */
+async function loadVideo(link) {
+  const id = youtubeId(link);
+  if (!id) return ytError('Das ist kein YouTube-Link. Kopiere die Adresse des Videos (youtube.com/watch?v=… oder youtu.be/…) und füge sie hier ein.');
+  ytError('');
+  if (yt.recorder?.state === 'recording') stopCapture();
+  yt.id = id;
+  $('yt-frame').src = `https://www.youtube-nocookie.com/embed/${id}?enablejsapi=1&playsinline=1&rel=0&origin=${encodeURIComponent(location.origin)}`;
+  $('yt-video').hidden = false;
+  $('yt-tab').hidden = !canShareTab();
+  $('yt-mic-way').hidden = canShareTab();
+  $('yt-title').value = $('yt-artist').value = '';
+  setYtState('Bereit');
+  try {
+    const watch = `https://www.youtube.com/watch?v=${id}`;
+    const response = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watch)}`);
+    if (yt.id !== id) return;
+    if (response.status === 401 || response.status === 403) {
+      return ytError('Dieses Video darf nur auf YouTube selbst laufen, nicht eingebettet. Nimm ein anderes Video desselben Songs, oder spiel es auf YouTube ab und nimm es mit 🎙 Aufnehmen auf.');
+    }
+    if (!response.ok) return ytError('Dieses Video gibt es nicht oder es ist privat.');
+    const info = await response.json();
+    const song = songOfVideo(info.title, info.author_name);
+    if (!$('yt-title').value) $('yt-title').value = song.title;
+    if (!$('yt-artist').value) $('yt-artist').value = song.artist;
+  } catch {
+    // Offline or blocked: the title is typed in by hand.
+  }
+}
+
+/** The song's title, artist and file id, as typed in or found. */
+function videoMeta() {
+  const title = $('yt-title').value.trim();
+  const named = slug(title);
+  return {
+    title,
+    artist: $('yt-artist').value.trim(),
+    id: named !== 'song' ? named : `yt-${(yt.id ?? 'video').toLowerCase().replace(/_/g, '-')}`,
+  };
+}
+
+/** Sends the embedded player a command, such as playVideo. */
+function ytCommand(func) {
+  $('yt-frame').contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*');
+}
+
+function setYtState(text, error = false) {
+  $('yt-state').textContent = text;
+  $('yt-state').classList.toggle('error', error);
+}
+
+async function startCapture() {
+  if (state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude', systemAudio: 'include',
+    });
+  } catch (error) {
+    return setYtState(error.name === 'NotAllowedError' ? 'Nicht geteilt. Noch einmal auf ● drücken und diesen Tab teilen.'
+      : 'Teilen geht hier nicht: ' + (error.message ?? error), true);
+  }
+  const audio = stream.getAudioTracks();
+  if (!audio.length) {
+    stream.getTracks().forEach((track) => track.stop());
+    return setYtState('Ohne Ton geteilt. Noch einmal, und dabei „Tab-Audio teilen“ anhaken.', true);
+  }
+  yt.stream = stream;
+  const type = recFormat();
+  yt.recorder = new MediaRecorder(new MediaStream(audio), type ? { mimeType: type } : {});
+  yt.chunks = [];
+  yt.recorder.ondataavailable = (e) => { if (e.data.size) yt.chunks.push(e.data); };
+  yt.recorder.onstop = finishCapture;
+  // Sharing stopped in the browser's own bar ends the recording too.
+  for (const track of stream.getTracks()) track.addEventListener('ended', stopCapture);
+  yt.recorder.start(1000);
+  yt.since = Date.now();
+  yt.clock = setInterval(() => {
+    const seconds = Math.round((Date.now() - yt.since) / 1000);
+    $('yt-time').textContent = clock(seconds);
+    if (seconds >= MAX_SECONDS) stopCapture();
+  }, 250);
+  $('yt-capture').textContent = '■ Stopp';
+  $('yt-capture').classList.add('on');
+  setYtState('Schneide mit …');
+  ytCommand('playVideo');
+}
+
+function stopCapture() {
+  if (yt.recorder?.state === 'recording') yt.recorder.stop();
+  ytCommand('pauseVideo');
+}
+
+function finishCapture() {
+  clearInterval(yt.clock);
+  yt.stream?.getTracks().forEach((track) => track.stop());
+  yt.stream = null;
+  $('yt-capture').textContent = '● Ton mitschneiden';
+  $('yt-capture').classList.remove('on');
+  const blob = new Blob(yt.chunks, { type: yt.recorder.mimeType || 'audio/webm' });
+  yt.chunks = [];
+  if (!blob.size) return setYtState('Es kam kein Ton an. Lief das Video? Noch einmal versuchen.', true);
+  setYtState(`Mitgeschnitten · ${$('yt-time').textContent} min`);
+  const meta = videoMeta();
+  const file = new File([blob], `${meta.title || 'YouTube'}.${recExtension(blob.type)}`, { type: blob.type });
+  openAudio(file, { asked: true, mode: 'song', meta });
+}
 
 // Last, once every button has its handler.
 startWith(startOf(location.search));

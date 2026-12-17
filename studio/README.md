@@ -86,10 +86,21 @@ in this browser; the app removes it with the bin on its card. A song for everyon
 **Opened from the app.** The plus button on the app's song page („أضف أغنية“) opens the Studio at
 `studio/?start=<way>`, and the Studio goes straight to that step (`startOf` in `transcribe.js`):
 `record` opens the recorder and the microphone; `audio`, `gp` and `json` ask for the file at once,
-or, since a browser opens a file dialog only on a tap, show one big button that does. `youtube` and
-`score` (MusicXML/PDF) are known but not ready: the app shows them greyed out as coming soon, and a
-link to them says so. To offer one, make it `ready` in `START_WAYS` (and `available` in the app's
-`StudioStart`, `lib/features/song_library/data/studio_link.dart`), with the panel that asks for the link.
+or, since a browser opens a file dialog only on a tap, show one big button that does; `youtube` opens
+the YouTube panel. `score` (MusicXML/PDF) is known but not ready: the app shows it greyed out as coming
+soon, and a link to it says so. To offer it, make it `ready` in `START_WAYS` (and `available` in the
+app's `StudioStart`, `lib/features/song_library/data/studio_link.dart`).
+
+**▶ YouTube-Link** takes a video's address (watch, youtu.be, shorts, embed, live, or the bare id:
+`youtubeId`) and plays the video embedded (`youtube-nocookie.com`). Title and artist come from YouTube's
+oEmbed (`songOfVideo`: „Artist - Title (Official Video)“ gives both, without the noise in brackets; else
+the channel is the artist) and can be corrected. Nothing is downloaded from YouTube, which neither the
+browser nor YouTube's terms allow: **● Ton mitschneiden** asks the browser to share this tab with its
+sound (`getDisplayMedia`, Chrome and Edge on a computer), starts the video and records what the tab
+plays until **■ Stopp** (or the sharing ends, or 15 minutes). The recording then goes on as an audio
+file read as *Ganzer Song*, with the video's title and artist. Where a tab cannot be shared (phones,
+Safari, Firefox) the panel offers **🎙 Mit dem Mikrofon aufnehmen** instead: the video plays aloud and
+the recorder takes it, read as a whole song too.
 
 **🎼 Guitar Pro öffnen** (or dropping a file) reads a Guitar Pro 7/8 file (`.gp`: a ZIP archive with
 `Content/score.gpif`, XML) with `gpread.js`. A file with several guitar tracks asks which one.
