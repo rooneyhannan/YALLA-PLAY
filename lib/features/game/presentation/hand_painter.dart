@@ -367,7 +367,10 @@ class PlayerView {
   // stays extended even when another finger takes over the melody.
   Offset get pinkyBase {
     final joint = fingers[3].pip;
-    final visible = math.max(0.0, joint.dy - 123.0);
+    // Reveal the base from string 4, tapering the extra reach to zero
+    // at string 6 so its fully extended silhouette stays unchanged.
+    final extra = .25 * math.max(0.0, 149.0 - joint.dy);
+    final visible = math.max(0.0, joint.dy - 123.0 + extra);
     return joint - Offset(.42, 1.36) * visible;
   }
 

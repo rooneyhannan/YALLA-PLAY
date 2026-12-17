@@ -224,7 +224,7 @@ void main() {
     expect(NeckView(7, 10).center, greaterThan(atRest + 60));
   });
 
-  test('only the little finger exposes its base for a bass reach', () {
+  test('little finger gradually reveals its base on strings 4, 5 and 6', () {
     double span(PlayerDigit f) => (f.pad-f.dip).distance+(f.dip-f.pip).distance;
     double previous = 0;
     for (var string = 1; string <= 6; string++) {
@@ -236,10 +236,15 @@ void main() {
       expect(span(pinky), closeTo(span(relaxed.fingers[3]),1e-6));
       expect(relaxed.pinkyBase, relaxed.fingers[3].pip);
       final visible = (pinky.pip-active.pinkyBase).distance;
-      if (string <= 4) {
+      if (string <= 3) {
         expect(visible,0);
+      } else if (string == 4) {
+        expect(visible,inExclusiveRange(7,11));
       } else {
         expect(visible,greaterThan(previous+10));
+      }
+      if (string == 6) {
+        expect(visible,closeTo(37.17,.1));
       }
       previous = visible;
     }

@@ -232,7 +232,9 @@ vec3 finger(vec3 bg,vec2 p,vec4 f,vec4 j) {
 // Only the little finger rolls its proximal link over the far edge.
 // Track its own PIP, including while held on a previous bass note.
 vec2 pinkyBase() {
-  return uJ3.xy - vec2(.42,1.36)*max(0.0,uJ3.y-123.0);
+  // Match PlayerView.pinkyBase from the first hint on D to full reach on E.
+  float extra=.25*max(0.0,149.0-uJ3.y);
+  return uJ3.xy - vec2(.42,1.36)*max(0.0,uJ3.y-123.0+extra);
 }
 vec3 pinkyReach(vec3 bg,vec2 p) {
   vec2 a=pinkyBase(), b=uJ3.xy;
@@ -272,7 +274,7 @@ void main() {
   if(p.y>190.0) col=thumb(col,p);
   col=pinkyReach(col,p);
   // Blend the upper rim into the exposed link as the knuckle opens.
-  float join=smoothstep(123.0,134.0,uJ3.y)
+  float join=smoothstep(114.34,126.0,uJ3.y)
       *(1.0-smoothstep(-17.0,-6.0,p.y-uJ3.y))
       *(1.0-smoothstep(10.0,17.0,abs(p.x-uJ3.x+3.0)));
   col=mix(finger(col,p,uF3,uJ3),col,join);
