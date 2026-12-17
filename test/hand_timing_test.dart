@@ -53,6 +53,9 @@ void main() {
     expect(hand().pose.contactDepth(3),1);
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 140));
+    // At 1690 ms the incoming attack still has 5 ms left.
+    expect(hand().pose.contactDepth(1),inExclusiveRange(0,.01));
+    await tester.pump(const Duration(milliseconds: 10));
     expect(hand().pose.contactDepth(1),0);
     expect(hand().pose.contactDepth(2),1);
     await tester.pumpWidget(const SizedBox());
