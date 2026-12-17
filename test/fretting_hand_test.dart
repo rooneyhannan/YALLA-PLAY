@@ -224,6 +224,34 @@ void main() {
     expect(NeckView(7, 10).center, greaterThan(atRest + 60));
   });
 
+  test('only the little finger exposes its base for a bass reach', () {
+    double span(PlayerDigit f) => (f.pad-f.dip).distance+(f.dip-f.pip).distance;
+    double previous = 0;
+    for (var string = 1; string <= 6; string++) {
+      PlayerView show(int finger) => PlayerView(
+          HandPose.at((position:1,string:string,finger:finger)),1);
+      final active = show(4), relaxed = show(3);
+      final pinky = active.fingers[3];
+      expect(span(pinky)/span(active.fingers[2]), inExclusiveRange(.53,.57));
+      expect(span(pinky), closeTo(span(relaxed.fingers[3]),1e-6));
+      expect(relaxed.pinkyBase, relaxed.fingers[3].pip);
+      final visible = (pinky.pip-active.pinkyBase).distance;
+      if (string <= 4) {
+        expect(visible,0);
+      } else {
+        expect(visible,greaterThan(previous+10));
+      }
+      previous = visible;
+    }
+    final pair = HandPose.sequence([
+      (position:1,string:6,finger:4), (position:1,string:3,finger:3),
+    ]);
+    final a = PlayerView(pair.first,1), b = PlayerView(pair.last,1);
+    expect(b.pinkyBase,a.pinkyBase);
+    expect(b.fingers[3].pad,a.fingers[3].pad);
+    expect(b.fingers[3].pressure,0);
+  });
+
   test('player sees the high E beyond the bass E and the index on the left', () {
     for (var fret=1; fret<=5; fret++) {
       final i=math.min(fret,4)-1;

@@ -363,6 +363,14 @@ class PlayerView {
   const PlayerView._(this.view, this.origin, this.palmX, this.string,
       this.contactY, this.fingers);
 
+  // Measure from the little finger's own knuckle so a held bass note
+  // stays extended even when another finger takes over the melody.
+  Offset get pinkyBase {
+    final joint = fingers[3].pip;
+    final visible = math.max(0.0, joint.dy - 123.0);
+    return joint - Offset(.42, 1.36) * visible;
+  }
+
   static double row(double string) => 132 + 13.6*(string-1);
   static double screenX(double x, double y) =>
       260 + (x-260)*(1+.00095*(y-174)) - .23*(y-174);
@@ -422,17 +430,20 @@ class PlayerView {
       final clearance = 16 + 9*pose.focus[3]*(61-HandRig._posture(pose.string).tip)/51;
       final relaxed = ((chain.pad.z-.79*chain.radius)/clearance).clamp(0.0,1.0).toDouble();
       final lift = math.min(relaxed, 1 - target.down);
-      final hover = const [1.0,0.0,-8.0,-32.0][i]-3-3.1*reach;
+      final hover = const [1.0,0.0,-8.0,-46.0][i]-3-3.1*reach;
       final py = padY - .48*r + lift*hover;
       final px = screenX(center(target.anchors)-spacing[i],padY) - const [3.0,3.0,2.0,0.0][i];
+      // Foreshorten only the little finger in player view. Its two visible
+      // links keep the same scale even when the base comes over the neck.
+      final scale = i == 3 ? .74 : 1.0;
       final (_,b,c) = HandRig.lengths[i];
       final dx = const [7.0,5.0,4.0,0.8][i]*(1.18-.056*reach);
       final mx = const [29.0,28.0,21.0,6.0][i]*(1.15-.06*reach);
       final end = math.sqrt(c*c-dx*dx)*(.84+.03*reach);
       final middle = math.sqrt(b*b-mx*mx)*.98;
-      final pad = Offset(px,math.max(py,end+middle+r+6));
-      final dip = pad - Offset(dx,end);
-      digits.add((pad:pad, pip:dip-Offset(mx,middle), dip:dip,
+      final pad = Offset(px,math.max(py,(end+middle)*scale+r+6));
+      final dip = pad - Offset(dx,end) * scale;
+      digits.add((pad:pad, pip:dip-Offset(mx,middle)*scale, dip:dip,
           radius:r, pressure:pose.pressure[i]));
     }
     return PlayerView._(view, origin, x, pose.string, y, digits);
@@ -532,7 +543,8 @@ class HandPainter extends CustomPainter {
     link(pt(x-23,213),pt(x+42,217),79,palm);
     link(pt(x-62,244),pt(x-10,261),33,palm);
     for(final f in scene.fingers) {
-      link(PlayerView.tilt(f.pip),pt(f.pad.dx+7,165),f.radius,palm);
+      final base = f == scene.fingers[3] ? scene.pinkyBase : f.pip;
+      link(PlayerView.tilt(base),pt(f.pad.dx+7,165),f.radius,palm);
     }
     c.drawPath(Path()..moveTo(-20,126-.091*280)..lineTo(540,126+.091*280)
       ..lineTo(540,223+.091*280)..lineTo(-20,223-.091*280)..close(),
@@ -551,6 +563,10 @@ class HandPainter extends CustomPainter {
     c.drawLine(pt(-20,scene.contactY),pt(540,scene.contactY),
       Paint()..color=tint..strokeWidth=2.3);
     link(pt(x-108,221),pt(x-55,254),15.5,palm);
+    final pinky = scene.fingers[3];
+    if (scene.pinkyBase != pinky.pip) {
+      link(PlayerView.tilt(scene.pinkyBase),PlayerView.tilt(pinky.pip),pinky.radius,palm);
+    }
     for(final f in scene.fingers.reversed) {
       final color = Color.lerp(const Color(0xffc3c4cf),tint,.56*f.pressure)!;
       final dip=PlayerView.tilt(f.dip), pad=PlayerView.tilt(f.pad);

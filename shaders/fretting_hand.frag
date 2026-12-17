@@ -229,6 +229,26 @@ vec3 finger(vec3 bg,vec2 p,vec4 f,vec4 j) {
   skin+=uColor*.30*exp(-abs(d)*.57)*f.w;
   return mix(bg,skin,fillAt(d));
 }
+// Only the little finger rolls its proximal link over the far edge.
+// Track its own PIP, including while held on a previous bass note.
+vec2 pinkyBase() {
+  return uJ3.xy - vec2(.42,1.36)*max(0.0,uJ3.y-123.0);
+}
+vec3 pinkyReach(vec3 bg,vec2 p) {
+  vec2 a=pinkyBase(), b=uJ3.xy;
+  if (b.y<=a.y || p.y>b.y+1.0) return bg;
+  float r=uF3.z;
+  float d=capsule(p,a,b,r*.98,r);
+  float t=clamp((p.y-a.y)/(b.y-a.y),0.0,1.0);
+  float x=clamp((p.x-mix(a.x,b.x,t))/r,-1.0,1.0);
+  float l=.458+.20*sqrt(max(0.0,1.0-x*x))+.056*x;
+  l+=.122*exp(-abs(d)*.39)+.078*exp(-sq((p.y-a.y+6.0)/7.0));
+  l-=.089*exp(-sq((p.y-b.y+12.0)/7.0));
+  vec3 skin=vec3(.964,.983,1.04)*l;
+  float shadow=1.0-.33*exp(-max(0.0,d)*.13)*smoothstep(125.0,132.0,p.y)
+                    *smoothstep(0.0,8.0,b.y-p.y);
+  return mix(bg*shadow,skin,fillAt(d));
+}
 void main() {
   vec2 pos=FlutterFragCoord().xy;
   vec2 p=vec2(pos.x,pos.y-.091*(pos.x-260.0));
@@ -240,7 +260,7 @@ void main() {
     float bridge=capsule(p,vec2(uF0.x-9.0,145.0),vec2(uF3.x-12.0,149.0),31.0,32.0);
     float rear=.42+.05*cos((p.x-uPalm.x)*.12)-.08*smoothstep(104.0,126.0,p.y);
     col=mix(col,vec3(.98,.995,1.08)*(rear+.19*exp(-abs(bridge)*.67)),fillAt(bridge));
-    col=root(col,p,uF3,uJ3);
+    col=root(col,p,uF3,vec4(pinkyBase(),uJ3.zw));
     col=root(col,p,uF2,uJ2);
     col=root(col,p,uF1,uJ1);
     col=root(col,p,uF0,uJ0);
@@ -250,7 +270,12 @@ void main() {
     col*=shade(p,uF0,uJ0)*shade(p,uF1,uJ1)*shade(p,uF2,uJ2)*shade(p,uF3,uJ3);
   }
   if(p.y>190.0) col=thumb(col,p);
-  col=finger(col,p,uF3,uJ3);
+  col=pinkyReach(col,p);
+  // Blend the upper rim into the exposed link as the knuckle opens.
+  float join=smoothstep(123.0,134.0,uJ3.y)
+      *(1.0-smoothstep(-17.0,-6.0,p.y-uJ3.y))
+      *(1.0-smoothstep(10.0,17.0,abs(p.x-uJ3.x+3.0)));
+  col=mix(finger(col,p,uF3,uJ3),col,join);
   col=finger(col,p,uF2,uJ2);
   col=finger(col,p,uF1,uJ1);
   col=finger(col,p,uF0,uJ0);
