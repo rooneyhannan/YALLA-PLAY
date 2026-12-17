@@ -646,15 +646,43 @@ class HandPainter extends CustomPainter {
       ..strokeWidth=11..color=ebony);
     c.drawRRect(RRect.fromLTRBR(1406,-126,1462,126,const Radius.circular(12)),
       Paint()..color=ebony);
-    c.drawRRect(RRect.fromLTRBR(-306,-70,0,70,const Radius.circular(18)),
-      Paint()..color=ebony);
+    c.restore();
+
+    // Hinge at the actual nut. The keys, string runs and plate share the
+    // same local axes and foreshortening as the fragment shader.
+    final hinge = board(left,166);
+    final shear = .00095*(left-260)-.23;
+    const depth = -.00021;
+    final run = .965*stretch;
+    c.save();
+    c.transform(Matrix4.fromList([
+      run+depth*hinge.dx,.085+.091*run+depth*hinge.dy,0,depth,
+      shear,1+.091*shear,0,0, 0,0,1,0,
+      hinge.dx,hinge.dy,0,1,
+    ]).storage);
+    final plate = Path()..moveTo(2,-44)
+      ..cubicTo(-32,-44,-43,-69,-76,-69)..lineTo(-283,-73)
+      ..quadraticBezierTo(-304,-73,-304,-52)..lineTo(-304,52)
+      ..quadraticBezierTo(-304,73,-283,73)..lineTo(-76,69)
+      ..cubicTo(-43,69,-32,44,2,44)..close();
+    const brass = Color(0xffdbc091);
     for(final sign in [-1.0,1.0]) {
       for(var i=0;i<3;i++) {
-        final u=-61.0-74*i;
-        c.drawLine(Offset(u,sign*42),Offset(u,sign*100),
-          Paint()..strokeWidth=7..color=const Color(0xffdbc091));
-        c.drawCircle(Offset(u,sign*100),13,Paint()..color=const Color(0xffdbc091));
-        c.drawLine(Offset(u,sign*42),Offset(0,sign*(34-i*13.6)),
+        final u=-70.0-74*i;
+        final key=Offset(u,sign*103+7.5);
+        c.drawLine(Offset(u,sign*49),key,Paint()..strokeWidth=9..color=brass);
+        c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(
+          center:key,width:sign>0 ? 39 : 35,height:20),const Radius.circular(8)),
+          Paint()..color=brass);
+      }
+    }
+    c.drawPath(plate.shift(const Offset(3,11)),Paint()..color=const Color(0xff29160e));
+    c.drawPath(plate,Paint()..color=ebony);
+    for(final sign in [-1.0,1.0]) {
+      for(var i=0;i<3;i++) {
+        final post=Offset(-70.0-74*i,sign*40);
+        c.drawCircle(post,10,Paint()..color=brass);
+        c.drawLine(post,Offset(0,sign*(34-i*13.6)),
           Paint()..strokeWidth=2..color=const Color(0xffefdfba));
       }
     }

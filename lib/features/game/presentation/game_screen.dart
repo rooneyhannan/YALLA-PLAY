@@ -550,7 +550,8 @@ class _GameScreenState extends State<GameScreen>
           ? (_judge.starts[i+1] - _judge.starts[i]) / _ticksPerSecond - _handTiming(i+1).lead
           : _notes[i].note.d / _ticksPerSecond;
       final elapsed = -ahead + (_practicing ? _waited ?? 0.0 : 0.0);
-      release = (elapsed / math.max(.001, span)).clamp(0.0,1.0).toDouble();
+      // Finish the return sooner without advancing the incoming note.
+      release = (elapsed / math.max(.001, .70 * span)).clamp(0.0,1.0).toDouble();
       // A late frame or a practice hit can leave less time than planned.
       final remaining = (ahead - timing.lead).clamp(0.0, timing.travel);
       move = Duration(microseconds: (remaining * Duration.microsecondsPerSecond).round());

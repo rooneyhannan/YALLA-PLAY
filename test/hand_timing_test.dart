@@ -49,9 +49,12 @@ void main() {
     expect(hand().zoom,1);
     expect(hand().pose.contactDepth(1), greaterThan(.99));
     await tester.pump(const Duration(milliseconds: 210));
-    expect(hand().pose.contactDepth(1), inExclusiveRange(.4,.6));
+    // 200 ms into the 445 ms window. The return now takes 70% of it.
+    expect(hand().pose.contactDepth(1), closeTo(.293,.005));
     expect(hand().pose.contactDepth(3),1);
     await tester.pump(const Duration(milliseconds: 100));
+    expect(hand().pose.contactDepth(1),lessThan(.01));
+    expect(hand().pose.contactDepth(3),1);
     await tester.pump(const Duration(milliseconds: 140));
     // At 1690 ms the incoming attack still has 5 ms left.
     expect(hand().pose.contactDepth(1),inExclusiveRange(0,.01));

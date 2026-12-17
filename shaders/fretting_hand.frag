@@ -149,34 +149,50 @@ vec3 guitar(vec3 bg,vec2 p) {
   float face=1425.38+(p.x-uNeck.x-1425.38)*m-.13*y;
   vec2 q=vec2(face,y);
   vec3 c=bg;
-  if(a < 1.0 && a > -390.0 && abs(y)<138.0) {
-    float head=mix(a,face,smoothstep(0.0,128.0,-a));
-    vec2 h=vec2(head+153.0,y);
-    float ax=abs(y);
-    float side=47.0+25.0*smoothstep(0.0,96.0,-a)+5.0*cos(.021*a);
-    float d=boxRound(h,vec2(154.0,side),22.0);
-    float grain=.027*sin(.069*a+.84*y+.72*sin(.027*a))+.026*cos(.157*y);
-    vec3 wood=vec3(.265,.145,.096)+grain+.09*exp(-sq((y+43.0)/53.0));
-    wood=mix(wood,vec3(.81,.596,.352),.89*fillAt(abs(d+5.0)-1.9));
-    c=mix(c,wood,fillAt(d));
-    float peg=clamp(floor((-head-61.0)/74.0+.5),0.0,2.0);
-    float u=head+61.0+74.0*peg;
-    vec2 r=vec2(u,ax-41.0);
-    float shaft=boxRound(vec2(u,ax-80.0),vec2(6.0,25.0),3.0);
-    float key=boxRound(vec2(u,ax-105.0),vec2(20.0,11.0),9.0);
-    float brass=.70+.2*cos(.16*u)+.1*sin(.35*ax);
-    c=mix(c,brass*vec3(1.0,.865,.62),fillAt(min(shaft,key)));
-    float nut=length(r);
-    c=mix(c,vec3(.94,.84,.65)*(.8+.19*sin(.58*nut)),fillAt(nut-13.0));
-    c=mix(c,vec3(.32,.23,.18),fillAt(nut-7.4));
+  // Project the head from the nut, with the same cross-neck direction
+  // as the frets. Its tip recedes by about five degrees, away from us.
+  float nutX=uNeck.x+1425.38*(1.0-1.0/m);
+  float shear=.00095*(nutX-260.0)-.23;
+  float dx=(p.x-nutX+8.0*shear-shear*y)*m;
+  if(dx<4.0 && dx> -315.0 && abs(y)<162.0) {
+    float u=dx/(.965-.085*shear*m);
+    vec2 h=vec2(u,y-.085*u)/(1.0+.00021*u);
+    float ax=abs(h.y);
+    float nearSide=smoothstep(-1.0,1.0,h.y);
+    float width=44.0+25.0*smoothstep(0.0,76.0,-h.x)
+                +4.0*smoothstep(185.0,285.0,-h.x);
+    float edge=boxRound(h+vec2(151.0,0.0),vec2(153.0,width),17.0);
+    float side=boxRound(h+vec2(148.0,-11.0),vec2(151.0,width),17.0);
+    // Behind the plate, three tuning machines on each side.
+    float peg=clamp(floor((-h.x-70.0)/74.0+.5),0.0,2.0);
+    float along=h.x+70.0+74.0*peg;
+    float keyY=abs(h.y-7.5);
+    float shaft=boxRound(vec2(along,keyY-78.0),vec2(5.1,24.0),3.0);
+    vec3 alloy=vec3(1.0,.875,.655);
+    float gleam=.49+.47*exp(-sq((along+1.6)/1.9))+.16*cos(.73*along);
+    c=mix(c,alloy*gleam,fillAt(shaft));
+    vec2 key=vec2(along,keyY-103.0)/( .92+.12*nearSide );
+    float button=boxRound(key,vec2(19.0,10.5),8.0);
+    float light=.67+.16*cos(.13*key.x)+.16*cos(.27*key.y)
+                -.012*(h.y<0.0 ? -key.y : key.y);
+    c=mix(c,alloy*(light+.13*exp(-abs(button+2.0))),fillAt(button));
+    c=mix(c,vec3(.17,.088,.058)+.06*exp(-abs(side+2.0)),fillAt(side));
+    float grain=.014*sin(.068*h.x+.84*h.y+.72*sin(.027*h.x))+.024*cos(.157*h.y);
+    vec3 wood=vec3(.247,.129,.087)+grain+.09*exp(-sq((h.y+48.0)/57.0));
+    wood=mix(wood,vec3(.79,.565,.307),.81*fillAt(abs(edge+4.0)-1.4));
+    c=mix(c,wood,fillAt(edge));
+    float emblem=abs(h.x+263.0)*.62+ax;
+    c=mix(c,vec3(.94,.81,.56),fillAt(abs(emblem-13.0)-2.5));
+    float post=length(vec2(along,ax-40.0));
+    c=mix(c,alloy*(.73+.21*sin(.72*post)-.011*along),fillAt(post-11.2));
+    c=mix(c,vec3(.226,.167,.125),fillAt(post-6.8));
     for(int i=0;i<3;i++){
       float k=float(i);
-      float line=capsule(vec2(head,ax),vec2(0.0,34.0-13.6*k),
-                         vec2(-61.0-74.0*k,41.0),1.1,1.5);
-      c=mix(c,vec3(.94,.87,.77),fillAt(line));
+      float line=capsule(vec2(h.x,ax),vec2(0.0,34.0-13.6*k),
+                         vec2(-70.0-74.0*k,37.0),.7+.35*nearSide,1.18);
+      c=mix(c,vec3(.94,.9,.81),fillAt(line));
     }
-    float emblem=abs(head+260.0)*.62+ax;
-    c=mix(c,vec3(.94,.81,.56),fillAt(abs(emblem-15.0)-3.0));
+    c=mix(c,alloy*(.82-.048*along),fillAt(post-4.1));
   }
   if(face>869.0 && face<1920.0 && abs(y)<405.0) {
     float d=bodyEdge(q);
