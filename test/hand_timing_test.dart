@@ -55,10 +55,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(hand().pose.contactDepth(1),lessThan(.01));
     expect(hand().pose.contactDepth(3),1);
-    await tester.pump(const Duration(milliseconds: 140));
-    // At 1690 ms the incoming attack still has 5 ms left.
-    expect(hand().pose.contactDepth(1),inExclusiveRange(0,.01));
-    await tester.pump(const Duration(milliseconds: 10));
+    // At 1570 ms the old finger is free, even though the next one
+    // is still travelling. Its original 1695 ms landing is unchanged.
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(hand().pose.contactDepth(1),0);
+    expect(hand().pose.contactDepth(2),lessThan(1));
+    await tester.pump(const Duration(milliseconds: 130));
     expect(hand().pose.contactDepth(1),0);
     expect(hand().pose.contactDepth(2),1);
     await tester.pumpWidget(const SizedBox());

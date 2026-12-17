@@ -158,6 +158,7 @@ class FrettingHand extends StatefulWidget {
   final double glow;
   final Duration duration;
   final double releaseProgress;
+  final (HandPose, double)? previous;
   final double zoom;
   const FrettingHand({
     super.key,
@@ -165,6 +166,7 @@ class FrettingHand extends StatefulWidget {
     required this.glow,
     required this.duration,
     this.releaseProgress = 0,
+    this.previous,
     this.zoom = 1,
   });
 
@@ -176,15 +178,26 @@ class _FrettingHandState extends State<FrettingHand> with SingleTickerProviderSt
   late final AnimationController _attack;
   late HandPose _from;
 
-  HandPose _display(FrettingHand frame) => HandPose.blend(
-      _from, frame.target.release(frame.releaseProgress), _attack.value);
+  double _releaseFloor = 0;
+
+  HandPose _display(FrettingHand frame) {
+    final target = frame.target.release(frame.releaseProgress);
+    if (_attack.isCompleted) return target;
+    final previous = frame.previous;
+    final progress = previous != null && previous.$1 == _from
+        ? math.max(previous.$2, _releaseFloor) : _releaseFloor;
+    return HandPose.blend(_from.release(progress),target,_attack.value);
+  }
 
   @override
   void didUpdateWidget(FrettingHand oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.target == widget.target) return;
-    // Capture the partly lifted finger, even on a fast interruption.
-    _from = _display(oldWidget);
+    // Keep an uninterrupted release on its own clock. On a seek or an
+    // interrupted attack, resume instead from the displayed joint positions.
+    final continuous = _attack.isCompleted && widget.previous?.$1 == oldWidget.target;
+    _from = continuous ? oldWidget.target : _display(oldWidget);
+    _releaseFloor = continuous ? oldWidget.releaseProgress : 0;
     _attack.duration = widget.duration;
     if (widget.duration == Duration.zero || MediaQuery.disableAnimationsOf(context)) {
       _attack.value = 1;
