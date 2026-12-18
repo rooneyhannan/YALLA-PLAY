@@ -1,0 +1,165 @@
+"""The Yalla Studio's YouTube helper: gives the sound of a YouTube video.
+
+The Studio is a static page, and a browser may not fetch a video's sound
+from YouTube itself. This small server does, with yt-dlp: GET
+/audio?v=<video id> downloads the best audio-only stream (AAC in M4A where
+there is one, which every browser decodes) into a temporary folder, sends
+it, and deletes it right away. Nothing is kept.
+
+Only the Yalla pages may call it (CORS), videos longer than MAX_SECONDS
+are refused, and at most MAX_AT_ONCE downloads run at the same time.
+"""
+
+import json
+import os
+import re
+import shutil
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+MAX_SECONDS = 15 * 60
+MAX_BYTES = 40 * 1024 * 1024
+MAX_AT_ONCE = 2
+ORIGINS = tuple(
+    o.strip()
+    for o in os.environ.get(
+        "ALLOWED_ORIGINS",
+        "https://rooneyhannan.github.io,http://localhost:8765",
+    ).split(",")
+    if o.strip()
+)
+TYPES = {"m4a": "audio/mp4", "mp4": "audio/mp4", "webm": "audio/webm", "opus": "audio/ogg", "mp3": "audio/mpeg"}
+
+slots = threading.BoundedSemaphore(MAX_AT_ONCE)
+
+
+class Refused(Exception):
+    """A request the server will not serve, with the status and a German reason for the Studio."""
+
+    def __init__(self, status, reason):
+        super().__init__(reason)
+        self.status = status
+        self.reason = reason
+
+
+def download(video_id, folder):
+    """Downloads the sound of [video_id] into [folder]; returns the file's path."""
+    import yt_dlp  # imported here so that the tests need no yt-dlp
+
+    def too_long(info, *, incomplete=False):
+        duration = info.get("duration")
+        if info.get("is_live"):
+            return "live"
+        if duration and duration > MAX_SECONDS:
+            return "too long"
+        return None
+
+    options = {
+        "format": "bestaudio[ext=m4a]/bestaudio",
+        "outtmpl": os.path.join(folder, "audio.%(ext)s"),
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "max_filesize": MAX_BYTES,
+        "match_filter": too_long,
+        "cachedir": False,
+    }
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
+    except yt_dlp.utils.DownloadError as error:
+        text = str(error)
+        if "Private video" in text or "unavailable" in text.lower():
+            raise Refused(404, "Dieses Video gibt es nicht oder es ist privat.")
+        if "Sign in to confirm" in text or "bot" in text:
+            raise Refused(503, "YouTube lässt den Server gerade nicht herunterladen. Bitte später noch einmal versuchen.")
+        if "age" in text.lower():
+            raise Refused(403, "Dieses Video ist altersbeschränkt und lässt sich nicht holen.")
+        raise Refused(502, "YouTube hat den Ton nicht herausgegeben: " + text.splitlines()[0][:200])
+    files = [f for f in os.listdir(folder) if f.startswith("audio.") and not f.endswith(".part")]
+    if not files:
+        raise Refused(413, f"Das Video ist zu lang (höchstens {MAX_SECONDS // 60} Minuten) oder ein Livestream.")
+    return os.path.join(folder, files[0])
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "YallaYouTube/1"
+    # Replaced in tests.
+    fetch = staticmethod(download)
+
+    def cors(self):
+        origin = self.headers.get("Origin")
+        if origin in ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+
+    def answer(self, status, body):
+        data = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.cors()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.cors()
+        self.send_header("Access-Control-Allow-Methods", "GET")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path in ("/", "/health"):
+            return self.answer(200, {"ok": True})
+        if url.path != "/audio":
+            return self.answer(404, {"error": "Unbekannte Adresse."})
+        origin = self.headers.get("Origin")
+        if origin is not None and origin not in ORIGINS:
+            return self.answer(403, {"error": "Nur für Yalla Studio."})
+        video_id = (parse_qs(url.query).get("v") or [""])[0]
+        if not VIDEO_ID.match(video_id):
+            return self.answer(400, {"error": "Das ist keine YouTube-Video-ID."})
+        if not slots.acquire(timeout=60):
+            return self.answer(429, {"error": "Gerade holt der Server schon andere Songs. Bitte gleich noch einmal."})
+        folder = tempfile.mkdtemp(prefix="yalla-")
+        try:
+            try:
+                path = self.fetch(video_id, folder)
+            except Refused as refused:
+                return self.answer(refused.status, {"error": refused.reason})
+            size = os.path.getsize(path)
+            self.send_response(200)
+            self.cors()
+            self.send_header("Content-Type", TYPES.get(path.rsplit(".", 1)[-1], "application/octet-stream"))
+            self.send_header("Content-Length", str(size))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            with open(path, "rb") as audio:
+                shutil.copyfileobj(audio, self.wfile)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            # The sound is sent (or could not be): nothing stays on the server.
+            shutil.rmtree(folder, ignore_errors=True)
+            slots.release()
+
+    def log_message(self, format, *args):
+        # Logs the request without the video asked for.
+        print(f"{self.command} {urlparse(self.path).path} {args[1] if len(args) > 1 else ''}", flush=True)
+
+
+def main():
+    port = int(os.environ.get("PORT", "8080"))
+    print(f"Yalla YouTube helper on port {port}", flush=True)
+    ThreadingHTTPServer(("", port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -3,7 +3,7 @@
 import {
   BACKING_GUITARS, BACKING_RHYTHMS, CHORD_QUALITIES, DEFAULT_BACKING, ROOT_NAMES, appSongIds, backingOf, assignFingers, chartNotes, fingerTab, chordName, chordTones, detectTempo, findMaqam, fromJson,
   hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks,
-  SONG_PAGE, songOfVideo, startOf, withSong, youtubeId,
+  SONG_PAGE, audioUrl, songOfVideo, startOf, withSong, youtubeId,
 } from './transcribe.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
@@ -387,7 +387,6 @@ const recExtension = (type) => (type.includes('mp4') ? 'm4a' : type.includes('og
 const recording = () => rec.recorder?.state === 'recording';
 
 $('record').addEventListener('click', async () => {
-  fromVideo = null;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     return alert('Dein Browser kann hier nicht aufnehmen. Nimm Chrome, Edge, Firefox oder Safari in aktueller Version.');
   }
@@ -566,10 +565,9 @@ $('rec-convert').addEventListener('click', () => {
   $('rec-audio').pause();
   rec.converted = true;
   const file = new File([rec.blob], `Aufnahme.${recExtension(rec.blob.type)}`, { type: rec.blob.type });
-  const video = fromVideo;
   closeRecorder();
-  // Recorded here: the guitar alone, or a YouTube video played aloud, a whole song.
-  openAudio(file, video ? { asked: true, mode: 'song', meta: video } : { asked: true, mode: 'single' });
+  // Recorded here: the guitar alone.
+  openAudio(file, { asked: true, mode: 'single' });
 });
 $('rec-close').addEventListener('click', () => {
   if (recording() || (rec.blob && !rec.converted)) {
@@ -579,7 +577,6 @@ $('rec-close').addEventListener('click', () => {
 });
 
 function closeRecorder() {
-  fromVideo = null;
   stopCountdown();
   if (recording()) {
     rec.recorder.onstop = null;
@@ -1897,30 +1894,22 @@ addEventListener('beforeunload', (e) => {
 
 // ---------------------------------------------------------------- YouTube
 
-// A song from YouTube: the video plays here, embedded, and the Studio
-// records what this tab plays (the browser asks to share the tab with its
-// sound). Nothing is downloaded from YouTube. Where a tab cannot be shared
-// (phones, Safari), the microphone records the video played aloud.
-const yt = { id: null, stream: null, recorder: null, chunks: [], since: 0, clock: null };
-/** Title, artist and id of the video the microphone is recording, if it is. */
-let fromVideo = null;
-const canShareTab = () => Boolean(navigator.mediaDevices?.getDisplayMedia) && window.MediaRecorder &&
-  !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+// A song from YouTube: the link's video plays here, embedded, and the
+// Studio fetches its sound from its helper (server/), which downloads it,
+// sends it and deletes it at once. It is then read like an audio file.
+const yt = { id: null, fetching: null };
 
 $('open-youtube').addEventListener('click', () => showYoutube(true));
 $('yt-close').addEventListener('click', () => showYoutube(false));
-$('yt-form').addEventListener('submit', (e) => {
+$('yt-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  loadVideo($('yt-link').value);
+  if (await loadVideo($('yt-link').value)) getAudio();
 });
-$('yt-capture').addEventListener('click', () => (yt.recorder?.state === 'recording' ? stopCapture() : startCapture()));
-$('yt-mic').addEventListener('click', () => {
-  $('record').click();
-  fromVideo = videoMeta();
-});
+$('yt-get').addEventListener('click', () => getAudio());
+$('cancel').addEventListener('click', () => yt.fetching?.abort());
 
 function showYoutube(shown) {
-  if (!shown && yt.recorder?.state === 'recording') stopCapture();
+  if (!shown) yt.fetching?.abort();
   $('youtube').hidden = !shown;
   document.body.classList.toggle('starting', shown);
   if (shown) {
@@ -1936,27 +1925,25 @@ function ytError(text) {
   $('yt-error').hidden = !text;
 }
 
-/** Embeds the video [link] names and fills in its title and artist. */
+/** Embeds the video [link] names and fills in its title and artist; false when it names none. */
 async function loadVideo(link) {
   const id = youtubeId(link);
-  if (!id) return ytError('Das ist kein YouTube-Link. Kopiere die Adresse des Videos (youtube.com/watch?v=… oder youtu.be/…) und füge sie hier ein.');
+  if (!id) {
+    ytError('Das ist kein YouTube-Link. Kopiere die Adresse des Videos (youtube.com/watch?v=… oder youtu.be/…) und füge sie hier ein.');
+    return false;
+  }
   ytError('');
-  if (yt.recorder?.state === 'recording') stopCapture();
+  if (yt.id === id) return true;
+  yt.fetching?.abort();
   yt.id = id;
-  $('yt-frame').src = `https://www.youtube-nocookie.com/embed/${id}?enablejsapi=1&playsinline=1&rel=0&origin=${encodeURIComponent(location.origin)}`;
+  $('yt-frame').src = `https://www.youtube-nocookie.com/embed/${id}?playsinline=1&rel=0`;
   $('yt-video').hidden = false;
-  $('yt-tab').hidden = !canShareTab();
-  $('yt-mic-way').hidden = canShareTab();
   $('yt-title').value = $('yt-artist').value = '';
-  setYtState('Bereit');
+  $('yt-state').textContent = '';
   try {
     const watch = `https://www.youtube.com/watch?v=${id}`;
     const response = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watch)}`);
-    if (yt.id !== id) return;
-    if (response.status === 401 || response.status === 403) {
-      return ytError('Dieses Video darf nur auf YouTube selbst laufen, nicht eingebettet. Nimm ein anderes Video desselben Songs, oder spiel es auf YouTube ab und nimm es mit 🎙 Aufnehmen auf.');
-    }
-    if (!response.ok) return ytError('Dieses Video gibt es nicht oder es ist privat.');
+    if (yt.id !== id || !response.ok) return true;
     const info = await response.json();
     const song = songOfVideo(info.title, info.author_name);
     if (!$('yt-title').value) $('yt-title').value = song.title;
@@ -1964,6 +1951,7 @@ async function loadVideo(link) {
   } catch {
     // Offline or blocked: the title is typed in by hand.
   }
+  return true;
 }
 
 /** The song's title, artist and file id, as typed in or found. */
@@ -1977,73 +1965,47 @@ function videoMeta() {
   };
 }
 
-/** Sends the embedded player a command, such as playVideo. */
-function ytCommand(func) {
-  $('yt-frame').contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*');
-}
-
-function setYtState(text, error = false) {
-  $('yt-state').textContent = text;
-  $('yt-state').classList.toggle('error', error);
-}
-
-async function startCapture() {
+/** Fetches the video's sound from the helper and reads it as a whole song. */
+async function getAudio() {
+  if (!yt.id || yt.fetching) return;
   if (state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
-  let stream;
+  const id = yt.id;
+  const fetching = (yt.fetching = new AbortController());
+  // A sleeping server takes about a minute to wake; a long song a little more to come.
+  const timeout = setTimeout(() => fetching.abort('timeout'), 180_000);
+  ytError('');
+  $('yt-get').disabled = true;
+  $('yt-state').textContent = 'Hole den Ton …';
+  showProgress('Hole den Ton von YouTube … (schläft der Server, dauert es beim ersten Mal etwa eine Minute)', 0.02);
+  let file;
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({
-      video: true,
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude', systemAudio: 'include',
-    });
+    const response = await fetch(audioUrl(id, { search: location.search }), { signal: fetching.signal });
+    if (!response.ok) {
+      let reason = '';
+      try { reason = (await response.json()).error; } catch { /* not JSON */ }
+      throw new Error(reason || `Der Server antwortet mit ${response.status}.`);
+    }
+    const blob = await response.blob();
+    const meta = videoMeta();
+    const type = blob.type || 'audio/mp4';
+    file = new File([blob], `${meta.title || 'YouTube'}.${type.includes('webm') ? 'webm' : 'm4a'}`, { type });
+    $('yt-state').textContent = `Geholt · ${(blob.size / 1e6).toFixed(1)} MB`;
+    yt.fetching = null;
+    hideProgress();
+    await openAudio(file, { asked: true, mode: 'song', meta });
   } catch (error) {
-    return setYtState(error.name === 'NotAllowedError' ? 'Nicht geteilt. Noch einmal auf ● drücken und diesen Tab teilen.'
-      : 'Teilen geht hier nicht: ' + (error.message ?? error), true);
+    hideProgress();
+    const aborted = fetching.signal.aborted;
+    const text = !aborted
+      ? (error instanceof TypeError ? 'Der Server ist nicht erreichbar. Bitte gleich noch einmal versuchen.' : error.message)
+      : fetching.signal.reason === 'timeout' ? 'Der Server hat zu lange gebraucht. Bitte noch einmal versuchen.' : '';
+    ytError(text);
+    $('yt-state').textContent = aborted && !text ? 'Abgebrochen' : '';
+  } finally {
+    clearTimeout(timeout);
+    if (yt.fetching === fetching) yt.fetching = null;
+    $('yt-get').disabled = false;
   }
-  const audio = stream.getAudioTracks();
-  if (!audio.length) {
-    stream.getTracks().forEach((track) => track.stop());
-    return setYtState('Ohne Ton geteilt. Noch einmal, und dabei „Tab-Audio teilen“ anhaken.', true);
-  }
-  yt.stream = stream;
-  const type = recFormat();
-  yt.recorder = new MediaRecorder(new MediaStream(audio), type ? { mimeType: type } : {});
-  yt.chunks = [];
-  yt.recorder.ondataavailable = (e) => { if (e.data.size) yt.chunks.push(e.data); };
-  yt.recorder.onstop = finishCapture;
-  // Sharing stopped in the browser's own bar ends the recording too.
-  for (const track of stream.getTracks()) track.addEventListener('ended', stopCapture);
-  yt.recorder.start(1000);
-  yt.since = Date.now();
-  yt.clock = setInterval(() => {
-    const seconds = Math.round((Date.now() - yt.since) / 1000);
-    $('yt-time').textContent = clock(seconds);
-    if (seconds >= MAX_SECONDS) stopCapture();
-  }, 250);
-  $('yt-capture').textContent = '■ Stopp';
-  $('yt-capture').classList.add('on');
-  setYtState('Schneide mit …');
-  ytCommand('playVideo');
-}
-
-function stopCapture() {
-  if (yt.recorder?.state === 'recording') yt.recorder.stop();
-  ytCommand('pauseVideo');
-}
-
-function finishCapture() {
-  clearInterval(yt.clock);
-  yt.stream?.getTracks().forEach((track) => track.stop());
-  yt.stream = null;
-  $('yt-capture').textContent = '● Ton mitschneiden';
-  $('yt-capture').classList.remove('on');
-  const blob = new Blob(yt.chunks, { type: yt.recorder.mimeType || 'audio/webm' });
-  yt.chunks = [];
-  if (!blob.size) return setYtState('Es kam kein Ton an. Lief das Video? Noch einmal versuchen.', true);
-  setYtState(`Mitgeschnitten · ${$('yt-time').textContent} min`);
-  const meta = videoMeta();
-  const file = new File([blob], `${meta.title || 'YouTube'}.${recExtension(blob.type)}`, { type: blob.type });
-  openAudio(file, { asked: true, mode: 'song', meta });
 }
 
 // Last, once every button has its handler.

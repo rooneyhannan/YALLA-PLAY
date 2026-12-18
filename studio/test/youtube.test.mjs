@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { songOfVideo, youtubeId } from '../transcribe.js';
+import { AUDIO_SERVER, audioUrl, songOfVideo, youtubeId } from '../transcribe.js';
 
 const ID = 'dQw4w9WgXcQ';
 
@@ -49,4 +49,12 @@ test('without a dash the channel is the artist', () => {
   // A bracket that is part of the name stays.
   assert.deepEqual(songOfVideo('Hallelujah (Leonard Cohen cover)', 'Someone'), { title: 'Hallelujah (Leonard Cohen cover)', artist: 'Someone' });
   assert.deepEqual(songOfVideo('', ''), { title: '', artist: '' });
+});
+
+test('the sound is fetched from the helper, another one only when asked', () => {
+  assert.equal(audioUrl(ID), `${AUDIO_SERVER}/audio?v=${ID}`);
+  assert.equal(audioUrl(ID, { search: '?start=youtube&server=http://localhost:8099/' }), `http://localhost:8099/audio?v=${ID}`);
+  assert.equal(audioUrl(ID, { search: '?server=javascript:alert(1)' }), `${AUDIO_SERVER}/audio?v=${ID}`);
+  assert.equal(audioUrl(ID, { server: 'https://example.org' }), `https://example.org/audio?v=${ID}`);
+  assert.match(AUDIO_SERVER, /^https:\/\//);
 });

@@ -94,13 +94,14 @@ app's `StudioStart`, `lib/features/song_library/data/studio_link.dart`).
 **▶ YouTube-Link** takes a video's address (watch, youtu.be, shorts, embed, live, or the bare id:
 `youtubeId`) and plays the video embedded (`youtube-nocookie.com`). Title and artist come from YouTube's
 oEmbed (`songOfVideo`: „Artist - Title (Official Video)“ gives both, without the noise in brackets; else
-the channel is the artist) and can be corrected. Nothing is downloaded from YouTube, which neither the
-browser nor YouTube's terms allow: **● Ton mitschneiden** asks the browser to share this tab with its
-sound (`getDisplayMedia`, Chrome and Edge on a computer), starts the video and records what the tab
-plays until **■ Stopp** (or the sharing ends, or 15 minutes). The recording then goes on as an audio
-file read as *Ganzer Song*, with the video's title and artist. Where a tab cannot be shared (phones,
-Safari, Firefox) the panel offers **🎙 Mit dem Mikrofon aufnehmen** instead: the video plays aloud and
-the recorder takes it, read as a whole song too.
+the channel is the artist) and can be corrected. Its sound comes from the Studio's helper in `server/`
+(`AUDIO_SERVER`, on Render.com, see `render.yaml`): `GET /audio?v=<id>` downloads the audio stream with
+yt-dlp (M4A/AAC where there is one, which every browser decodes), sends it and deletes it at once. The
+Studio reads it as *Ganzer Song*, with the video's title and artist. The helper answers only the Yalla
+pages (CORS), refuses videos over 15 minutes and livestreams, and runs two downloads at most at once.
+On Render's free plan it sleeps after 15 idle minutes, and the first song then takes about a minute.
+To try another helper, such as one running on this computer (`PORT=8099 python3 server/server.py`),
+open the Studio with `?server=http://localhost:8099`. Its tests: `python3 -m unittest discover -s server`.
 
 **🎼 Guitar Pro öffnen** (or dropping a file) reads a Guitar Pro 7/8 file (`.gp`: a ZIP archive with
 `Content/score.gpif`, XML) with `gpread.js`. A file with several guitar tracks asks which one.

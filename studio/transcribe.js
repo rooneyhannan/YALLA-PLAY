@@ -892,6 +892,20 @@ export function withSong(list, song) {
 
 // ---------------------------------------------------------------- YouTube
 
+/** The YouTube helper (server/ in this repository, on Render.com), which gives a video's sound. */
+export const AUDIO_SERVER = 'https://yalla-youtube.onrender.com';
+
+/**
+ * Where the sound of video [id] is fetched: from [server], or the server
+ * the page's query names with `?server=` (to try a helper running
+ * elsewhere, such as on this computer), or AUDIO_SERVER.
+ */
+export function audioUrl(id, { search = '', server = null } = {}) {
+  const asked = new URLSearchParams(search ?? '').get('server');
+  const base = (server ?? (/^https?:\/\/[^\s]+$/.test(asked ?? '') ? asked : AUDIO_SERVER)).replace(/\/+$/, '');
+  return `${base}/audio?v=${encodeURIComponent(id)}`;
+}
+
 /**
  * The id of the YouTube video that [link] names: a watch, short, embed,
  * live or youtu.be address (with or without https://, www., m. or music.),
