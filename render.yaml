@@ -1,0 +1,18 @@
+# Render.com blueprint for Yalla Studio's YouTube helper (server/).
+# Render → New → Blueprint → this repository creates it; every push to
+# main builds it anew, with the latest yt-dlp.
+services:
+  - type: web
+    name: yalla-youtube
+    runtime: docker
+    plan: free
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    healthCheckPath: /health
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - server/**
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://rooneyhannan.github.io

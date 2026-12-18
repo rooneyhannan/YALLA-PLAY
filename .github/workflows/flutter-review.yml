@@ -28,6 +28,8 @@ jobs:
       - run: flutter test
       - name: Yalla Studio tests
         run: node --test 'studio/test/*.test.mjs'
+      - name: YouTube helper tests
+        run: python3 -m unittest discover -s server
       - run: flutter test --dart-define=CAPTURE_PREVIEWS=true --update-goldens test/design_preview_test.dart
       - uses: actions/upload-artifact@v4
         with:
