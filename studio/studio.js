@@ -3,7 +3,7 @@
 import {
   BACKING_GUITARS, BACKING_RHYTHMS, CHORD_QUALITIES, DEFAULT_BACKING, ROOT_NAMES, appSongIds, backingOf, assignFingers, chartNotes, fingerTab, chordName, chordTones, detectTempo, findMaqam, fromJson,
   hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks,
-  SONG_PAGE, audioUrl, songOfVideo, startOf, withSong, youtubeId,
+  SONG_PAGE, audioUrl, songOfVideo, startOf, videoOf, withSong,
 } from './transcribe.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
@@ -109,7 +109,7 @@ function showStart(shown) {
 function startWith(way) {
   if (!way) return;
   if (way.name === 'record' && way.ready) return $('record').click();
-  if (way.name === 'youtube' && way.ready) return showYoutube(true);
+  if ((way.name === 'youtube' || way.name === 'instagram') && way.ready) return showYoutube(true, way.name);
   showStart(true);
   $('start-title').textContent = way.ready ? way.label : `${way.label}: kommt bald`;
   $('start-pick').hidden = !way.ready;
@@ -1894,10 +1894,13 @@ addEventListener('beforeunload', (e) => {
 
 // ---------------------------------------------------------------- YouTube
 
-// A song from YouTube: the link's video plays here, embedded, and the
-// Studio fetches its sound from its helper (server/), which downloads it,
-// sends it and deletes it at once. It is then read like an audio file.
-const yt = { id: null, fetching: null };
+// A song from YouTube or an Instagram reel: the link's video plays here,
+// embedded, and the Studio fetches its sound from its helper (server/),
+// which downloads it, sends it and deletes it at once. It is then read
+// like an audio file: a whole song, or one instrument alone (a reel of
+// someone playing the guitar).
+const yt = { id: null, site: 'youtube', fetching: null };
+const SITE = { youtube: 'YouTube', instagram: 'Instagram' };
 
 $('open-youtube').addEventListener('click', () => showYoutube(true));
 $('yt-close').addEventListener('click', () => showYoutube(false));
@@ -1908,7 +1911,8 @@ $('yt-form').addEventListener('submit', async (e) => {
 $('yt-get').addEventListener('click', () => getAudio());
 $('cancel').addEventListener('click', () => yt.fetching?.abort());
 
-function showYoutube(shown) {
+function showYoutube(shown, site = null) {
+  if (site) $('yt-link').placeholder = site === 'instagram' ? 'https://www.instagram.com/reel/…' : 'https://youtu.be/…';
   if (!shown) yt.fetching?.abort();
   $('youtube').hidden = !shown;
   document.body.classList.toggle('starting', shown);
@@ -1927,19 +1931,28 @@ function ytError(text) {
 
 /** Embeds the video [link] names and fills in its title and artist; false when it names none. */
 async function loadVideo(link) {
-  const id = youtubeId(link);
-  if (!id) {
-    ytError('Das ist kein YouTube-Link. Kopiere die Adresse des Videos (youtube.com/watch?v=… oder youtu.be/…) und füge sie hier ein.');
+  const video = videoOf(link);
+  if (!video) {
+    ytError('Das ist kein YouTube- oder Instagram-Link. Kopiere die Adresse des Videos (youtube.com/watch?v=…, youtu.be/… oder instagram.com/reel/…) und füge sie hier ein.');
     return false;
   }
   ytError('');
+  const { id, site } = video;
   if (yt.id === id) return true;
   yt.fetching?.abort();
-  yt.id = id;
-  $('yt-frame').src = `https://www.youtube-nocookie.com/embed/${id}?playsinline=1&rel=0`;
+  Object.assign(yt, { id, site });
+  $('yt-frame').src = site === 'instagram'
+    ? `https://www.instagram.com/reel/${id}/embed/`
+    : `https://www.youtube-nocookie.com/embed/${id}?playsinline=1&rel=0`;
+  $('yt-frame').title = `${SITE[site]}-Video`;
+  $('yt-frame').parentElement.classList.toggle('portrait', site === 'instagram');
   $('yt-video').hidden = false;
   $('yt-title').value = $('yt-artist').value = '';
   $('yt-state').textContent = '';
+  // A reel is mostly someone playing alone; a YouTube video mostly a whole song.
+  $('yt-mode').value = site === 'instagram' ? 'single' : 'song';
+  // Instagram tells no title without an account: it is typed in.
+  if (site === 'instagram') return true;
   try {
     const watch = `https://www.youtube.com/watch?v=${id}`;
     const response = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watch)}`);
@@ -1961,7 +1974,7 @@ function videoMeta() {
   return {
     title,
     artist: $('yt-artist').value.trim(),
-    id: named !== 'song' ? named : `yt-${(yt.id ?? 'video').toLowerCase().replace(/_/g, '-')}`,
+    id: named !== 'song' ? named : `${yt.site === 'instagram' ? 'ig' : 'yt'}-${(yt.id ?? 'video').toLowerCase().replace(/_/g, '-')}`,
   };
 }
 
@@ -1969,17 +1982,17 @@ function videoMeta() {
 async function getAudio() {
   if (!yt.id || yt.fetching) return;
   if (state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
-  const id = yt.id;
+  const { id, site } = yt;
   const fetching = (yt.fetching = new AbortController());
   // A sleeping server takes about a minute to wake; a long song a little more to come.
   const timeout = setTimeout(() => fetching.abort('timeout'), 180_000);
   ytError('');
   $('yt-get').disabled = true;
   $('yt-state').textContent = 'Hole den Ton …';
-  showProgress('Hole den Ton von YouTube … (schläft der Server, dauert es beim ersten Mal etwa eine Minute)', 0.02);
+  showProgress(`Hole den Ton von ${SITE[site]} … (schläft der Server, dauert es beim ersten Mal etwa eine Minute)`, 0.02);
   let file;
   try {
-    const response = await fetch(audioUrl(id, { search: location.search }), { signal: fetching.signal });
+    const response = await fetch(audioUrl(id, { search: location.search, site }), { signal: fetching.signal });
     if (!response.ok) {
       let reason = '';
       try { reason = (await response.json()).error; } catch { /* not JSON */ }
@@ -1988,11 +2001,11 @@ async function getAudio() {
     const blob = await response.blob();
     const meta = videoMeta();
     const type = blob.type || 'audio/mp4';
-    file = new File([blob], `${meta.title || 'YouTube'}.${type.includes('webm') ? 'webm' : 'm4a'}`, { type });
+    file = new File([blob], `${meta.title || SITE[site]}.${type.includes('webm') ? 'webm' : 'm4a'}`, { type });
     $('yt-state').textContent = `Geholt · ${(blob.size / 1e6).toFixed(1)} MB`;
     yt.fetching = null;
     hideProgress();
-    await openAudio(file, { asked: true, mode: 'song', meta });
+    await openAudio(file, { asked: true, mode: $('yt-mode').value, meta });
   } catch (error) {
     hideProgress();
     const aborted = fetching.signal.aborted;

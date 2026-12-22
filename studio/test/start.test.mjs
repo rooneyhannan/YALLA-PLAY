@@ -21,7 +21,7 @@ test('without a known way in the Studio opens as it always did', () => {
 test('ways still to come are known, but not ready', () => {
   assert.equal(startOf('?start=youtube').ready, true);
   assert.equal(startOf('?start=score').ready, false);
-  assert.deepEqual(Object.keys(START_WAYS).filter((k) => START_WAYS[k].ready), ['record', 'audio', 'gp', 'json', 'youtube']);
+  assert.deepEqual(Object.keys(START_WAYS).filter((k) => START_WAYS[k].ready), ['record', 'audio', 'gp', 'json', 'youtube', 'instagram']);
 });
 
 test('the app offers the same ways the Studio knows', () => {

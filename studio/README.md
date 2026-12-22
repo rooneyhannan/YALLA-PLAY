@@ -86,8 +86,8 @@ in this browser; the app removes it with the bin on its card. A song for everyon
 **Opened from the app.** The plus button on the app's song page („أضف أغنية“) opens the Studio at
 `studio/?start=<way>`, and the Studio goes straight to that step (`startOf` in `transcribe.js`):
 `record` opens the recorder and the microphone; `audio`, `gp` and `json` ask for the file at once,
-or, since a browser opens a file dialog only on a tap, show one big button that does; `youtube` opens
-the YouTube panel. `score` (MusicXML/PDF) is known but not ready: the app shows it greyed out as coming
+or, since a browser opens a file dialog only on a tap, show one big button that does; `youtube` and
+`instagram` open the link panel. `score` (MusicXML/PDF) is known but not ready: the app shows it greyed out as coming
 soon, and a link to it says so. To offer it, make it `ready` in `START_WAYS` (and `available` in the
 app's `StudioStart`, `lib/features/song_library/data/studio_link.dart`).
 
@@ -102,6 +102,14 @@ pages (CORS), refuses videos over 15 minutes and livestreams, and runs two downl
 On Render's free plan it sleeps after 15 idle minutes, and the first song then takes about a minute.
 To try another helper, such as one running on this computer (`PORT=8099 python3 server/server.py`),
 open the Studio with `?server=http://localhost:8099`. Its tests: `python3 -m unittest discover -s server`.
+
+**Instagram reels** go through the same panel: a reel's address (`instagram.com/reel/…`, `/reels/`, `/p/`,
+`/tv/`, with `?igsh=` and the like: `instagramId`, both kinds by `videoOf`) plays as Instagram's embed, and
+the helper's `GET /audio?ig=<shortcode>` fetches its sound. Instagram gives no title without an account,
+so it is typed in, and the panel's „Was ist zu hören?“ starts at *Ein Instrument allein* (a reel is mostly
+someone playing alone; YouTube starts at *Ganzer Song*). Instagram often asks servers for a login: then
+the helper says so. With a cookies file of an Instagram account (Netscape format) as a Render secret file,
+named by the environment variable `COOKIES_FILE`, yt-dlp sends it along.
 
 **🎼 Guitar Pro öffnen** (or dropping a file) reads a Guitar Pro 7/8 file (`.gp`: a ZIP archive with
 `Content/score.gpif`, XML) with `gpread.js`. A file with several guitar tracks asks which one.

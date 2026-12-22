@@ -285,6 +285,7 @@ void main() {
       'studio/?start=gp',
       'studio/?start=json',
       'studio/?start=youtube',
+      'studio/?start=instagram',
     ]);
   });
 }

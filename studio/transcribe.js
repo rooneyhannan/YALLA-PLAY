@@ -864,6 +864,7 @@ export const START_WAYS = Object.freeze({
   gp: { ready: true, label: 'Guitar-Pro-Datei öffnen', input: 'open-gp' },
   json: { ready: true, label: 'Yalla-Song öffnen', input: 'open-json' },
   youtube: { ready: true, label: 'YouTube-Link' },
+  instagram: { ready: true, label: 'Instagram-Link' },
   score: { ready: false, label: 'Noten (MusicXML/PDF)' },
 });
 
@@ -892,18 +893,50 @@ export function withSong(list, song) {
 
 // ---------------------------------------------------------------- YouTube
 
-/** The YouTube helper (server/ in this repository, on Render.com), which gives a video's sound. */
+/** The helper (server/ in this repository, on Render.com), which gives the sound of a YouTube video or an Instagram reel. */
 export const AUDIO_SERVER = 'https://yalla-youtube.onrender.com';
 
 /**
- * Where the sound of video [id] is fetched: from [server], or the server
- * the page's query names with `?server=` (to try a helper running
- * elsewhere, such as on this computer), or AUDIO_SERVER.
+ * Where the sound of video [id] is fetched (a YouTube id, or with [site]
+ * 'instagram' a reel's shortcode): from [server], or the server the page's
+ * query names with `?server=` (to try a helper running elsewhere, such as
+ * on this computer), or AUDIO_SERVER.
  */
-export function audioUrl(id, { search = '', server = null } = {}) {
+export function audioUrl(id, { search = '', server = null, site = 'youtube' } = {}) {
   const asked = new URLSearchParams(search ?? '').get('server');
   const base = (server ?? (/^https?:\/\/[^\s]+$/.test(asked ?? '') ? asked : AUDIO_SERVER)).replace(/\/+$/, '');
-  return `${base}/audio?v=${encodeURIComponent(id)}`;
+  return `${base}/audio?${site === 'instagram' ? 'ig' : 'v'}=${encodeURIComponent(id)}`;
+}
+
+/**
+ * The shortcode of the Instagram reel or post that [link] names: an
+ * instagram.com/reel/…, /reels/…, /p/… or /tv/… address (also with a user
+ * name before it, with or without https://, www. or m., with ?igsh=… and
+ * the like), or instagr.am/p/…; null for anything else.
+ */
+export function instagramId(link) {
+  let url;
+  const text = String(link ?? '').trim();
+  try {
+    url = new URL(/^[a-z]+:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol)) return null;
+  const host = url.hostname.toLowerCase().replace(/^(www|m)\./, '');
+  if (host !== 'instagram.com' && host !== 'instagr.am') return null;
+  const path = url.pathname.split('/').filter(Boolean);
+  const at = path.findIndex((p) => ['reel', 'reels', 'p', 'tv'].includes(p));
+  const code = at >= 0 && at <= 1 ? path[at + 1] : null;
+  return code && /^[A-Za-z0-9_-]{5,64}$/.test(code) ? code : null;
+}
+
+/** The video a link names: {site: 'youtube' | 'instagram', id}, or null. */
+export function videoOf(link) {
+  const yt = youtubeId(link);
+  if (yt) return { site: 'youtube', id: yt };
+  const ig = instagramId(link);
+  return ig ? { site: 'instagram', id: ig } : null;
 }
 
 /**

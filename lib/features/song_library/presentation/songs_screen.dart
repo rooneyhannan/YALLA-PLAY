@@ -61,6 +61,11 @@ const _ways = {
     'رابط يوتيوب',
     'حوّل أغنية من يوتيوب إلى تاب',
   ),
+  StudioStart.instagram: (
+    Icons.photo_camera_outlined,
+    'رابط إنستغرام',
+    'حوّل مقطع ريلز من إنستغرام إلى تاب',
+  ),
   StudioStart.score: (
     Icons.description_outlined,
     'نوتة موسيقية',
