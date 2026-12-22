@@ -24,8 +24,13 @@ def gone(path, wait=2.0):
     return not os.path.exists(path)
 
 
-def fake_fetch(video_id, folder):
+def fake_fetch(video_id, folder, site="youtube"):
     folders.append(folder)
+    if site == "instagram":
+        path = os.path.join(folder, "audio.mp4")
+        with open(path, "wb") as f:
+            f.write(b"reel " + video_id.encode())
+        return path
     if video_id == "privateVid1":
         raise server.Refused(404, "Dieses Video gibt es nicht oder es ist privat.")
     path = os.path.join(folder, "audio.m4a")
@@ -79,6 +84,15 @@ class ServerTest(unittest.TestCase):
         status, headers, _ = self.get("/audio?v=dQw4w9WgXcQ", origin="https://evil.example")
         self.assertEqual(status, 403)
         self.assertNotIn("Access-Control-Allow-Origin", headers)
+
+    def test_an_instagram_reel(self):
+        status, headers, body = self.get("/audio?ig=C9xYz_Ab-12")
+        self.assertEqual((status, body), (200, b"reel C9xYz_Ab-12"))
+        self.assertEqual(headers["Content-Type"], "audio/mp4")
+        self.assertTrue(gone(folders[-1]))
+        for bad in ["", "abc", "../../etc", "a%20b%20c%20d"]:
+            status, _, _ = self.get("/audio?ig=" + bad)
+            self.assertEqual(status, 400, bad)
 
     def test_health(self):
         status, _, body = self.get("/health", origin=None)

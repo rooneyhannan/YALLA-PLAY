@@ -58,3 +58,25 @@ test('the sound is fetched from the helper, another one only when asked', () => 
   assert.equal(audioUrl(ID, { server: 'https://example.org' }), `https://example.org/audio?v=${ID}`);
   assert.match(AUDIO_SERVER, /^https:\/\//);
 });
+
+test('Instagram reels: the shortcode from every kind of link', async () => {
+  const { instagramId, videoOf, audioUrl: url } = await import('../transcribe.js');
+  const CODE = 'C9xYz_Ab-12';
+  for (const link of [
+    `https://www.instagram.com/reel/${CODE}/`,
+    `https://www.instagram.com/reel/${CODE}/?igsh=MWQ1ZGUxMzBkMA==`,
+    `https://instagram.com/reels/${CODE}`,
+    `instagram.com/p/${CODE}/?utm_source=ig_web_copy_link`,
+    `https://m.instagram.com/tv/${CODE}`,
+    `https://www.instagram.com/someone/reel/${CODE}/`,
+    `https://instagr.am/p/${CODE}/`,
+  ]) assert.equal(instagramId(link), CODE, link);
+  for (const link of ['', 'https://www.instagram.com/', 'https://www.instagram.com/someone/', `https://evil.example/reel/${CODE}`,
+    `https://instagram.com.evil.example/reel/${CODE}`, 'https://www.instagram.com/reel/a/', `javascript:instagram.com/reel/${CODE}`]) {
+    assert.equal(instagramId(link), null, link);
+  }
+  assert.deepEqual(videoOf(`https://www.instagram.com/reel/${CODE}/`), { site: 'instagram', id: CODE });
+  assert.deepEqual(videoOf('https://youtu.be/dQw4w9WgXcQ'), { site: 'youtube', id: 'dQw4w9WgXcQ' });
+  assert.equal(videoOf('hello'), null);
+  assert.equal(url(CODE, { site: 'instagram', server: 'http://x' }), `http://x/audio?ig=${CODE}`);
+});

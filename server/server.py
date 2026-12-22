@@ -1,10 +1,15 @@
-"""The Yalla Studio's YouTube helper: gives the sound of a YouTube video.
+"""The Yalla Studio's helper: gives the sound of a YouTube video or an Instagram reel.
 
 The Studio is a static page, and a browser may not fetch a video's sound
-from YouTube itself. This small server does, with yt-dlp: GET
-/audio?v=<video id> downloads the best audio-only stream (AAC in M4A where
-there is one, which every browser decodes) into a temporary folder, sends
-it, and deletes it right away. Nothing is kept.
+from YouTube or Instagram itself. This small server does, with yt-dlp: GET
+/audio?v=<YouTube video id> or /audio?ig=<Instagram shortcode> downloads the
+best audio-only stream (AAC in M4A where there is one, which every browser
+decodes) into a temporary folder, sends it, and deletes it right away.
+Nothing is kept.
+
+Instagram often asks a server for a login. If the environment variable
+COOKIES_FILE names a cookies file (Netscape format, e.g. a Render secret
+file), yt-dlp sends it along.
 
 Only the Yalla pages may call it (CORS), videos longer than MAX_SECONDS
 are refused, and at most MAX_AT_ONCE downloads run at the same time.
@@ -20,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+REEL_CODE = re.compile(r"^[A-Za-z0-9_-]{5,64}$")
 MAX_SECONDS = 15 * 60
 MAX_BYTES = 40 * 1024 * 1024
 MAX_AT_ONCE = 2
@@ -45,8 +51,9 @@ class Refused(Exception):
         self.reason = reason
 
 
-def download(video_id, folder):
-    """Downloads the sound of [video_id] into [folder]; returns the file's path."""
+def download(video_id, folder, site="youtube"):
+    """Downloads the sound of [video_id] (a YouTube id, or for site
+    "instagram" a reel's shortcode) into [folder]; returns the file's path."""
     import yt_dlp  # imported here so that the tests need no yt-dlp
 
     def too_long(info, *, incomplete=False):
@@ -58,7 +65,8 @@ def download(video_id, folder):
         return None
 
     options = {
-        "format": "bestaudio[ext=m4a]/bestaudio",
+        # A reel may come only as one video file with its sound: then that.
+        "format": "bestaudio[ext=m4a]/bestaudio/best[ext=mp4]/best",
         "outtmpl": os.path.join(folder, "audio.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
@@ -68,11 +76,24 @@ def download(video_id, folder):
         "match_filter": too_long,
         "cachedir": False,
     }
+    cookies = os.environ.get("COOKIES_FILE")
+    if cookies and os.path.exists(cookies):
+        # yt-dlp writes back to its cookie file: a copy, the secret stays as it is.
+        options["cookiefile"] = shutil.copy(cookies, os.path.join(folder, "cookies.txt"))
+    url = f"https://www.instagram.com/reel/{video_id}/" if site == "instagram" else f"https://www.youtube.com/watch?v={video_id}"
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
-            ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
+            ydl.download([url])
     except yt_dlp.utils.DownloadError as error:
         text = str(error)
+        if site == "instagram":
+            lower = text.lower()
+            if "login" in lower or "rate" in lower or "cookies" in lower:
+                raise Refused(503, "Instagram lässt den Server dieses Reel gerade nicht holen (es verlangt eine Anmeldung). "
+                                   "Bitte später noch einmal versuchen, oder das Reel als Datei speichern und mit „Audiodatei öffnen“ laden.")
+            if "not available" in lower or "unavailable" in lower or "private" in lower or "404" in lower:
+                raise Refused(404, "Dieses Reel gibt es nicht oder es ist privat.")
+            raise Refused(502, "Instagram hat den Ton nicht herausgegeben: " + text.splitlines()[0][:200])
         if "Private video" in text or "unavailable" in text.lower():
             raise Refused(404, "Dieses Video gibt es nicht oder es ist privat.")
         if "Sign in to confirm" in text or "bot" in text:
@@ -80,7 +101,7 @@ def download(video_id, folder):
         if "age" in text.lower():
             raise Refused(403, "Dieses Video ist altersbeschränkt und lässt sich nicht holen.")
         raise Refused(502, "YouTube hat den Ton nicht herausgegeben: " + text.splitlines()[0][:200])
-    files = [f for f in os.listdir(folder) if f.startswith("audio.") and not f.endswith(".part")]
+    files = [f for f in os.listdir(folder) if f.startswith("audio.") and not f.endswith((".part", ".ytdl"))]
     if not files:
         raise Refused(413, f"Das Video ist zu lang (höchstens {MAX_SECONDS // 60} Minuten) oder ein Livestream.")
     return os.path.join(folder, files[0])
@@ -123,15 +144,21 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin is not None and origin not in ORIGINS:
             return self.answer(403, {"error": "Nur für Yalla Studio."})
-        video_id = (parse_qs(url.query).get("v") or [""])[0]
-        if not VIDEO_ID.match(video_id):
-            return self.answer(400, {"error": "Das ist keine YouTube-Video-ID."})
+        query = parse_qs(url.query)
+        if "ig" in query:
+            site, video_id = "instagram", query["ig"][0]
+            if not REEL_CODE.match(video_id):
+                return self.answer(400, {"error": "Das ist kein Instagram-Reel."})
+        else:
+            site, video_id = "youtube", (query.get("v") or [""])[0]
+            if not VIDEO_ID.match(video_id):
+                return self.answer(400, {"error": "Das ist keine YouTube-Video-ID."})
         if not slots.acquire(timeout=60):
             return self.answer(429, {"error": "Gerade holt der Server schon andere Songs. Bitte gleich noch einmal."})
         folder = tempfile.mkdtemp(prefix="yalla-")
         try:
             try:
-                path = self.fetch(video_id, folder)
+                path = self.fetch(video_id, folder, site)
             except Refused as refused:
                 return self.answer(refused.status, {"error": refused.reason})
             size = os.path.getsize(path)

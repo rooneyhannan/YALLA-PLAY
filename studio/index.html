@@ -18,7 +18,7 @@
     <button id="record" class="button primary" title="Mit dem Mikrofon direkt hier aufnehmen">🎙 Aufnehmen</button>
     <label class="button" title="Eine Guitar-Pro-7/8-Datei (.gp) öffnen und in die Tabulatur der App umwandeln">🎼 Guitar Pro öffnen
       <input type="file" id="open-gp" accept=".gp" hidden></label>
-    <button id="open-youtube" class="button" title="Einen Song von YouTube holen: Link einfügen, das Studio holt den Ton und wandelt ihn um">▶ YouTube-Link</button>
+    <button id="open-youtube" class="button" title="Einen Song von YouTube oder ein Instagram-Reel holen: das Video läuft hier, das Studio holt seinen Ton">▶ YouTube-/Instagram-Link</button>
     <button id="open-app" class="button" title="Einen Song aus der Bibliothek der Yalla-Guitar-App öffnen, z. B. um seine Akkorde zu wählen">📚 Song aus der App</button>
     <label class="button">📄 JSON öffnen
       <input type="file" id="open-json" accept=".json,application/json" hidden></label>
@@ -42,22 +42,27 @@
 
 <section id="youtube" class="youtube" hidden>
   <form id="yt-form" class="yt-row">
-    <label class="grow">YouTube-Link <input id="yt-link" type="text" inputmode="url" spellcheck="false" placeholder="https://youtu.be/…" autocomplete="off"></label>
+    <label class="grow">YouTube- oder Instagram-Link <input id="yt-link" type="text" inputmode="url" spellcheck="false" placeholder="https://youtu.be/…" autocomplete="off"></label>
     <button id="yt-load" class="button primary">Laden</button>
     <button id="yt-close" type="button" class="button small">Schließen</button>
   </form>
   <p id="yt-error" class="hint error" hidden></p>
   <div id="yt-video" hidden>
-    <div class="yt-frame"><iframe id="yt-frame" title="YouTube-Video" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+    <div class="yt-frame"><iframe id="yt-frame" title="Video" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
     <div class="yt-row">
       <label class="grow">Titel <input id="yt-title" autocomplete="off"></label>
       <label class="grow">Interpret <input id="yt-artist" autocomplete="off"></label>
     </div>
     <div class="yt-row">
+      <label class="grow">Was ist zu hören? <select id="yt-mode">
+        <option value="single">Ein Instrument allein (z. B. Gitarre im Reel)</option>
+        <option value="song">Ganzer Song (Melodie heraushören)</option></select></label>
+    </div>
+    <div class="yt-row">
       <button id="yt-get" type="button" class="button primary">⬇ Ton holen und umwandeln</button>
       <span id="yt-state" class="hint"></span>
     </div>
-    <p class="hint">Das Studio holt den Ton des Videos über seinen Helfer-Server und wandelt ihn um wie eine Audiodatei (Ganzer Song). Auf dem Server wird er gleich danach gelöscht, im Studio bleibt er nur, solange die Seite offen ist. Schläft der Server gerade, dauert das erste Mal etwa eine Minute.</p>
+    <p class="hint">Das Studio holt den Ton des Videos über seinen Helfer-Server und wandelt ihn um wie eine Audiodatei. Auf dem Server wird er gleich danach gelöscht, im Studio bleibt er nur, solange die Seite offen ist. Schläft der Server gerade, dauert das erste Mal etwa eine Minute.</p>
   </div>
 </section>
 

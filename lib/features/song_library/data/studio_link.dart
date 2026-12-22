@@ -13,8 +13,12 @@ enum StudioStart {
   gp,
   json,
 
-  /// A YouTube link: the Studio plays the video and records its sound.
+  /// A YouTube link: the Studio plays the video and fetches its sound.
   youtube,
+
+  /// An Instagram reel's link: the same, for a reel (often someone playing
+  /// the guitar alone).
+  instagram,
 
   /// Sheet music, MusicXML or PDF. To come: the Studio reads `start=score`
   /// already and shows that it cannot yet; set [available] once it can.

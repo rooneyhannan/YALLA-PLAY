@@ -154,4 +154,5 @@ body.starting header .lead, body.starting header .actions, body.starting .drop {
 label.grow { flex: 1 1 220px; }
 label.grow input { width: 100%; }
 .yt-frame { position: relative; aspect-ratio: 16 / 9; max-width: 720px; width: 100%; }
+.yt-frame.portrait { aspect-ratio: 9 / 16; max-width: 360px; }
 .yt-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 10px; background: #000; }
