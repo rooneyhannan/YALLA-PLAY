@@ -88,3 +88,15 @@ test('a sung line: on the grid, legato, the upper voice of a choir taken', () =>
   const { notes } = writeSung(sung, { heard, beats, bars: 3, beatsPerBar: 4 });
   assert.deepEqual(notes.map((n) => [n.tick, n.midi, n.length]), [[0, 62, 4], [4, 64, 4], [8, 65, 8], [16, 62, 7], [32, 66, 7]]);
 });
+
+test('a tune over a backing: the line above the bass, on eighths', async () => {
+  const { leadLine } = await import('../sung.js');
+  const beats = Array.from({ length: 20 }, (_, i) => i * 0.5);
+  const notes = [];
+  // the tune: eighths, a little early or late as played
+  [62, 59, 60, 62, 59, 60, 62, 63].forEach((midi, k) => notes.push({ start: k * 0.25 + (k % 2 ? 0.03 : -0.02), duration: 0.22, midi, amplitude: 0.7 }));
+  // bass and a chord under it, louder
+  for (let k = 0; k < 4; k++) notes.push({ start: k * 0.5, duration: 0.45, midi: 43, amplitude: 0.9 }, { start: k * 0.5, duration: 0.3, midi: 50, amplitude: 0.6 });
+  const line = leadLine(notes, beats);
+  assert.deepEqual(line.map((n) => [n.tick, n.midi]), [[0, 62], [2, 59], [4, 60], [6, 62], [8, 59], [10, 60], [12, 62], [14, 63]]);
+});

@@ -7,7 +7,7 @@ import {
 } from './transcribe.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
-import { writeSung } from './sung.js';
+import { leadLine, writeSung } from './sung.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
 
@@ -147,7 +147,22 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null 
     const samples = await prepare(decoded);
     const title = meta?.title || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
     let detected, tempo, beatsPerBar = 4, part = '';
-    if (mode === 'song') {
+    if (mode === 'lead') {
+      // A tune over a backing (a guitar reel): the beat from the whole
+      // recording, then the highest line above the bass and chords, on it.
+      const analysis = await analyze(samples);
+      diagnose(false, `Analyse: ${analysis.bpm} BPM, ${analysis.beatsPerBar}/4, ${analysis.key.name}`);
+      beatsPerBar = analysis.beatsPerBar;
+      detected = await recognize(samples, 0, decoded.duration);
+      const down = Math.max(0, analysis.beats.findIndex((b) => b >= (analysis.bars[0]?.start ?? 0) - 0.05));
+      // A bar before the first downbeat, for notes leading into it.
+      const origin = down - beatsPerBar;
+      const melody = leadLine(detected, analysis.beats, { origin, ticksPerBeat: 4 });
+      const beat = analysis.beats[down + 1] - analysis.beats[down] || 60 / analysis.bpm;
+      tempo = { bpm: Math.round(600 / beat) / 10, offset: analysis.beats[down] - beatsPerBar * beat };
+      diagnose(false, `Melodie über der Begleitung: ${melody.length} Noten`);
+      state.song = { analysis, choice: 'lead', file: file.name, grid: tempo, melody, raw: null };
+    } else if (mode === 'song') {
       // A whole song: first its beat, bars, key and hook from the whole
       // recording, then the notes of the part chosen only.
       const analysis = await analyze(samples);
@@ -225,8 +240,9 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null 
     }
     diagnose(false, `${detected.length} Töne gehört`);
     state.detected = detected;
-    state.arrange = { mode, simplify: 0, transpose: 0 };
-    const melody = pickMelody(detected, mode);
+    // The tune over a backing is a melody read on the grid, as a whole song's.
+    state.arrange = { mode: mode === 'lead' ? 'song' : mode, simplify: 0, transpose: 0 };
+    const melody = pickMelody(detected, state.arrange.mode);
     if (!melody.length) throw new Error('In der Aufnahme wurden keine Gitarrennoten gefunden.');
     tempo ??= detectTempo(melody, { ticksPerBeat: 4 });
     state.meta = { id: meta?.id || slug(title), title, artist: meta?.artist ?? '', bpm: tempo.bpm, ticksPerBeat: 4, beatsPerBar };
@@ -1950,7 +1966,7 @@ async function loadVideo(link) {
   $('yt-title').value = $('yt-artist').value = '';
   $('yt-state').textContent = '';
   // A reel is mostly someone playing alone; a YouTube video mostly a whole song.
-  $('yt-mode').value = site === 'instagram' ? 'single' : 'song';
+  $('yt-mode').value = site === 'instagram' ? 'lead' : 'song';
   // Instagram tells no title without an account: it is typed in.
   if (site === 'instagram') return true;
   try {
