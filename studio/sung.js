@@ -104,3 +104,40 @@ export function writeSung(sung, { heard = [], beats, key = null, bars, beatsPerB
   const st = structure(rhythm.notes, { ...opts, unify: 1 });
   return { notes: st.notes, phrases: phrases.groups, rhythms: rhythm.groups, units: st.units, size: st.size };
 }
+
+/**
+ * The tune an instrument plays over a backing (a guitar reel with bass and
+ * chords under it): [{tick, midi, length}] on the beat grid from beat
+ * [origin] (a beat index, as beatAt counts) in [ticksPerBeat] steps.
+ * notes: Basic Pitch's [{start, duration, midi, amplitude}] (s); beats: the
+ * song's beat times. The backing lies below: notes under the tune's register
+ * (a fifth under where the upper fifth of the notes lies) go, then at each
+ * moment the highest note sounds (skyline). Onsets go to the nearest eighth,
+ * and to a sixteenth only where two notes would share an eighth.
+ */
+export function leadLine(notes, beats, { origin = 0, ticksPerBeat = 4, minAmp = 0.35 } = {}) {
+  const loud = notes.filter((n) => n.amplitude >= minAmp && n.duration >= 0.08).map((n) => n.midi).sort((a, b) => a - b);
+  if (!loud.length) return [];
+  const floor = loud[Math.floor(loud.length * 0.8)] - 7;
+  const line = skyline(notes.filter((n) => n.midi >= floor), { minAmp, merge: 0.03 });
+  const eighth = ticksPerBeat / 2, sixteenth = ticksPerBeat / 4;
+  const out = [];
+  for (const n of line) {
+    const p = beatAt(beats, n.start) - origin;
+    let tick = Math.round(p * 2) * eighth || 0;
+    const last = out[out.length - 1];
+    if (last && tick <= last.tick) {
+      tick = Math.round(p * 4) * sixteenth;
+      if (tick <= last.tick) continue;
+    }
+    if (tick < 0) continue;
+    const end = Math.round((beatAt(beats, n.start + n.duration) - origin) * 4) * sixteenth;
+    out.push({ tick, midi: n.midi, length: Math.max(sixteenth, end - tick) });
+  }
+  // Played legato: a note lasts to the next one when the gap is under a beat.
+  for (let i = 0; i + 1 < out.length; i++) {
+    const room = out[i + 1].tick - out[i].tick;
+    if (out[i].length > room || room - out[i].length < ticksPerBeat) out[i].length = room;
+  }
+  return out;
+}

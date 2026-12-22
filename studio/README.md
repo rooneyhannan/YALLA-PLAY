@@ -106,8 +106,13 @@ open the Studio with `?server=http://localhost:8099`. Its tests: `python3 -m uni
 **Instagram reels** go through the same panel: a reel's address (`instagram.com/reel/…`, `/reels/`, `/p/`,
 `/tv/`, with `?igsh=` and the like: `instagramId`, both kinds by `videoOf`) plays as Instagram's embed, and
 the helper's `GET /audio?ig=<shortcode>` fetches its sound. Instagram gives no title without an account,
-so it is typed in, and the panel's „Was ist zu hören?“ starts at *Ein Instrument allein* (a reel is mostly
-someone playing alone; YouTube starts at *Ganzer Song*). Instagram often asks servers for a login: then
+so it is typed in, and the panel's „Was ist zu hören?“ starts at *Melodie mit Begleitung* (YouTube starts at
+*Ganzer Song*). That mode (`lead`) is for a tune played over a backing, as in most guitar reels: the beat and
+bars come from the whole recording (as for a song), then `leadLine` (`sung.js`) takes the highest line above
+the bass and chords (notes a fifth or more under where the upper fifth of the notes lies go, then a skyline)
+and puts its onsets on the nearest eighth of the beats, on a sixteenth only where two would share an eighth.
+On the reel DeepFret was compared with, it finds 87 % of DeepFret's notes in order (the earlier *Ein Instrument
+allein* found 70 %). Instagram often asks servers for a login: then
 the helper says so. With a cookies file of an Instagram account (Netscape format) as a Render secret file,
 named by the environment variable `COOKIES_FILE`, yt-dlp sends it along.
 
