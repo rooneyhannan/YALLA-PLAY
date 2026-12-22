@@ -1822,6 +1822,9 @@ function pluck(midi) {
 
 function togglePlay() {
   if (state.playing) return stop();
+  // On an iPhone the silent switch mutes web audio unless the page says it
+  // plays music (Safari 17 and later).
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* not offered */ }
   const c = audioContext();
   c.resume();
   const speed = +$('speed').value;
@@ -1922,7 +1925,11 @@ $('open-youtube').addEventListener('click', () => showYoutube(true));
 $('yt-close').addEventListener('click', () => showYoutube(false));
 $('yt-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (await loadVideo($('yt-link').value)) getAudio();
+  // Only the video first: what is to be heard is chosen, then the sound fetched.
+  if (await loadVideo($('yt-link').value)) {
+    $('yt-video').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    $('yt-mode').focus();
+  }
 });
 $('yt-get').addEventListener('click', () => getAudio());
 $('cancel').addEventListener('click', () => yt.fetching?.abort());
