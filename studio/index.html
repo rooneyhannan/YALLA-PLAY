@@ -46,7 +46,6 @@
     <button id="yt-load" class="button primary">Laden</button>
     <button id="yt-close" type="button" class="button small">Schließen</button>
   </form>
-  <p id="yt-error" class="hint error" hidden></p>
   <div id="yt-video" hidden>
     <div class="yt-frame"><iframe id="yt-frame" title="Video" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
     <div class="yt-row">
@@ -55,7 +54,7 @@
     </div>
     <div class="yt-row">
       <label class="grow">Was ist zu hören? <select id="yt-mode">
-        <option value="lead">Melodie mit Begleitung oder mehrere Gitarren (z. B. Gitarren-Reel)</option>
+        <option value="lead">Melodie mit Begleitung / mehrere Gitarren</option>
         <option value="single">Ein Instrument ganz allein</option>
         <option value="song">Ganzer Song (Melodie heraushören)</option></select></label>
     </div>
@@ -63,8 +62,13 @@
       <button id="yt-get" type="button" class="button primary">⬇ Ton holen und umwandeln</button>
       <span id="yt-state" class="hint"></span>
     </div>
+    <div class="yt-row">
+      <label class="button small" title="Wenn der Server das Video nicht holen darf: das Reel als Bildschirmaufnahme oder Datei hier öffnen">📁 Stattdessen Video-/Audiodatei öffnen
+        <input type="file" id="yt-file" accept="audio/*,video/*,.m4a,.mp4,.mov,.mp3,.wav" hidden></label>
+    </div>
     <p class="hint">Das Studio holt den Ton des Videos über seinen Helfer-Server und wandelt ihn um wie eine Audiodatei. Auf dem Server wird er gleich danach gelöscht, im Studio bleibt er nur, solange die Seite offen ist. Schläft der Server gerade, dauert das erste Mal etwa eine Minute.</p>
   </div>
+  <p id="yt-error" class="hint error" hidden></p>
 </section>
 
 <section id="recorder" class="recorder" hidden>

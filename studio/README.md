@@ -112,9 +112,10 @@ bars come from the whole recording (as for a song), then `leadLine` (`sung.js`) 
 the bass and chords (notes a fifth or more under where the upper fifth of the notes lies go, then a skyline)
 and puts its onsets on the nearest eighth of the beats, on a sixteenth only where two would share an eighth.
 On the reel DeepFret was compared with, it finds 87 % of DeepFret's notes in order (the earlier *Ein Instrument
-allein* found 70 %). Instagram often asks servers for a login: then
-the helper says so. With a cookies file of an Instagram account (Netscape format) as a Render secret file,
-named by the environment variable `COOKIES_FILE`, yt-dlp sends it along.
+allein* found 70 %). Instagram often refuses servers (a login asked, or HTTP 429 „Too Many Requests“): then
+the helper says so, and *📁 Stattdessen Video-/Audiodatei öffnen* reads the reel saved or screen-recorded on
+the phone with the mode chosen. With a cookies file of an Instagram account (Netscape format) as a Render
+secret file named `cookies.txt` (or one named by the environment variable `COOKIES_FILE`), yt-dlp sends it along.
 
 **🎼 Guitar Pro öffnen** (or dropping a file) reads a Guitar Pro 7/8 file (`.gp`: a ZIP archive with
 `Content/score.gpif`, XML) with `gpread.js`. A file with several guitar tracks asks which one.

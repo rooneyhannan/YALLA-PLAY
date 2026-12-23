@@ -1932,6 +1932,16 @@ $('yt-form').addEventListener('submit', async (e) => {
   }
 });
 $('yt-get').addEventListener('click', () => getAudio());
+// When the server may not fetch the video, the reel saved or screen-recorded
+// on the phone is read the same way.
+$('yt-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
+  ytError('');
+  await openAudio(file, { asked: true, mode: $('yt-mode').value, meta: videoMeta() });
+});
 $('cancel').addEventListener('click', () => yt.fetching?.abort());
 
 function showYoutube(shown, site = null) {
