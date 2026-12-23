@@ -8,8 +8,8 @@ decodes) into a temporary folder, sends it, and deletes it right away.
 Nothing is kept.
 
 Instagram often asks a server for a login. If the environment variable
-COOKIES_FILE names a cookies file (Netscape format, e.g. a Render secret
-file), yt-dlp sends it along.
+COOKIES_FILE names a cookies file (Netscape format), or a Render secret
+file named cookies.txt exists (/etc/secrets/cookies.txt), yt-dlp sends it along.
 
 Only the Yalla pages may call it (CORS), videos longer than MAX_SECONDS
 are refused, and at most MAX_AT_ONCE downloads run at the same time.
@@ -76,7 +76,8 @@ def download(video_id, folder, site="youtube"):
         "match_filter": too_long,
         "cachedir": False,
     }
-    cookies = os.environ.get("COOKIES_FILE")
+    # Render puts a secret file under /etc/secrets: cookies.txt there is used without more setup.
+    cookies = os.environ.get("COOKIES_FILE") or "/etc/secrets/cookies.txt"
     if cookies and os.path.exists(cookies):
         # yt-dlp writes back to its cookie file: a copy, the secret stays as it is.
         options["cookiefile"] = shutil.copy(cookies, os.path.join(folder, "cookies.txt"))
@@ -88,9 +89,10 @@ def download(video_id, folder, site="youtube"):
         text = str(error)
         if site == "instagram":
             lower = text.lower()
-            if "login" in lower or "rate" in lower or "cookies" in lower:
-                raise Refused(503, "Instagram lässt den Server dieses Reel gerade nicht holen (es verlangt eine Anmeldung). "
-                                   "Bitte später noch einmal versuchen, oder das Reel als Datei speichern und mit „Audiodatei öffnen“ laden.")
+            if "login" in lower or "rate" in lower or "cookies" in lower or "429" in lower or "too many" in lower:
+                raise Refused(503, "Instagram lässt den Server gerade keine Reels holen (zu viele Anfragen oder Anmeldung verlangt). "
+                                   "Bitte später noch einmal versuchen, oder das Reel als Bildschirmaufnahme oder Datei mit "
+                                   "„Stattdessen Video-/Audiodatei öffnen“ laden.")
             if "not available" in lower or "unavailable" in lower or "private" in lower or "404" in lower:
                 raise Refused(404, "Dieses Reel gibt es nicht oder es ist privat.")
             raise Refused(502, "Instagram hat den Ton nicht herausgegeben: " + text.splitlines()[0][:200])

@@ -151,8 +151,10 @@ body.starting header .lead, body.starting header .actions, body.starting .drop {
 #yt-video p { margin: 0; }
 .yt-row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; }
 #yt-video .yt-row:last-of-type { align-items: center; }
-label.grow { flex: 1 1 220px; }
-label.grow input { width: 100%; }
+label.grow { flex: 1 1 220px; min-width: 0; }
+label.grow input, label.grow select { width: 100%; max-width: 100%; }
 .yt-frame { position: relative; aspect-ratio: 16 / 9; max-width: 720px; width: 100%; }
-.yt-frame.portrait { aspect-ratio: 9 / 16; max-width: 360px; }
+/* A reel stands upright; on a phone it stays inside the panel and leaves the controls below in view. */
+.yt-frame.portrait { aspect-ratio: 9 / 16; max-width: min(260px, 100%); justify-self: center; }
+.youtube, .youtube > * { min-width: 0; }
 .yt-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 10px; background: #000; }
