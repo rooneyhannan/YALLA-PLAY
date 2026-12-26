@@ -147,6 +147,43 @@ def download(video_id, folder, site="youtube"):
     return os.path.join(folder, files[0])
 
 
+# Some browsers and blockers do not let the Studio's page ask another server.
+# This page fetches the sound from its own server instead, and hands it to the
+# Studio's window that opened it; without one it offers the file.
+WINDOW = """<!doctype html>
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yalla Studio: Ton holen</title>
+<style>body{font:17px/1.5 system-ui,sans-serif;margin:2rem;max-width:32rem;background:#14110f;color:#f3ece4}a{color:#f0b35a}</style>
+<h1>Ton holen</h1><p id="say">Hole den Ton … Bitte dieses Fenster offen lassen.</p><p id="file" hidden></p>
+<script>
+const say = (text) => { document.getElementById('say').textContent = text; };
+const tell = (data, move) => { for (const to of ORIGINS) window.opener.postMessage({ yalla: 'sound', ...data }, to, move); };
+(async () => {
+  try {
+    const response = await fetch('/audio' + location.search);
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Der Server antwortet mit ' + response.status + '.');
+    const blob = await response.blob();
+    if (window.opener) {
+      tell({ type: blob.type, sound: await blob.arrayBuffer() });
+      say('Fertig. Du kannst dieses Fenster schließen und im Studio weitermachen.');
+      setTimeout(() => window.close(), 600);
+    }
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'yalla-ton.' + (blob.type.includes('webm') ? 'webm' : 'm4a');
+    link.textContent = 'Ton als Datei speichern';
+    document.getElementById('file').append(link);
+    document.getElementById('file').hidden = false;
+    if (!window.opener) say('Der Ton ist da. Speichere ihn und öffne die Datei im Studio mit „Stattdessen Video-/Audiodatei öffnen“.');
+  } catch (error) {
+    say(error.message);
+    if (window.opener) tell({ error: error.message });
+  }
+})();
+</script></html>
+"""
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "YallaYouTube/1"
     # Replaced in tests.
@@ -180,6 +217,14 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path in ("/", "/health"):
             return self.answer(200, {"ok": True})
+        if url.path == "/fenster":
+            data = WINDOW.replace("ORIGINS", json.dumps(ORIGINS)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return self.wfile.write(data)
         if url.path != "/audio":
             return self.answer(404, {"error": "Unbekannte Adresse."})
         origin = self.headers.get("Origin")

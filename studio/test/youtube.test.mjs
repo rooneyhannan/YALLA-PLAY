@@ -127,3 +127,12 @@ test('links as apps share them: words around, and Instagram\'s share link', () =
   assert.equal(audioUrl('share/BAbc_123x', { site: 'instagram' }), `${AUDIO_SERVER}/audio?share=BAbc_123x`);
   assert.equal(videoOf('https://www.instagram.com/reels/audio/123456/'), null);
 });
+
+test('a browser that forbids asking the helper is told apart from one that sleeps', async () => {
+  let clock = 0;
+  const now = () => (clock += 5000);
+  const say = (error) => () => Promise.reject(error);
+  await assert.rejects(awake(AUDIO_SERVER, { get: say(new TypeError('Load failed')), now, pause: 0 }), /Browser lässt das Studio nicht/);
+  clock = 0;
+  await assert.rejects(awake(AUDIO_SERVER, { get: say(new DOMException('zu langsam', 'TimeoutError')), now, pause: 0 }), /antwortet gerade nicht/);
+});

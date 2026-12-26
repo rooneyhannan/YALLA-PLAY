@@ -114,6 +114,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((status, body), (200, b"reel DhYEQEjCvNF"))
         self.assertEqual(self.get("/audio?share=../x")[0], 400)
 
+    def test_the_window_hands_the_sound_to_the_studio_only(self):
+        status, headers, body = self.get("/fenster?ig=DhYEQEjCvNF", origin=None)
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", headers["Content-Type"])
+        self.assertIn(json.dumps(server.ORIGINS).encode(), body)
+        self.assertNotIn(b"DhYEQEjCvNF", body)
+        self.assertNotIn(b"'*'", body)
+
     def test_an_instagram_reel(self):
         status, headers, body = self.get("/audio?ig=C9xYz_Ab-12")
         self.assertEqual((status, body), (200, b"reel C9xYz_Ab-12"))

@@ -1064,12 +1064,18 @@ async function within(ms, url, { get, signal, read }) {
  * and a request sent meanwhile can hang for minutes: so it is asked again and
  * again, each time briefly. Rejects after [patience] ms.
  */
-export async function awake(base, { get = fetch, signal, patience = 240_000, each = 8000, pause = 1500, now = Date.now } = {}) {
+export async function awake(base, { get = fetch, signal, patience = 120_000, refused = 25_000, each = 8000, pause = 1500, now = Date.now } = {}) {
+  // A server that sleeps lets one wait; a browser that forbids the question
+  // says no at once, again and again.
+  let since = null;
   for (const end = now() + patience; ;) {
     try {
       if (await within(each, `${base}/health`, { get, signal, read: async (r) => r.ok && (await r.json()).ok === true })) return;
-    } catch {
+      since = null;
+    } catch (error) {
       signal?.throwIfAborted();
+      since = error?.name === 'TypeError' ? since ?? now() : null;
+      if (since !== null && now() - since >= refused) throw new Error('Der Browser lässt das Studio nicht mit dem Helfer-Server sprechen (vielleicht ein Werbeblocker oder VPN).');
     }
     if (now() >= end) throw new Error('Der Helfer-Server antwortet gerade nicht. Bitte später noch einmal versuchen oder die Datei öffnen.');
     await rest(pause, signal);
