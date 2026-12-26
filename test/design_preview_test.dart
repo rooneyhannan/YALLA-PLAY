@@ -34,6 +34,10 @@ void main() {
       (position: 1, finger: 1, string: 2),
     ]);
     for (final (name, camera, pose) in [
+      ('angle-close', 3.0, HandPose.at((position:3,string:2,finger:2))),
+      ('angle-wide', 3.0, HandPose.at((position:3,string:2,finger:2))),
+      ('angle-nut', 1.0, HandPose.at((position:1,string:2,finger:2))),
+      ('angle-high', 12.0, HandPose.at((position:12,string:4,finger:2))),
       ('zoom-out', 1.0, overlap.last),
       ('zoom-in', 1.0, overlap.last),
       ('zoom-high', 18.0, HandPose.at((position:21,string:6,finger:4))),
@@ -65,6 +69,8 @@ void main() {
           painter: HandPainter(pose, 1, camera, name == 'vector' ? null : skin,
               instrument: instrument, rear: rear,
               zoom: name == 'zoom-in' ? PlayerView.maxZoom
+                  : name == 'angle-wide' ? .5
+                  : name == 'angle-nut' ? .34
                   : name.startsWith('zoom-') ? PlayerView.minZoom : 1)),
       )));
       await expectLater(find.byKey(key),
