@@ -33,3 +33,16 @@
   on a Hugging Face Space; test it with `python3 -m unittest discover -s transcriber`.
 - `server/` is the Studio's YouTube helper (yt-dlp, gives a video's sound and deletes it),
   deployed on Render.com from `render.yaml`; test it with `python3 -m unittest discover -s server`.
+
+## Improving the note recognition
+
+The owner sends reels that show their tab; the recognition is measured against it and improved step by step.
+
+- Read the right notes off the video (stitch the scrolling tab into one picture, read strings and frets with their
+  times), and save the piece as JSON in the shape `studio/bench/bench.mjs` describes.
+- `node studio/bench/bench.mjs <folder> --against before.json --misses` measures all pieces in both modes.
+  Save the numbers before a change with `--save before.json`.
+- First find out where a wrong note comes from: did Basic Pitch not hear it, or did the Studio's own steps lose it?
+- Keep a change only if the mean rises, no piece gets clearly worse and the tests pass. Never tune to one reel:
+  a new reel is measured first, before anything is changed for it, and that number is the honest one.
+- Recordings, videos and the notes read off them belong to others: never commit them to this public repository.
