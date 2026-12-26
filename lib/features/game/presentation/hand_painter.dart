@@ -4,6 +4,31 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
+const playerGreen = Color(0xff092920);
+
+/// Owned by one mounted view. Reuse shaped glyphs while their positions
+/// change and bound memory even during continuous pinch/slider zoom.
+class PlayerLabels {
+  final _items = <(String, double, Color), TextPainter>{};
+
+  TextPainter get(String text, double size, Color ink, TextPainter Function() layout) {
+    final key = (text, size, ink);
+    final existing = _items[key];
+    if (existing != null) return existing;
+    if (_items.length >= 96) {
+      _items.remove(_items.keys.first)!.dispose();
+    }
+    return _items[key] = layout();
+  }
+
+  void dispose() {
+    for (final item in _items.values) {
+      item.dispose();
+    }
+    _items.clear();
+  }
+}
+
 /// Keep the guitar on the canvas throughout playback, independently of
 /// the animated shader. A 2048px decode keeps the image at 7 MiB.
 Future<ui.Image> loadGuitarView() async {
@@ -191,6 +216,7 @@ class FrettingHand extends StatefulWidget {
 }
 
 class _FrettingHandState extends State<FrettingHand> with SingleTickerProviderStateMixin {
+  final _labels = PlayerLabels();
   late final AnimationController _attack;
   late HandPose _from;
 
@@ -261,6 +287,7 @@ class _FrettingHandState extends State<FrettingHand> with SingleTickerProviderSt
   @override
   void dispose() {
     _attack.dispose();
+    _labels.dispose();
     _skin?.dispose();
     _rear?.dispose();
     _instrument?.dispose();
@@ -290,7 +317,7 @@ class _FrettingHandState extends State<FrettingHand> with SingleTickerProviderSt
           key: const ValueKey('finger-hand'),
           size: Size.infinite,
           painter: HandPainter(instant ? widget.target : _display(widget), widget.glow, camera, _skin,
-              instrument: _instrument, rear: _rear,
+              instrument: _instrument, rear: _rear, labels: _labels,
               showHand: widget.showHand, zoom: widget.zoom),
         ),
       ),
@@ -636,10 +663,11 @@ class HandPainter extends CustomPainter {
   final ui.FragmentShader? shader;
   final double zoom;
   final ui.Image? instrument;
+  final PlayerLabels? labels;
   final ui.FragmentShader? rear;
   final bool showHand;
   const HandPainter(this.pose, this.glow, this.follow, this.shader,
-      {this.zoom=1, this.instrument, this.rear, this.showHand=true});
+      {this.zoom=1, this.instrument, this.rear, this.labels, this.showHand=true});
 
   // The model has 20 physical frets. Keep any higher notes playable,
   // including the previous finger while a two-note hold is released.
@@ -658,6 +686,9 @@ class HandPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
+    // Fill in screen coordinates, before any camera pan, tilt or zoom.
+    canvas.drawRect(Offset.zero & size, Paint()..color = playerGreen);
+    if (instrument == null) return;
     final scale = math.min(size.width / _frame.width, size.height / _frame.height);
     canvas.save();
     canvas.translate((size.width-_frame.width*scale)/2,
@@ -678,13 +709,7 @@ class HandPainter extends CustomPainter {
     final tint = fingerColors[active+1];
     final skin = shader;
     final back = rear;
-    final image = instrument;
-    if (image == null) {
-      // Never show a detached fingerboard while the asset is decoding.
-      canvas.drawRect(scene.viewport, Paint()..color=const Color(0xff0e342b));
-      canvas.restore();
-      return;
-    }
+    final image = instrument!;
     void uniforms(ui.FragmentShader skin, double layer) {
       skin..setFloat(0,scene.origin)..setFloat(1,scene.view.camera)
         ..setFloat(2,showHand ? scene.contactY : -100)..setFloat(3,glow)
@@ -707,17 +732,26 @@ class HandPainter extends CustomPainter {
     if (skin == null || back == null) {
       _vector(canvas,scene,tint,layout,fingers,image);
     } else {
-      canvas.drawRect(scene.viewport, Paint()..shader=ui.Gradient.radial(
-        const Offset(233,148), 405, const [Color(0xff1b4a3c),Color(0xff092920)]));
       final x = scene.palmX;
       // Limit shader work to the hand and the narrow strip of strings.
       Rect tiltedBounds(double left, double top, double right, double bottom) =>
           Rect.fromPoints(PlayerView.tilt(Offset(left,top)),
               PlayerView.tilt(Offset(right,bottom)));
+      // The wrist extends down and to the right. Bound it separately so
+      // the rear pass does not cover the whole phone on every finger move.
+      var left = x - 140, right = x + 150, top = 80.0;
       if (showHand) {
+        for (final finger in fingers) {
+          left = math.min(left, math.min(finger.pip.dx, finger.pad.dx) - 48);
+          right = math.max(right, math.max(finger.pip.dx, finger.pad.dx) + 48);
+          top = math.min(top, finger.pip.dy - 48);
+        }
         uniforms(back,1);
-        canvas.drawRect(tiltedBounds(x-310,-130,x+350,550),
-            Paint()..shader=back);
+        final hand = Path()
+          ..addRect(tiltedBounds(left,top,right,150))
+          ..addRect(tiltedBounds(x-130,105,x+195,320))
+          ..addRect(tiltedBounds(x-40,309,x+340,545));
+        canvas.drawPath(hand, Paint()..shader=back);
       }
       _drawInstrument(canvas,layout,image);
       uniforms(skin,0);
@@ -727,7 +761,9 @@ class HandPainter extends CustomPainter {
             Offset(layout.world(1438),80), Offset(layout.world(1438),252),
             Offset(start,252)]) PlayerView.tilt(corner),
       ], true);
-      if (showHand) overlay.addRect(tiltedBounds(x-312,-135,x+312,390));
+      if (showHand) {
+        overlay.addRect(tiltedBounds(left-60,top-12,right+60,300));
+      }
       canvas.drawPath(overlay,Paint()..shader=skin);
     }
     final hit = showHand ? scene.contact : null;
@@ -746,13 +782,16 @@ class HandPainter extends CustomPainter {
   }
 
   void _number(Canvas canvas, Offset center, int fret, bool active, double lens) {
-    final label = TextPainter(
+    final text = '$fret';
+    final size = (17*lens).clamp(15.0,22.0)/lens;
+    final ink = active ? Colors.white : const Color(0xdfe6ebf0);
+    TextPainter layout() => TextPainter(
       text: TextSpan(
-        text: '$fret',
+        text: text,
         style: TextStyle(
           fontFamily: 'IBM Plex Sans Arabic',
-          color: active ? Colors.white : const Color(0xdfe6ebf0),
-          fontSize: (17*lens).clamp(15.0,22.0)/lens,
+          color: ink,
+          fontSize: size,
           fontWeight: active ? FontWeight.w700 : FontWeight.w500,
           height: 1,
           shadows: const [
@@ -762,8 +801,9 @@ class HandPainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
+    final label = labels?.get(text, size, ink, layout) ?? layout();
     label.paint(canvas, center - Offset(label.width, label.height) * .5);
-    label.dispose();
+    if (labels == null) label.dispose();
   }
 
   void _drawInstrument(Canvas c, StringLayout layout, ui.Image image) {
@@ -815,7 +855,6 @@ class HandPainter extends CustomPainter {
     final world = layout.world;
     final left = layout.nut;
     final right = world(_extended ? 1084.0 : 985.0);
-    c.drawRect(scene.viewport,Paint()..color=const Color(0xff0e342b));
     void link(Offset a,Offset b,double r,Color color) {
       final v = b-a;
       final normal = Offset(-v.dy,v.dx)*(r/math.max(.1,v.distance));

@@ -40,7 +40,7 @@ float palmDist(vec2 q) {
 }
 vec4 handBehind(vec4 bg,vec2 p) {
   vec2 q=p-vec2(uPalm.x,1.8*(uPalm.y-3.0));
-  if(q.y<115.0) return bg;
+  if(q.y<115.0 || q.y>=530.0 || q.x< -125.0 || q.x>max(145.0,.62*q.y-5.0)) return bg;
   float d=palmDist(q);
   if(d>.6) return bg;
   vec2 g=vec2(palmDist(q+vec2(3.0,0.0))-palmDist(q-vec2(3.0,0.0)),
@@ -71,7 +71,9 @@ vec4 handBehind(vec4 bg,vec2 p) {
 }
 vec4 root(vec4 bg, vec2 p,vec4 f,vec4 j) {
   vec2 a=j.xy, b=vec2(mix(f.x-19.0,uPalm.x,.035),156.0);
+  if(abs(p.x-clamp(p.x,min(a.x,b.x),max(a.x,b.x)))>f.z*1.16+1.0) return bg;
   float d=capsule(p,a,b,f.z*.975,f.z*1.16);
+  if(d>.6) return bg;
   float t=clamp((p.y-a.y)/max(1.0,b.y-a.y),0.0,1.0);
   float x=(p.x-mix(a.x,b.x,t))/f.z;
   float l=.441+.068*t-.078*x+.066*sq(x)-.129*exp(-abs(p.y-126.0)/11.0);
@@ -177,6 +179,7 @@ vec4 darkenLayer(vec4 color,float amount) {
   return mix(vec4(0.0,0.0,0.0,1.0),color,clamp(amount,0.0,1.0));
 }
 vec4 guitar(vec4 bg,vec2 p) {
+  if(abs(p.y-166.0)>84.0) return bg;
   float m=exp2((1.0-uNeck.y)/12.0);
   float rowY=nutRow(p,m);
   float axis=(p.x-nutPosition(m))*m;
@@ -184,7 +187,7 @@ vec4 guitar(vec4 bg,vec2 p) {
   float zRow=rowY-166.0;
   float a=(axis-wireSlope(nutPosition(m))*zRow*m)/(1.0+.00095*uDepth*zRow);
   vec4 c=bg;
-  if(a< -5.0 || axis>1436.0 || abs(p.y-166.0)>84.0) return c;
+  if(a< -5.0 || axis>1436.0) return c;
   if(a<1086.0) c=board(c,p,m,a,rowY);
   float k=clamp(floor((rowY-132.0)/13.6+.5),0.0,5.0);
   float z=13.6*k-34.0;
@@ -208,6 +211,7 @@ vec4 guitar(vec4 bg,vec2 p) {
 
 vec4 thumb(vec4 bg,vec2 p) {
   vec2 q=p-vec2(uPalm.x-92.0,230.0+1.6*(uPalm.y-3.0));
+  if(q.x< -42.0 || q.x>57.0 || q.y< -38.0 || q.y>56.0) return bg;
   // Shallow slope at the pad, steeper at the joint. The narrow end
   // projects beyond the thenar mound without changing the palm outline.
   vec2 t=vec2(dot(q,vec2(.848,.53)),dot(q,vec2(-.53,.848)));
@@ -252,6 +256,10 @@ vec3 profile(vec2 p,vec4 f,vec4 j) {
   return vec3(d*f.z,side/r,t);
 }
 float shade(vec2 p,vec4 f,vec4 j) {
+  // Beyond the joint envelope the exponential shadow is below one
+  // 8-bit color step. Avoid four full finger profiles across each fret.
+  if(p.x < min(j.x,f.x)-f.z-78.0 || p.x > max(j.x,f.x)+f.z+78.0 ||
+      p.y > f.y+f.z+78.0) return 1.0;
   float d=profile(p-vec2(-3.3,5.3),f,j).x;
   float nearPad=length((p-f.xy-vec2(-1.0,6.0))/vec2(f.z,.8*f.z));
   return 1.0-.44*exp(-max(0.0,d)*.11)-.39*f.w*exp(-sq(nearPad*.98));
@@ -318,7 +326,7 @@ vec2 pinkyBase() {
 }
 vec4 pinkyReach(vec4 bg,vec2 p) {
   vec2 a=pinkyBase(), b=uJ3.xy;
-  if (b.y<=a.y || p.y>b.y+1.0) return bg;
+  if (b.y<=a.y || p.y>b.y+1.0 || abs(p.x-b.x)>96.0) return bg;
   float r=uF3.z;
   float d=capsule(p,a,b,r*.98,r);
   float t=clamp((p.y-a.y)/(b.y-a.y),0.0,1.0);
@@ -353,7 +361,7 @@ void main() {
   }
   vec4 clean=guitar(col,p);
   col=clean;
-  if(uPalm.y<0.0 || abs(p.x-uPalm.x)>310.0 || p.y< -130.0 || p.y>385.0) {
+  if(uPalm.y<0.0 || abs(p.x-uPalm.x)>310.0 || p.y< -130.0 || p.y>294.0) {
     fragColor=vec4(clamp(clean.rgb,vec3(0.0),vec3(clean.a)),clean.a);
     return;
   }

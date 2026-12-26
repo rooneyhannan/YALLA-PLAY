@@ -19,6 +19,32 @@ class GameNote {
   const GameNote(this.note, this.absoluteTime, {this.finger = 0});
 }
 
+/// The chart is sorted by start time, but held notes may overlap shorter
+/// ones. A nondecreasing end-time index keeps those tails visible on seeks.
+class NoteWindow {
+  final List<double> _ends;
+  NoteWindow(List<GameNote> notes) : _ends = List.filled(notes.length, 0.0) {
+    var end = double.negativeInfinity;
+    for (var i = 0; i < notes.length; i++) {
+      end = math.max(end, notes[i].absoluteTime + notes[i].note.d);
+      _ends[i] = end;
+    }
+  }
+
+  int firstAt(double tick) {
+    var lo = 0, hi = _ends.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (_ends[mid] < tick) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+}
+
 /// A verdict shown briefly above the note it was given for.
 class FeedbackMark {
   final Verdict verdict;
@@ -69,19 +95,20 @@ const _ink = Color(0xff183c32);
 const _page = Color(0xfff5efdf);
 
 void _pen(Canvas c, String text, Offset at, double size, Color color,
-    {double angle=0, String family='YallaPen'}) {
-  final label=TextPainter(
+    {double angle=0, String family='YallaPen', PlayerLabels? cache}) {
+  TextPainter layout() => TextPainter(
     text:TextSpan(text:text,style:TextStyle(
       fontFamily:family,fontWeight:FontWeight.w700,fontSize:size,
       height:1,color:color)),
     textDirection:TextDirection.ltr,
   )..layout();
+  final label = cache?.get(text, size, color, layout) ?? layout();
   c.save();
   c.translate(at.dx,at.dy);
   c.rotate(angle);
   label.paint(c, Offset(-label.width/2,-label.height/2));
   c.restore();
-  label.dispose();
+  if (cache == null) label.dispose();
 }
 
 
@@ -152,6 +179,8 @@ class TabPaper extends CustomPainter {
 class HighwayPainter extends CustomPainter {
   final List<GameNote> notes;
   final BallPath ball;
+  final NoteWindow? window;
+  final PlayerLabels? labels;
   final double currentTick, leadTicks, totalTicks;
 
   /// Seconds since the screen opened, for note feedback.
@@ -167,6 +196,8 @@ class HighwayPainter extends CustomPainter {
   /// The note the practice mode waits at, which pulses.
   final int? waiting;
   HighwayPainter({
+    this.window,
+    this.labels,
     this.verdicts,
     this.waiting,
     this.feedback = const [],
@@ -215,8 +246,6 @@ class HighwayPainter extends CustomPainter {
         canvas.drawLine(Offset(x-3*u, _staff.top), Offset(x-3*u, _staff.y(5)), bar);
       }
     }
-    canvas.drawLine(Offset(_hitU,_staff.top-19*u), Offset(_hitU,_staff.y(5)+15*u),
-        Paint()..color = const Color(0xe0bb503b)..strokeWidth = 1.8*u);
     _notes(canvas, size);
     _ball(canvas);
     _feedback(canvas);
@@ -224,12 +253,13 @@ class HighwayPainter extends CustomPainter {
   }
 
   void _notes(Canvas canvas, Size size) {
-    // Back strings first, so nearer notes overlap them.
-    for (var string = 0; string < 6; string++) {
-      for (var i = 0; i < notes.length; i++) {
-        if (notes[i].note.s - 1 != string) continue;
-        _note(canvas, size, notes[i], string, verdicts?[i], i == waiting);
-      }
+    final left = currentTick - leadTicks + (_staff.left - 20 - _hitU) / _zoom;
+    final right = currentTick - leadTicks + (size.width + 20 - _hitU) / _zoom;
+    final first = window?.firstAt(left) ?? 0;
+    for (var i = first; i < notes.length; i++) {
+      final note = notes[i];
+      if (note.absoluteTime > right) break;
+      _note(canvas, size, note, note.note.s - 1, verdicts?[i], i == waiting);
     }
   }
 
@@ -273,7 +303,7 @@ class HighwayPainter extends CustomPainter {
     }
     _pen(canvas, '${gameNote.note.f}', Offset(u0, y - .5 * scale),
         (gameNote.note.f < 10 ? 25 : 22)*scale,
-        past && verdict == null ? const Color(0xFF918D7E) : const Color(0xFF202E25));
+        past && verdict == null ? const Color(0xFF918D7E) : const Color(0xFF202E25), cache: labels);
     if (verdict == Verdict.perfect) {
       _check(canvas, Offset(u0+radius, y-6*scale), 4*scale);
     }
@@ -338,23 +368,15 @@ class HighwayPainter extends CustomPainter {
       width: radius * 2 * (1 + .22 * squash),
       height: radius * 2 * (1 - .18 * squash),
     );
-    canvas
-      ..drawOval(
-        ballRect.inflate(2*scale),
-        Paint()
-          ..color = AppTheme.gold.withValues(alpha: .24)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-      )
-      ..drawOval(
-        ballRect,
-        Paint()
-          ..shader = ui.Gradient.radial(
-            ballRect.center - Offset(radius * .35, radius * .4),
-            radius * 1.35,
-            const [Colors.white, Color(0xffffd66b), Color(0xffa75b0c)],
-            [0, .45, 1],
-          ),
-      );
+    canvas.drawOval(
+      ballRect,
+      Paint()..shader = ui.Gradient.radial(
+        ballRect.center - Offset(radius * .35, radius * .4),
+        radius * 1.35,
+        const [Color(0xffa5ddc1), Color(0xff21654c), playerGreen],
+        const [0, .34, 1],
+      ),
+    );
   }
 
   static const _verdictText = {
@@ -387,6 +409,7 @@ class HighwayPainter extends CustomPainter {
         textDirection: TextDirection.rtl,
       )..layout();
       text.paint(canvas, at - Offset(text.width / 2, text.height / 2));
+      text.dispose();
     }
   }
 

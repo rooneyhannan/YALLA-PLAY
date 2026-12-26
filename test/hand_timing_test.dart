@@ -8,11 +8,60 @@ import 'package:yalla_play/features/game/data/song_data.dart';
 import 'package:yalla_play/features/game/presentation/game_screen.dart';
 import 'package:yalla_play/features/game/presentation/hand_painter.dart';
 
+import 'package:yalla_play/features/game/presentation/highway_painter.dart';
+
 import 'test_fonts.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadDesignFonts);
+
+  test('Visible note lookup preserves overlapping tails and rewinds', () {
+    final notes = <GameNote>[
+      const GameNote(Note(1, 1, 20), 0),
+      for (var i = 1; i < 10000; i++) GameNote(const Note(2, 1, 1), i.toDouble()),
+    ];
+    final window = NoteWindow(notes);
+    expect(window.firstAt(19), 0);
+    expect(window.firstAt(20), 0);
+    expect(window.firstAt(9950.25), 9950);
+    expect(window.firstAt(10001), notes.length);
+    expect(window.firstAt(-1), 0);
+  });
+
+  testWidgets('120 display ticks advance the tab without rebuilding the controls',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const chart = SongChart(id: 'frames', title: 'Frames', artist: '', bpm: 120,
+        notes: [ChartNote(0, Note(1, 1, 4)), ChartNote(12, Note(2, 2, 4))]);
+    await tester.pumpWidget(MaterialApp(home: GameScreen(song: songs.first, chart: chart)));
+    await tester.tap(find.byKey(const ValueKey('game-start-preview')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 3100));
+    final speed = find.byType(DropdownButton<double>);
+    final slider = find.byKey(const ValueKey('hand-zoom'));
+    final hand = find.byKey(const ValueKey('finger-hand'));
+    final tempoWidget = tester.widget(speed);
+    final zoomWidget = tester.widget(slider);
+    final rect = tester.getRect(hand);
+    HighwayPainter board() => tester.widget<CustomPaint>(
+        find.byKey(const ValueKey('guitar-board'))).painter! as HighwayPainter;
+    final start = board().currentTick;
+    const frame = Duration(microseconds: 8333);
+    for (var i = 1; i <= 120; i++) {
+      await tester.pump(frame);
+      expect(board().currentTick,
+          closeTo(start + chart.ticksPerSecond * i * .008333, .000001));
+    }
+    expect(tester.widget(speed), same(tempoWidget));
+    expect(tester.widget(slider), same(zoomWidget));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.getRect(hand), rect);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('zoom can change while the song and finger animation continue', (tester) async {
     const chart = SongChart(
@@ -106,8 +155,13 @@ void main() {
         }
       }))!;
       picture.dispose();
+      // Look inside the frame as well as near its edge.
+      for (final x in [4, 36, 355, 385]) {
+        final offset = (20 * 390 + x) * 4;
+        expect(pixels.getUint32(offset), 0x092920ff, reason: 'green at $zoom, x=$x');
+      }
       if (zoom == 1) continue;
-      // The stage is blue-grey. Count warm wood outside the playable neck.
+      // Count warm wood outside the playable neck.
       int wood(int x0, int y0, int w, int h) {
         var count = 0;
         for (var y = y0; y < y0 + h; y++) {
