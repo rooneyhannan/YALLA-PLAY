@@ -8,6 +8,7 @@ import {
 import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce } from './fingerstyle.js';
 import { leadLine, writeSung } from './sung.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
@@ -151,7 +152,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     const exact = mode !== 'song' && !!transcriberUrl(location.search) && (precise ?? $('open-precise').checked);
     const title = meta?.title || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
     let detected, tempo, beatsPerBar = 4, part = '';
-    if (mode === 'lead') {
+    if (mode === 'lead' || mode === 'fingerstyle') {
       // A tune over a backing (a guitar reel): the beat from the whole
       // recording, then the highest line above the bass and chords, on it.
       const analysis = await analyze(samples);
@@ -172,12 +173,16 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
       }
       const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
       // A bar before the first downbeat, for notes leading into it.
-      const origin = down - beatsPerBar;
+      const strings = mode === 'fingerstyle';
+      const bar = beats[down] - beats[Math.max(0, down - beatsPerBar)] || beatsPerBar * 60 / analysis.bpm;
+      const upbeat = !strings || detected.some((n) => n.amplitude >= 0.35 && n.start < beats[down] - 0.08 * bar);
+      const origin = down - (upbeat ? beatsPerBar : 0);
       const melody = leadLine(detected, beats, { origin, ticksPerBeat: 4, ...(exact ? { minAmp: 0 } : { solo: true }) });
-      const beat = beats[down + 1] - beats[down] || 60 / analysis.bpm;
-      tempo = { bpm: Math.round(600 / beat) / 10, offset: beats[down] - beatsPerBar * beat };
-      diagnose(false, `Melodie über der Begleitung: ${melody.length} Noten`);
-      state.song = { analysis, choice: 'lead', file: file.name, grid: tempo, melody, raw: null };
+      // The tempo of the whole recording, not of its first beat, so that it stays under the notes.
+      const beat = (beats[beats.length - 1] - beats[down]) / (beats.length - 1 - down) || 60 / analysis.bpm;
+      tempo = { bpm: Math.round(600 / beat) / 10, offset: beats[down] - (down - origin) * beat };
+      diagnose(false, strings ? `Fingerstyle: ${beatsPerBar}/4, mehrere Saiten` : `Melodie über der Begleitung: ${melody.length} Noten`);
+      state.song = { analysis, choice: 'lead', file: file.name, grid: tempo, melody, raw: null, beats, origin, exact };
     } else if (mode === 'song') {
       // A whole song: first its beat, bars, key and hook from the whole
       // recording, then the notes of the part chosen only.
@@ -263,10 +268,11 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     tempo ??= detectTempo(melody, { ticksPerBeat: 4 });
     state.meta = { id: meta?.id || slug(title), title, artist: meta?.artist ?? '', bpm: tempo.bpm, ticksPerBeat: 4, beatsPerBar };
     state.offset = tempo.offset;
-    setNotes(chartNotes(detected, { ...tempo, ticksPerBeat: 4, ...state.arrange, melody: state.song?.melody }).map((n) => ({ ...n, fingerAuto: true })));
+    setNotes(chart());
     if (state.song) Object.assign(state.song, { heard: detected.length, notes: state.notes.length });
     state.chords = [];
-    state.backing = { ...DEFAULT_BACKING };
+    // Several strings bring their own accompaniment.
+    state.backing = { ...DEFAULT_BACKING, ...(mode === 'fingerstyle' ? { guitar: 'off' } : {}) };
     const maqam = autoChords();
     undo.length = redo.length = 0;
     state.edited = false;
@@ -282,6 +288,23 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
   } finally {
     cancelRecognition = null;
   }
+}
+
+/**
+ * The notes of what was heard, as [state.arrange] wants them. Several strings
+ * at once follow the recording's own beats, unless they are to [refit] the
+ * tempo typed in.
+ */
+function chart({ refit = false } = {}) {
+  const { ticksPerBeat, bpm } = state.meta, song = state.song;
+  let notes;
+  if (state.arrange.mode === 'fingerstyle') {
+    const beat = 60 / bpm, end = state.detected.reduce((m, n) => Math.max(m, n.start), 0);
+    const own = song?.beats && !refit;
+    const beats = own ? song.beats : Array.from({ length: Math.max(2, Math.ceil((end - state.offset) / beat) + 2) }, (_, k) => state.offset + k * beat);
+    notes = gripChart(fingerstyle(state.detected, beats, { origin: own ? song.origin : 0, ticksPerBeat, clean: !song?.exact }), state.arrange);
+  } else notes = chartNotes(state.detected, { bpm, offset: state.offset, ticksPerBeat, ...state.arrange, melody: song?.melody });
+  return notes.map((n) => ({ ...n, fingerAuto: true }));
 }
 
 async function openJson(file) {
@@ -1230,8 +1253,7 @@ $('requantize').addEventListener('click', () => {
   if (!state.detected) return;
   if (state.edited && !confirm('Die Noten werden neu aus der Aufnahme berechnet, deine Korrekturen gehen verloren. Weiter?')) return;
   change(() => {
-    state.notes = chartNotes(state.detected, { bpm: state.meta.bpm, offset: state.offset, ticksPerBeat: state.meta.ticksPerBeat, ...state.arrange, melody: state.song?.melody })
-      .map((n) => ({ ...n, fingerAuto: true }));
+    state.notes = chart({ refit: true });
   });
   setStatus(`Neu berechnet mit ${state.meta.bpm} BPM`);
 });
@@ -1258,8 +1280,7 @@ function rearrange() {
       state.meta.bpm = tempo.bpm;
       state.offset = tempo.offset;
     }
-    state.notes = chartNotes(state.detected, { bpm: state.meta.bpm, offset: state.offset, ticksPerBeat: state.meta.ticksPerBeat, ...next, melody: state.song?.melody })
-      .map((n) => ({ ...n, fingerAuto: true }));
+    state.notes = chart();
     const shift = next.transpose - before.transpose;
     // Chords the Studio chose are chosen anew for the new notes.
     if (shift && !state.chordsAuto) state.chords = state.chords.map((c) => ({ ...c, name: transposeChord(c.name, shift) }));
@@ -1310,7 +1331,7 @@ function setNotes(notes) {
 
 /** Fingers left on automatic follow the one-finger-per-fret rule again. */
 function refinger() {
-  const auto = assignFingers(state.notes.map((n) => n.f));
+  const auto = severalAtOnce(state.notes) ? gripFingers(state.notes) : assignFingers(state.notes.map((n) => n.f));
   state.notes.forEach((n, i) => { if (n.fingerAuto) n.finger = auto[i]; });
 }
 
@@ -1491,10 +1512,14 @@ $('refinger-tab').addEventListener('click', () => {
   if (!state.notes.length) return;
   let moved = 0;
   change(() => {
-    const tab = fingerTab(state.notes);
+    const tab = severalAtOnce(state.notes)
+      ? gripTab(state.notes.map((n) => ({ tick: n.t, midi: midiOf(n.s, n.f), length: n.d })))
+      : fingerTab(state.notes);
+    // A grip no hand can hold stays as it is.
+    if (tab.length !== state.notes.length) return;
     state.notes.forEach((n, i) => {
       if (n.s !== tab[i].s) moved++;
-      Object.assign(n, { s: tab[i].s, f: tab[i].f, fingerAuto: true });
+      Object.assign(n, { s: tab[i].s, f: tab[i].f, d: tab[i].d ?? n.d, fingerAuto: true });
     });
   });
   setStatus(moved ? `${moved} Noten auf eine andere Saite gelegt, Finger neu gewählt` : 'Finger neu gewählt, keine Saite geändert');

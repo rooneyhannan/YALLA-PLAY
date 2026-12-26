@@ -119,6 +119,14 @@ the helper says so, and *📁 Stattdessen Video-/Audiodatei öffnen* reads the r
 the phone with the mode chosen. With a cookies file of an Instagram account (Netscape format) as a Render
 secret file named `cookies.txt` (or one named by the environment variable `COOKIES_FILE`), yt-dlp sends it along.
 
+**Several strings at once** (*Fingerstyle / Akkorde*, `fingerstyle.js`) is for a guitar playing bass, chords and
+tune together. `strokes` keeps what Basic Pitch heard but for faint notes, overtones and strings ringing on,
+`fingerstyle` puts notes struck within 50 ms on one step of the recording's own beats, and `gripTab` finds the
+strings: every pitch of a stroke on its own string, within four frets, the hand moving little, open strings and
+low frets preferred. A pitch no hand reaches goes, inner notes first. *Vereinfachen* keeps three notes of a stroke,
+then the bass and the top only. The app shows such songs; its microphone still judges one note at a time.
+On five GuitarSet accompaniments 60 to 89 % of the notes are found and 75 to 96 % of those written are right.
+
 *Melodie mit Begleitung* and *Ein Instrument* are heard twice on the device: as recorded, and stretched to twice
 the length at the same pitch (`slow.js`, a phase vocoder). The slow hearing times notes better but takes notes of
 the backing for the tune; `agreeing` (`transcribe.js`) keeps its notes only where the normal hearing has them too.

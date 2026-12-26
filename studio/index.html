@@ -55,7 +55,8 @@
     <div class="yt-row">
       <label class="grow">Was ist zu hören? <select id="yt-mode">
         <option value="lead">Melodie mit Begleitung / mehrere Gitarren</option>
-        <option value="single">Ein Instrument ganz allein</option>
+        <option value="single">Ein Instrument ganz allein (eine Note nach der anderen)</option>
+        <option value="fingerstyle">Fingerstyle / Akkorde (mehrere Saiten gleichzeitig)</option>
         <option value="song">Ganzer Song (Melodie heraushören)</option></select></label>
     </div>
     <label class="inline" hidden title="MuScriptor (Kyutai) auf dem Studio-Server: hört viel genauer als die Erkennung auf dem Gerät. Der Ton geht dafür an den Server und wird gleich danach gelöscht."><input type="checkbox" id="yt-precise"> 🎯 Genau erkennen mit MuScriptor (Server, mit Zugangscode)</label>
@@ -154,6 +155,8 @@
       <span><strong>Ganzer Song</strong> · erst Tempo, Takt, Tonart und den Hook des Lieds finden, dann dessen Melodie aus Begleitung, Akkorden und Bass heraushören (Gesang, Streicher, Oud …)</span></label>
     <label><input type="radio" name="open-mode" value="single">
       <span><strong>Eine Stimme</strong> · nur die Melodie, z. B. deine Gitarre allein (Aufnahmen mit 🎙 werden so erkannt)</span></label>
+    <label><input type="radio" name="open-mode" value="fingerstyle">
+      <span><strong>Fingerstyle / Akkorde</strong> · eine Gitarre mit mehreren Saiten gleichzeitig: Bass, Akkorde und Melodie zusammen</span></label>
   </div>
   <label class="inline" hidden title="MuScriptor (Kyutai) auf dem Studio-Server: hört viel genauer als die Erkennung auf dem Gerät. Der Ton geht dafür an den Server und wird gleich danach gelöscht."><input type="checkbox" id="open-precise"> 🎯 Bei „Eine Stimme“ genau erkennen mit MuScriptor (Server, mit Zugangscode)</label>
   <p class="hint">Am besten: einzeln gespielte Noten, gleichmäßiges Tempo. Bei einem ganzen Song wird die Hauptstimme gesucht;
@@ -204,7 +207,8 @@
 
   <section class="arrange" id="arrange">
     <label>Erkennung <select id="mode">
-      <option value="single">Eine Stimme</option><option value="song">Ganzer Song (Melodie heraushören)</option></select></label>
+      <option value="single">Eine Stimme</option><option value="song">Ganzer Song (Melodie heraushören)</option>
+      <option value="fingerstyle">Fingerstyle (mehrere Saiten)</option></select></label>
     <label>Vereinfachen <select id="simplify">
       <option value="0">aus</option><option value="1">Verzierungen weg</option><option value="2">stark</option></select></label>
     <label>Transponieren <select id="transpose"></select></label>
