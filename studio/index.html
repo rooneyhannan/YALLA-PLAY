@@ -58,7 +58,6 @@
         <option value="single">Ein Instrument ganz allein</option>
         <option value="song">Ganzer Song (Melodie heraushören)</option></select></label>
     </div>
-    <label class="inline" title="Die Aufnahme wird bei gleicher Tonhöhe auf halbe Geschwindigkeit gestreckt und so abgehört. Das soll bei schnellen Noten helfen. Gilt nicht für „Ganzer Song“ und nicht für MuScriptor."><input type="checkbox" id="yt-slow"> 🐢 Verlangsamt abhören (dauert doppelt so lang)</label>
     <label class="inline" hidden title="MuScriptor (Kyutai) auf dem Studio-Server: hört viel genauer als die Erkennung auf dem Gerät. Der Ton geht dafür an den Server und wird gleich danach gelöscht."><input type="checkbox" id="yt-precise"> 🎯 Genau erkennen mit MuScriptor (Server, mit Zugangscode)</label>
     <div class="yt-row">
       <button id="yt-get" type="button" class="button primary">⬇ Ton holen und umwandeln</button>
@@ -152,7 +151,6 @@
     <label><input type="radio" name="open-mode" value="single">
       <span><strong>Eine Stimme</strong> · nur die Melodie, z. B. deine Gitarre allein (Aufnahmen mit 🎙 werden so erkannt)</span></label>
   </div>
-  <label class="inline" title="Die Aufnahme wird bei gleicher Tonhöhe auf halbe Geschwindigkeit gestreckt und so abgehört. Das soll bei schnellen Noten helfen. Gilt nicht für „Ganzer Song“ und nicht für MuScriptor."><input type="checkbox" id="open-slow"> 🐢 Bei „Eine Stimme“ verlangsamt abhören (dauert doppelt so lang)</label>
   <label class="inline" hidden title="MuScriptor (Kyutai) auf dem Studio-Server: hört viel genauer als die Erkennung auf dem Gerät. Der Ton geht dafür an den Server und wird gleich danach gelöscht."><input type="checkbox" id="open-precise"> 🎯 Bei „Eine Stimme“ genau erkennen mit MuScriptor (Server, mit Zugangscode)</label>
   <p class="hint">Am besten: einzeln gespielte Noten, gleichmäßiges Tempo. Bei einem ganzen Song wird die Hauptstimme gesucht;
     danach kannst du sie vereinfachen und in eine bequeme Lage transponieren.
