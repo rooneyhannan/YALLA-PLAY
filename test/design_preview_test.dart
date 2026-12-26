@@ -110,7 +110,7 @@ void main() {
           await precacheImage(AssetImage('assets/design/$name.png'), context);
         }
       });
-      for (var tab = 0; tab < 4; tab++) {
+      for (final tab in [0, 2, 3]) {
         await tester.tap(find.byKey(ValueKey('nav-$tab')));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

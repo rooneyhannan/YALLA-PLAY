@@ -2,14 +2,26 @@ import 'package:flutter/material.dart';
 
 import '../../../core/app_build.dart';
 import '../../../core/models/song.dart';
-import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/forest.dart';
 import '../../../core/widgets/design_widgets.dart';
 import '../../game/presentation/song_loader.dart';
-import '../../learn/presentation/learn_screen.dart';
+import '../../song_library/presentation/add_song.dart';
 import '../../song_library/data/studio_link.dart';
 import '../../song_library/presentation/songs_screen.dart';
 import '../../tuner/presentation/tuner_screen.dart';
+import 'azef_mark.dart';
 import 'dashboard_screen.dart';
+
+enum _Tab {
+  home(0, 'الرئيسية', Icons.home_rounded),
+  songs(2, 'الأغاني', Icons.music_note_rounded),
+  tuner(3, 'دوزان', Icons.tune_rounded);
+
+  const _Tab(this.id, this.label, this.icon);
+  final int id;
+  final String label;
+  final IconData icon;
+}
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -19,19 +31,11 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   /// The song page when the Studio sent the player back to it.
-  int _selected = StudioLink.backFromStudio ? 2 : 0;
+  _Tab _selected = StudioLink.backFromStudio ? _Tab.songs : _Tab.home;
   final Set<String> _favorites = {};
 
   /// The ids of the songs played, the latest first.
   final List<String> _recent = [];
-  static const labels = ['الرئيسية', 'تعلم', 'الأغاني', 'دوزان'];
-  static const icons = [
-    Icons.home_rounded,
-    Icons.school_outlined,
-    Icons.music_note_rounded,
-    Icons.tune_rounded,
-  ];
-
   /// Plays [song] and remembers it as played last.
   void _openSong(Song song) {
     setState(() {
@@ -49,167 +53,151 @@ class _MainScreenState extends State<MainScreen> {
     if (!_favorites.add(song.id)) _favorites.remove(song.id);
   });
 
+  void _select(_Tab tab) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _selected = tab);
+  }
+
   Widget _nav({required bool wide}) => Row(
     mainAxisSize: wide ? MainAxisSize.min : MainAxisSize.max,
-    children: List.generate(4, (i) {
+    children: _Tab.values.map((tab) {
+      final selected = _selected == tab;
       final button = Semantics(
-        selected: _selected == i,
+        selected: selected,
         child: TextButton(
-          key: ValueKey('nav-$i'),
-          onPressed: () => setState(() => _selected = i),
+          key: ValueKey('nav-${tab.id}'),
+          onPressed: () => _select(tab),
           style: TextButton.styleFrom(
-            foregroundColor: _selected == i ? AppTheme.gold : AppTheme.cream,
-            minimumSize: Size(wide ? 84 : 48, 64),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
+            foregroundColor: selected ? Forest.paper : Forest.muted,
+            minimumSize: Size(wide ? 100 : 48, 64),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icons[i], size: 25),
-              const SizedBox(height: 3),
-              Text(
-                labels[i],
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: _selected == i
-                      ? FontWeight.w700
-                      : FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(tab.icon, size: 21),
+            const SizedBox(height: 4),
+            Text(tab.label, style: const TextStyle(fontSize: 11,
+                height: 1.4, fontWeight: FontWeight.w600)),
+          ]),
         ),
       );
       return wide ? button : Expanded(child: button);
-    }),
+    }).toList(),
+  );
+
+  Widget _header(BuildContext context, bool wide) => Container(
+    height: wide ? 84 : 65,
+    decoration: const BoxDecoration(
+      color: Forest.base,
+      border: Border(bottom: BorderSide(color: Forest.line)),
+    ),
+    padding: EdgeInsets.symmetric(horizontal: wide ? 32 : 16),
+    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+      Row(children: [
+        Tooltip(message: 'ملفك الشخصي', child: InkWell(
+          onTap: () => showPreviewInfo(
+            context, title: 'ملفك الشخصي',
+            message: 'ملفك الشخصي والإنجازات ستتوفر قريباً. استكشف الأغاني وابدأ العزف الآن.\n\nالإصدار $appBuild',
+          ),
+          customBorder: const CircleBorder(),
+          child: const SizedBox.square(dimension: 36,
+            child: ClipOval(child: DesignImage('s1_1.png'))),
+        )),
+        const SizedBox(width: 8),
+        Tooltip(
+          message: 'معاينة النقاط من التصميم',
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: Forest.panel(24, color: Forest.raised),
+            child: const Row(children: [
+              Icon(Icons.star_rounded, color: Forest.paper, size: 15),
+              SizedBox(width: 5),
+              Text('1200', style: TextStyle(fontSize: 12, height: 1.4,
+                color: Forest.paper, fontWeight: FontWeight.bold)),
+            ]),
+          ),
+        ),
+      ]),
+      if (wide) _nav(wide: true),
+      const Flexible(child: _Wordmark()),
+      IconButton(
+        key: const ValueKey('quick-import'),
+        tooltip: 'استيراد أغنية',
+        style: IconButton.styleFrom(backgroundColor: Forest.raised,
+          side: const BorderSide(color: Forest.line),
+          foregroundColor: Forest.paper, minimumSize: const Size.square(36)),
+        icon: const Icon(Icons.add, size: 19),
+        onPressed: () => showAddSong(context),
+      ),
+    ]),
   );
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final wide = constraints.maxWidth >= 850;
-      final pages = [
-        DashboardScreen(
-          onSongs: () => setState(() => _selected = 2),
-          onLearn: () => setState(() => _selected = 1),
-          onStart: () => _openSong(songs.first),
-        ),
-        LearnScreen(onPractice: () => _openSong(songs.first)),
-        SongsScreen(
-          onSong: _openSong,
-          favorites: _favorites,
-          onFavorite: _toggleFavorite,
-          recent: _recent,
-        ),
-        TunerScreen(
-          active: _selected == 3,
-          onBack: () => setState(() => _selected = 0),
-        ),
-      ];
+      final theme = Forest.menu(Theme.of(context));
       return Scaffold(
+        backgroundColor: Forest.base,
         body: SafeArea(
           bottom: false,
-          child: Column(
-            children: [
-              if (_selected != 3 || wide)
-                Container(
-                  height: wide ? 84 : 68,
-                  decoration: const BoxDecoration(
-                    color: AppTheme.background,
-                    border: Border(
-                      bottom: BorderSide(color: Color(0x224D4635)),
-                    ),
+          child: Column(children: [
+            if (_selected != _Tab.tuner || wide)
+              Theme(data: theme, child: Builder(builder: (context) => _header(context, wide))),
+            Expanded(
+              child: DecoratedBox(
+                decoration: const BoxDecoration(gradient: LinearGradient(
+                  begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                  colors: [Forest.base, Forest.bar, Color(0xFF02120E)],
+                )),
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(gradient: RadialGradient(
+                    center: Alignment(0, -1.25), radius: .88,
+                    colors: [Color(0xEB0A3629), Color(0x000A3629)],
+                  )),
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(gradient: RadialGradient(
+                      center: Alignment(-.7, 1.1), radius: .8,
+                      colors: [Color(0xA60A3629), Color(0x000A3629)],
+                    )),
+                    child: IndexedStack(index: _selected.index, children: [
+                      Theme(data: theme, child: DashboardScreen(
+                        onSongs: () => _select(_Tab.songs),
+                        onTuner: () => _select(_Tab.tuner),
+                        onSong: _openSong, recent: _recent,
+                      )),
+                      Theme(data: theme, child: SongsScreen(
+                        onSong: _openSong, favorites: _favorites,
+                        onFavorite: _toggleFavorite, recent: _recent,
+                      )),
+                      TunerScreen(
+                        active: _selected == _Tab.tuner,
+                        onBack: () => _select(_Tab.home),
+                      ),
+                    ]),
                   ),
-                  padding: EdgeInsets.symmetric(horizontal: wide ? 32 : 16),
-                  child: Row(
-                    textDirection: TextDirection.ltr,
-                    children: [
-                      InkWell(
-                        onTap: () => showPreviewInfo(
-                          context,
-                          title: 'ملفك الشخصي',
-                          message:
-                              'ملفك الشخصي والإنجازات ستتوفر قريباً. استكشف الأغاني وابدأ العزف الآن.\n\nالإصدار $appBuild',
-                        ),
-                        borderRadius: BorderRadius.circular(24),
-                        child: SizedBox(
-                          width: 40,
-                          height: 40,
-                          child: ClipOval(child: const DesignImage('s1_1.png')),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      if (wide) _points(),
-                      Expanded(
-                        child: wide
-                            ? Center(child: _nav(wide: true))
-                            : const SizedBox(),
-                      ),
-                      const Text(
-                        'Yalla Guitar',
-                        textDirection: TextDirection.ltr,
-                        style: TextStyle(
-                          fontSize: 23,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.gold,
-                        ),
-                      ),
-                      if (!wide) ...[const Spacer(), _points(compact: true)],
-                    ],
-                  ),
-                ),
-              Expanded(
-                child: PatternBackground(
-                  child: IndexedStack(index: _selected, children: pages),
                 ),
               ),
-            ],
-          ),
+            ),
+          ]),
         ),
-        bottomNavigationBar: wide
-            ? null
-            : Container(
-                decoration: const BoxDecoration(
-                  color: AppTheme.surface,
-                  border: Border(top: BorderSide(color: Color(0x554D4635))),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    child: _nav(wide: false),
-                  ),
-                ),
-              ),
+        bottomNavigationBar: wide ? null : Container(
+          decoration: const BoxDecoration(color: Forest.bar,
+            border: Border(top: BorderSide(color: Forest.line))),
+          child: SafeArea(top: false, child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: _nav(wide: false),
+          )),
+        ),
       );
     },
   );
+}
 
-  Widget _points({bool compact = false}) => Tooltip(
-    message: 'معاينة النقاط من التصميم',
-    child: Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: compact ? Colors.transparent : AppTheme.card,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            compact ? '١٢٠٠' : '١٢٠٠ نقطة',
-            style: const TextStyle(color: AppTheme.gold, fontSize: 13),
-          ),
-          const SizedBox(width: 5),
-          const Icon(Icons.star_rounded, color: AppTheme.gold, size: 18),
-        ],
-      ),
-    ),
+class _Wordmark extends StatelessWidget {
+  const _Wordmark({super.key});
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'azef', image: true,
+    child: const CustomPaint(size: Size(81.2, 28), painter: AzefMark()),
   );
 }

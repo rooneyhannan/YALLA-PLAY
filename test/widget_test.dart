@@ -26,13 +26,15 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadDesignFonts);
   testWidgets('Every main tab fits mobile and desktop sizes', (tester) async {
-    for (final size in [const Size(390, 844), const Size(1440, 900)]) {
+    for (final size in [const Size(320, 568), const Size(390, 844), const Size(1440, 900)]) {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       await tester.pumpWidget(const YallaGuitarApp());
       await tester.pumpAndSettle();
-      expect(find.text('Yalla Guitar'), findsOneWidget);
-      for (var tab = 0; tab < 4; tab++) {
+      expect(find.bySemanticsLabel('azef'), findsOneWidget);
+      expect(find.byKey(const ValueKey('nav-1')), findsNothing);
+      expect(find.text('تعلم'), findsNothing);
+      for (final tab in [0, 2, 3]) {
         await tester.tap(find.byKey(ValueKey('nav-$tab')));
         await tester.pumpAndSettle();
         expect(
