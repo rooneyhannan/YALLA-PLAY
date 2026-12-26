@@ -1,0 +1,224 @@
+"""Yalla Studio's transcriber: MuScriptor (Kyutai x Mirelo) behind a small job API.
+
+Runs as a Hugging Face Space (Docker, see Dockerfile and README.md). The
+Studio sends a recording's sound and gets its notes back:
+
+  POST /jobs?instruments=a,b   body: 16 kHz mono 16-bit PCM (little endian)
+       → {"id": "..."}
+  GET  /jobs/<id>              → {"state": "queued"|"running"|"done"|"error",
+                                  "progress": 0..1, "ahead": jobs before it,
+                                  "notes": [...], "grid": {...}, "error": "..."}
+  GET  /health
+
+Notes are {"start", "duration" (s), "midi", "instrument"}; the grid is
+MuScriptor's beat tracking (beat_this): {"bpm", "beatsPerBar",
+"firstDownbeat", "beats"}. One recording is transcribed at a time, the
+others wait their turn. Nothing is kept: the sound lives in memory only, a
+result is dropped once fetched or after RESULT_SECONDS.
+
+The model weights are CC BY-NC 4.0 (non-commercial use only): the Space's
+owner accepts the license on Hugging Face and gives the Space a token as
+the secret HF_TOKEN. MUSCRIPTOR_MODEL picks small, medium (default) or large.
+"""
+
+import json
+import os
+import re
+import threading
+import time
+import uuid
+from collections import OrderedDict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+RATE = 16000
+MAX_SECONDS = 6 * 60
+MAX_WAITING = 6
+RESULT_SECONDS = 15 * 60
+NAME = re.compile(r"^[a-z_]{2,40}$")
+
+
+def allowed_origins():
+    value = os.environ.get("ALLOWED_ORIGINS", "https://rooneyhannan.github.io")
+    return {o.strip().rstrip("/") for o in value.split(",") if o.strip()}
+
+
+class MuScriptor:
+    """The model, loaded on first use (a few hundred MB from Hugging Face)."""
+
+    def __init__(self):
+        self.model = None
+        self.lock = threading.Lock()
+
+    def load(self):
+        with self.lock:
+            if self.model is None:
+                import torch
+                from muscriptor.transcription_model import TranscriptionModel
+
+                torch.set_num_threads(max(1, os.cpu_count() or 1))
+                self.model = TranscriptionModel.load_model(os.environ.get("MUSCRIPTOR_MODEL", "medium"))
+        return self.model
+
+    def __call__(self, samples, instruments, progress):
+        """samples: float32 numpy array at 16 kHz. Returns (notes, grid)."""
+        import torch
+        from muscriptor.events import NoteEndEvent, ProgressEvent
+
+        model = self.load()
+        audio = (torch.from_numpy(samples).unsqueeze(0), RATE)
+        grid = model.detect_beat_grid_for(audio, "best-effort")
+        notes = []
+        for event in model.transcribe(audio, instruments=instruments or None):
+            if isinstance(event, ProgressEvent):
+                progress(event.completed / max(1, event.total))
+            elif isinstance(event, NoteEndEvent):
+                start = event.start_event
+                notes.append({"start": start.start_time, "duration": max(0.01, event.end_time - start.start_time),
+                              "midi": start.pitch, "instrument": start.instrument})
+        out = None
+        if grid is not None:
+            # The transcription runs a little late against the tracked beats:
+            # measured once, taken off every note.
+            grid = grid.with_onset_delay([n["start"] for n in notes])
+            delay = grid.onset_delay or 0.0
+            for n in notes:
+                n["start"] = max(0.0, n["start"] - delay)
+            beats = [] if grid.beats is None else [round(float(b), 4) for b in grid.beats]
+            out = {"bpm": round(float(grid.bpm), 2), "beatsPerBar": grid.beats_per_bar,
+                   "firstDownbeat": round(float(grid.first_downbeat), 4), "beats": beats}
+        notes.sort(key=lambda n: (n["start"], -n["midi"]))
+        for n in notes:
+            n["start"], n["duration"] = round(n["start"], 4), round(n["duration"], 4)
+        return notes, out
+
+
+class Jobs:
+    """The waiting line: one worker thread transcribes, oldest first."""
+
+    def __init__(self, transcribe):
+        self.transcribe = transcribe
+        self.jobs = OrderedDict()
+        self.lock = threading.Condition()
+        threading.Thread(target=self.work, daemon=True).start()
+
+    def add(self, samples, instruments):
+        with self.lock:
+            self.forget()
+            if sum(1 for j in self.jobs.values() if j["state"] in ("queued", "running")) >= MAX_WAITING:
+                return None
+            key = uuid.uuid4().hex
+            self.jobs[key] = {"state": "queued", "progress": 0.0, "samples": samples,
+                              "instruments": instruments, "time": time.time()}
+            self.lock.notify()
+            return key
+
+    def status(self, key):
+        with self.lock:
+            job = self.jobs.get(key)
+            if job is None:
+                return None
+            out = {k: v for k, v in job.items() if k not in ("samples", "instruments", "time")}
+            if job["state"] == "queued":
+                out["ahead"] = sum(1 for k, j in self.jobs.items()
+                                   if j["state"] in ("queued", "running") and k != key and j["time"] <= job["time"])
+            if job["state"] in ("done", "error"):
+                del self.jobs[key]
+            return out
+
+    def forget(self):
+        now = time.time()
+        for key in [k for k, j in self.jobs.items() if j["state"] in ("done", "error") and now - j["time"] > RESULT_SECONDS]:
+            del self.jobs[key]
+
+    def work(self):
+        while True:
+            with self.lock:
+                while not any(j["state"] == "queued" for j in self.jobs.values()):
+                    self.lock.wait()
+                key, job = next((k, j) for k, j in self.jobs.items() if j["state"] == "queued")
+                job["state"] = "running"
+
+            def progress(value, job=job):
+                job["progress"] = round(min(1.0, max(0.0, value)), 3)
+
+            try:
+                notes, grid = self.transcribe(job.pop("samples"), job["instruments"], progress)
+                result = {"state": "done", "progress": 1.0, "notes": notes, "grid": grid}
+            except Exception as error:  # the Studio shows it
+                result = {"state": "error", "error": f"Die Erkennung ist fehlgeschlagen: {error}"[:300]}
+            with self.lock:
+                job.update(result, time=time.time())
+
+
+class Handler(BaseHTTPRequestHandler):
+    jobs = None
+
+    def cors(self):
+        origin = (self.headers.get("Origin") or "").rstrip("/")
+        if origin in allowed_origins() or origin.startswith(("http://localhost", "http://127.0.0.1")):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+
+    def answer(self, status, body):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.cors()
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.cors()
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path in ("/", "/health"):
+            return self.answer(200, {"ok": True, "model": os.environ.get("MUSCRIPTOR_MODEL", "medium")})
+        match = re.fullmatch(r"/jobs/([0-9a-f]{32})", path)
+        if not match:
+            return self.answer(404, {"error": "Unbekannte Adresse."})
+        status = self.jobs.status(match.group(1))
+        if status is None:
+            return self.answer(404, {"error": "Diese Erkennung gibt es nicht (mehr)."})
+        return self.answer(200, status)
+
+    def do_POST(self):
+        url = urlparse(self.path)
+        if url.path != "/jobs":
+            return self.answer(404, {"error": "Unbekannte Adresse."})
+        import numpy as np
+
+        names = [n for n in ",".join(parse_qs(url.query).get("instruments", [])).split(",") if n]
+        if any(not NAME.match(n) for n in names):
+            return self.answer(400, {"error": "Unbekanntes Instrument."})
+        length = int(self.headers.get("Content-Length") or 0)
+        if length < RATE // 2 or length % 2:
+            return self.answer(400, {"error": "Es kam kein Ton an."})
+        if length > MAX_SECONDS * RATE * 2:
+            return self.answer(413, {"error": f"Die Aufnahme ist zu lang (höchstens {MAX_SECONDS // 60} Minuten)."})
+        samples = np.frombuffer(self.rfile.read(length), dtype="<i2").astype(np.float32) / 32768.0
+        key = self.jobs.add(samples, names)
+        if key is None:
+            return self.answer(429, {"error": "Gerade warten schon viele Aufnahmen. Bitte gleich noch einmal."})
+        return self.answer(202, {"id": key})
+
+    def log_message(self, format, *args):
+        pass  # no addresses or songs in the logs
+
+
+def main():
+    Handler.jobs = Jobs(MuScriptor())
+    port = int(os.environ.get("PORT", "7860"))
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

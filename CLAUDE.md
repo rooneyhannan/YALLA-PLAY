@@ -29,5 +29,7 @@
 - `studio/` is a separate static page (served at `/YALLA-PLAY/studio/`): recording
   → Basic Pitch (vendored in `studio/vendor/`) → tab → editor → JSON.
   Its logic lives in `studio/transcribe.js`; test it with `node --test 'studio/test/*.test.mjs'`.
+- `transcriber/` is the Studio's exact note recognition (MuScriptor, weights CC BY-NC: non-commercial only)
+  on a Hugging Face Space; test it with `python3 -m unittest discover -s transcriber`.
 - `server/` is the Studio's YouTube helper (yt-dlp, gives a video's sound and deletes it),
   deployed on Render.com from `render.yaml`; test it with `python3 -m unittest discover -s server`.
