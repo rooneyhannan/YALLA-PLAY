@@ -141,7 +141,7 @@ class HighwayPainter extends CustomPainter {
       rect,
       Paint()
         ..shader = ui.Gradient.linear(rect.topCenter, rect.bottomCenter, [
-          const Color(0xFF1B1A14),
+          const Color(0xFF0E342B),
           background,
         ]),
     );
@@ -186,7 +186,7 @@ class HighwayPainter extends CustomPainter {
         ..shader = ui.Gradient.linear(
           Offset(0, frontLeft.dy),
           Offset(0, frontLeft.dy + 16),
-          [const Color(0xFF2A2A26), const Color(0xFF121212)],
+          [const Color(0xFFE1D5BB), const Color(0xFFBDAE90)],
         ),
     );
     canvas.drawPath(
@@ -195,7 +195,7 @@ class HighwayPainter extends CustomPainter {
         ..shader = ui.Gradient.linear(
           Offset(0, backLeft.dy),
           Offset(0, frontLeft.dy),
-          [const Color(0xFF161817), const Color(0xFF262A29)],
+          [const Color(0xFFECE4D2), const Color(0xFFF8F2E5)],
         ),
     );
     // Back edge glow where the board meets the sky.
@@ -203,7 +203,7 @@ class HighwayPainter extends CustomPainter {
       backLeft,
       backRight,
       Paint()
-        ..color = AppTheme.gold.withValues(alpha: .25)
+        ..color = const Color(0xFFFFFBF2).withValues(alpha: .25)
         ..strokeWidth = 1.2,
     );
     // Beat lines run from front to back and lean with the perspective.
@@ -211,7 +211,7 @@ class HighwayPainter extends CustomPainter {
         ((currentTick - _hitU / _zoom - size.width / _zoom) / beatTicks)
             .floor() *
         beatTicks;
-    final tile = Paint()..color = Colors.white.withValues(alpha: .025);
+    final tile = Paint()..color = const Color(0xFF554F42).withValues(alpha: .025);
     for (
       var t = firstBeat.toDouble();
       _u(t) * _board.scale(1) < size.width;
@@ -240,7 +240,7 @@ class HighwayPainter extends CustomPainter {
         _board.project(_u(t), 0),
         _board.project(_u(t), 1),
         Paint()
-          ..color = AppTheme.gold.withValues(alpha: bar ? .45 : .12)
+          ..color = const Color(0xFF766345).withValues(alpha: bar ? .45 : .12)
           ..strokeWidth = bar ? 1.6 : 1,
       );
     }
@@ -257,14 +257,14 @@ class HighwayPainter extends CustomPainter {
         left + const Offset(0, 2),
         right + const Offset(0, 2),
         Paint()
-          ..color = Colors.black54
+          ..color = const Color(0x30554F42)
           ..strokeWidth = width,
       );
       canvas.drawLine(
         left,
         right,
         Paint()
-          ..color = wound ? const Color(0xFFB8925A) : const Color(0xFFD8D8D8)
+          ..color = wound ? const Color(0xFFA38351) : const Color(0xFF67665D)
           ..strokeWidth = width,
       );
       if (wound) {
@@ -290,7 +290,7 @@ class HighwayPainter extends CustomPainter {
         front,
         back,
         Paint()
-          ..color = AppTheme.gold.withValues(alpha: .35)
+          ..color = const Color(0xFFCB8521).withValues(alpha: .35)
           ..strokeWidth = 10
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
       )
@@ -298,7 +298,7 @@ class HighwayPainter extends CustomPainter {
         front,
         back,
         Paint()
-          ..color = AppTheme.gold.withValues(alpha: .8)
+          ..color = const Color(0xFFA1560C).withValues(alpha: .8)
           ..strokeWidth = 2,
       );
   }

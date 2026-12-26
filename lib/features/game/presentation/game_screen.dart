@@ -42,7 +42,7 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const _background = Color(0xFF101414);
+  static const _background = Color(0xFF092920);
   static const _countdownSeconds = 3.0;
 
   /// A beat and a half before the first note, to see it coming.
