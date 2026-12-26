@@ -78,6 +78,7 @@ class _GameScreenState extends State<GameScreen>
   bool _started = false, _playing = false, _listening = false;
   GameMode _mode = GameMode.play;
   double _level = 0;
+  final _idlePose = HandPose.at((position: 1, finger: 0, string: 3));
   double _handZoom = 1;
   bool _manualZoom = false;
 
@@ -577,16 +578,17 @@ class _GameScreenState extends State<GameScreen>
         children: [
           Expanded(
             child: RepaintBoundary(
-              child: i == null
-                  ? const SizedBox.expand()
-                  : FrettingHand(
-                      target: _poses[i],
-                      glow: glow,
-                      duration: move,
-                      releaseProgress: _releaseAt(i, waited: _practicing ? _waited ?? 0.0 : 0.0),
-                      previous: i > 0 ? (_poses[i-1], _releaseAt(i-1)) : null,
-                      zoom: _displayZoom,
-                    ),
+              // Preserve the decoded guitar and shaders across silent frames.
+              child: FrettingHand(
+                target: i == null ? _idlePose : _poses[i],
+                showHand: i != null,
+                glow: glow,
+                duration: move,
+                releaseProgress: i == null ? 0 : _releaseAt(i,
+                    waited: _practicing ? _waited ?? 0.0 : 0.0),
+                previous: i != null && i > 0 ? (_poses[i-1], _releaseAt(i-1)) : null,
+                zoom: _displayZoom,
+              ),
             ),
           ),
           if (note != null)
