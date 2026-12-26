@@ -54,7 +54,9 @@ function withoutRinging(notes) {
  * struck earlier.
  */
 export function strokes(notes, { minAmp = 0.35 } = {}) {
-  const ok = notes.filter((n) => n.amplitude >= (n.rise >= 10 ? minAmp - 0.05 : minAmp) && n.duration >= 0.08 && positions(n.midi).length)
+  // What clearly rises may be fainter.
+  const least = (n) => minAmp - (n.rise >= 20 ? 0.1 : n.rise >= 10 ? 0.05 : 0);
+  const ok = notes.filter((n) => n.amplitude >= least(n) && n.duration >= 0.08 && positions(n.midi).length)
     .sort((a, b) => a.start - b.start || a.midi - b.midi);
   const alone = (n) => n.rise >= 8 && !ok.some((o) => o !== n && Math.abs(o.start - n.start) < 0.15 &&
     (o.midi === n.midi || OVERTONES.includes(Math.abs(n.midi - o.midi))));
@@ -64,12 +66,41 @@ export function strokes(notes, { minAmp = 0.35 } = {}) {
 }
 
 /**
+ * Without strings swelling as they ring, by the piece's own rhythm: where
+ * nearly every clear stroke lies on the [beats] (or on their halves), what
+ * rises little between them was not struck. A piece on the beats is picked
+ * slowly and rings long, so there a pitch heard before that rises little
+ * beside a clear stroke goes too. A freer rhythm is left as it is.
+ */
+export function inRhythm(notes, beats) {
+  const clear = notes.filter((n) => n.rise >= 12);
+  if (clear.length < 8 || beats.length < 2) return notes;
+  const on = (n, per) => {
+    const p = beatAt(beats, n.start) * per;
+    return Math.abs(p - Math.round(p)) / per < 0.13;
+  };
+  const share = (per) => clear.filter((n) => on(n, per)).length / clear.length;
+  const slow = share(1) >= 0.85, per = slow ? 1 : share(2) >= 0.9 ? 2 : 0;
+  if (!per) return notes;
+  const heard = (n) => notes.some((o) => o.midi === n.midi && o.start < n.start && n.start < o.start + o.duration + 0.3);
+  const beside = (n) => notes.some((o) => o !== n && Math.abs(o.start - n.start) < 0.18 && n.rise < 0.2 * o.rise);
+  const kept = [];
+  for (const n of notes) {
+    if (!((n.rise < 5 && !on(n, per)) || (slow && heard(n) && beside(n)))) { kept.push({ ...n }); continue; }
+    // The note before lasts on.
+    const last = kept.findLast((o) => o.midi === n.midi);
+    if (last && n.start < last.start + last.duration + 0.3) last.duration = Math.max(last.duration, n.start + n.duration - last.start);
+  }
+  return kept;
+}
+
+/**
  * [{tick, midi, length, amplitude}] on the beat grid from beat [origin] in
  * [ticksPerBeat] steps: notes struck together share a tick, on an eighth, or
  * on a sixteenth where they lie clearly off it or two strokes would share one.
  */
 export function fingerstyle(notes, beats, { origin = 0, ticksPerBeat = 4, clean = true } = {}) {
-  const struck = clean ? strokes(notes) : [...notes].sort((a, b) => a.start - b.start);
+  const struck = clean ? inRhythm(strokes(notes), beats) : [...notes].sort((a, b) => a.start - b.start);
   const step = ticksPerBeat / 4;
   const at = (t) => Math.round((beatAt(beats, t) - origin) * 4) * step || 0;
   const out = [];

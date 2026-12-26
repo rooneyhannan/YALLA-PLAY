@@ -3,7 +3,8 @@
 // Each <folder>/*.json is one piece: {id, backing, beats, first, beatsPerBar,
 // normal, slow: [[start, duration, midi, amplitude, attack, rise?]] as Basic Pitch
 // heard them (rise: withRises), ref: [[start or null, midi]], from?, to?}, with polyphonic: true
-// for several strings at once (every start known then). The pieces are not in
+// for several strings at once (every start known then), and {heard} in place of
+// {normal, slow} for what the Studio's page holds. The pieces are not in
 // this repository: the recordings belong to others.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,7 +16,8 @@ const notesOf = (rows) => rows.map(([start, duration, midi, amplitude, attack, r
 
 /** The melody the Studio writes in a mode, as [{start, midi}]. */
 export function written(piece, mode) {
-  const heard = agreeing(notesOf(piece.slow), notesOf(piece.normal));
+  // {heard}: already agreed upon, as the Studio's page holds it.
+  const heard = piece.heard ? notesOf(piece.heard) : agreeing(notesOf(piece.slow), notesOf(piece.normal));
   if (mode === 'single') return pickMelody(withoutEchoes(heard));
   const { beats, beatsPerBar } = piece;
   const origin = Math.max(0, beats.findIndex((b) => b >= piece.first - 0.05)) - beatsPerBar;

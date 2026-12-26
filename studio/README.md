@@ -125,7 +125,8 @@ Before it, and before *Ein Instrument*, `withoutEchoes` drops notes that neither
 tune together. `strokes` keeps what Basic Pitch heard but for faint notes, overtones and strings ringing on (`withRises`: a pitch that does
 not get louder beside or just off another string's stroke was not struck, nor was the octave under a note that
 rises far less than it; the note before lasts on),
-`fingerstyle` puts notes struck within 50 ms on one step of the recording's own beats, and `gripTab` finds the
+`inRhythm` drops what swells
+between the beats of a piece whose clear strokes all lie on them (or on eighths), `fingerstyle` puts notes struck within 50 ms on one step of the recording's own beats, and `gripTab` finds the
 strings: every pitch of a stroke on its own string, within four frets, the hand moving little, open strings and
 low frets preferred, up to fret 19. A pitch no hand reaches goes, inner notes first. *Vereinfachen* keeps three notes of a stroke,
 then the bass and the top only. The Studio (`loudnessOf`) and the
