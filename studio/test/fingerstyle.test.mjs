@@ -84,12 +84,20 @@ test('a melody goes without what neither gets louder nor is plucked', () => {
 });
 
 test('an octave stirred by the note above and a ringing beside a stroke go', () => {
-  const heard = [{ ...n(0, 60), rise: 5 }, { ...n(0.01, 72), rise: 20 }, { ...n(0.5, 40, 0.7, 0.4), rise: 30 }, { ...n(1, 64), rise: 22 }, { ...n(1.12, 40), rise: 0 }, { ...n(2, 55), rise: 0 }];
-  assert.deepEqual(strokes(heard).map((x) => x.midi), [72, 40, 64, 55]);
+  const heard = [{ ...n(0, 60), rise: 5 }, { ...n(0.01, 72), rise: 20 }, { ...n(0.5, 40, 0.7, 0.4), rise: 30 }, { ...n(1, 64), rise: 22 }, { ...n(1.12, 40), rise: 0 }, { ...n(2, 55), rise: 0 }, { ...n(2.5, 64), rise: 20 }];
+  assert.deepEqual(strokes(heard).map((x) => x.midi), [72, 40, 64, 55, 64]);
 });
 
 test('the tune on top is louder than what lies under it', () => {
   const loud = loudnessOf([{ t: 0, s: 1, f: 12 }, { t: 0, s: 6, f: 0 }, { t: 4, s: 1, f: 7 }, { t: 12, s: 1, f: 7 }]);
   assert.deepEqual(loud.map((x) => +x.toFixed(2)), [1, 0.3, 0.8, 1]);
   assert.deepEqual(loudnessOf([{ t: 0, s: 1, f: 12 }, { t: 4, s: 6, f: 0 }]), [1, 1]);
+});
+
+test('a soft stroke an octave over a ringing string stays, the last chord ringing out goes', () => {
+  const heard = [{ ...n(0, 50, 0.8, 1.4), rise: 30 }, { ...n(0.9, 62, 0.4), rise: 12 }, { ...n(1.5, 64), rise: 20 }, { ...n(2.1, 52), rise: 1 }];
+  assert.deepEqual(strokes(heard).map((x) => x.midi), [50, 62, 64]);
+  // Struck together, or not rising, it is an overtone.
+  assert.deepEqual(strokes([heard[0], { ...heard[1], rise: 1 }, heard[2]]).map((x) => x.midi), [50, 64]);
+  assert.deepEqual(strokes([heard[0], { ...heard[1], start: 0.02 }, heard[2]]).map((x) => x.midi), [50, 64]);
 });

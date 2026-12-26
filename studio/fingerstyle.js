@@ -17,7 +17,8 @@ const STRUCK_AGAIN = 2, CLEAR = 5;
 
 /**
  * Without what only rings while another string is struck: a pitch that does
- * not rise beside a stroke, or within 0.17 s of a clear one, and the octave
+ * not rise beside a stroke, within 0.18 s of a clear one or after the last
+ * one (the final chord ringing out), and the octave
  * below a note, stirred by it, that rises far less. The same pitch before it
  * lasts on instead. A stroke in which nothing rises, far from any other,
  * stays: it is mostly the same grip struck again softly.
@@ -26,10 +27,11 @@ function withoutRinging(notes) {
   const before = (n) => notes.filter((o) => o.midi === n.midi && o.start < n.start && n.start < o.start + o.duration + 0.3).at(-1);
   const near = (n, o, within) => o !== n && Math.abs(o.start - n.start) < within;
   const still = (n) => n.rise < STRUCK_AGAIN;
+  const clear = notes.filter((n) => n.rise >= CLEAR), end = clear.at(-1)?.start ?? Infinity;
   const lasts = new Map(), kept = [];
   for (const n of notes) {
     const first = before(n);
-    const rings = (still(n) && notes.some((o) => (near(n, o, 0.17) && o.rise >= CLEAR) || (first && near(n, o, 0.05) && !(still(o) && before(o))))) ||
+    const rings = (still(n) && (n.start > end || clear.some((o) => near(n, o, 0.18)) || notes.some((o) => first && near(n, o, 0.05) && !(still(o) && before(o))))) ||
       notes.some((o) => o.midi - n.midi === 12 && near(n, o, 0.06) && n.rise < 0.35 * o.rise);
     if (!rings) { kept.push(n); continue; }
     if (!first) continue;
@@ -47,14 +49,18 @@ function withoutRinging(notes) {
 /**
  * The strokes in Basic Pitch's notes [{start, duration, midi, amplitude}] (s):
  * without the quiet, the overtones far under their note's loudness, and a
- * string ringing on, heard anew: quieter, or not rising (withRises).
+ * string ringing on, heard anew: quieter, or not rising (withRises). A pitch
+ * that rises by itself is a stroke, though it is an overtone of a string
+ * struck earlier.
  */
 export function strokes(notes, { minAmp = 0.35 } = {}) {
-  const ok = notes.filter((n) => n.amplitude >= minAmp && n.duration >= 0.08 && positions(n.midi).length)
+  const ok = notes.filter((n) => n.amplitude >= (n.rise >= 10 ? minAmp - 0.05 : minAmp) && n.duration >= 0.08 && positions(n.midi).length)
     .sort((a, b) => a.start - b.start || a.midi - b.midi);
+  const alone = (n) => n.rise >= 8 && !ok.some((o) => o !== n && Math.abs(o.start - n.start) < 0.15 &&
+    (o.midi === n.midi || OVERTONES.includes(Math.abs(n.midi - o.midi))));
   return withoutRinging(ok.filter((n) => !ok.some((o) => o !== n && (
     (o.midi === n.midi && o.start < n.start && n.start < o.start + o.duration + 0.05 && n.amplitude < 0.75 * o.amplitude) ||
-    (OVERTONES.includes(n.midi - o.midi) && o.start <= n.start + 0.05 && o.start + o.duration > n.start && n.amplitude < 0.6 * o.amplitude)))));
+    (OVERTONES.includes(n.midi - o.midi) && o.start <= n.start + 0.05 && o.start + o.duration > n.start && n.amplitude < 0.6 * o.amplitude && !alone(n))))));
 }
 
 /**
