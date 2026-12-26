@@ -42,7 +42,7 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const _background = Color(0xFF101414);
+  static const _background = Color(0xFF092920);
   static const _countdownSeconds = 3.0;
 
   /// A beat and a half before the first note, to see it coming.
@@ -81,11 +81,20 @@ class _GameScreenState extends State<GameScreen>
   final _idlePose = HandPose.at((position: 1, finger: 0, string: 3));
   double _handZoom = 1;
   bool _manualZoom = false;
+  bool _cameraLoop = false;
+  double _cameraStart = 0;
 
   // Show the whole instrument during the count-in. Settle on the playing
   // position before beat one and yield immediately to a manual zoom.
   double get _displayZoom {
-    if (_manualZoom || MediaQuery.disableAnimationsOf(context)) return _handZoom;
+    if (MediaQuery.disableAnimationsOf(context)) return _handZoom;
+    if (_cameraLoop) {
+      final phase = ((_currentTick - _cameraStart) / widget.chart.ticksPerBeat) % 16;
+      double ease(double t) => Curves.easeInOut.transform(t.clamp(0.0,1.0).toDouble());
+      final wide = ease((phase-2)/4.5)*(1-ease((phase-9.5)/4.5));
+      return 1 - (1-PlayerView.minZoom)*wide;
+    }
+    if (_manualZoom) return _handZoom;
     if (!_started) return PlayerView.minZoom;
     if (_countdown <= .5) return _handZoom;
     final t = ((1.8 - _countdown) / 1.3).clamp(0.0, 1.0).toDouble();
@@ -400,6 +409,7 @@ class _GameScreenState extends State<GameScreen>
     setState(() {
       _currentTick = 0;
       _playing = _started;
+      _cameraStart = 0;
       _countdown = 0;
       _judge.reset();
       _expected.reset();
@@ -462,10 +472,13 @@ class _GameScreenState extends State<GameScreen>
         textDirection: TextDirection.ltr,
         child: LayoutBuilder(
           builder: (context, box) {
-            final portrait = box.maxHeight > box.maxWidth;
+            final stacked = box.maxHeight > box.maxWidth || box.maxHeight >= 540;
             final board = ClipRect(
               child: Stack(
                 children: [
+                  const Positioned.fill(
+                    child: RepaintBoundary(child: CustomPaint(painter: TabPaper())),
+                  ),
                   Positioned.fill(
                     child: Semantics(
                       label:
@@ -484,7 +497,7 @@ class _GameScreenState extends State<GameScreen>
                                   .toDouble(),
                           totalTicks: _end,
                           seconds: _seconds,
-                          background: _background,
+                          bpm: widget.chart.bpm * _speed,
                           verdicts: _listening ? _judge.verdicts : null,
                           feedback: _feedback,
                           waiting: _waited != null ? _judge.firstOpen : null,
@@ -496,7 +509,7 @@ class _GameScreenState extends State<GameScreen>
                     Positioned(
                       left: 0,
                       right: 0,
-                      top: 8,
+                      top: 4,
                       child: _waitingHint(),
                     ),
                 ],
@@ -507,20 +520,20 @@ class _GameScreenState extends State<GameScreen>
                 Column(
                   children: [
                     _header(),
-                    // Portrait: the board above the hand; landscape: side by side.
+                    // Keep the paper above the instrument except on short landscape screens.
                     Expanded(
-                      child: portrait
+                      child: stacked
                           ? Column(
                               children: [
-                                Expanded(flex: 5, child: board),
-                                Expanded(flex: 4, child: _handGuide()),
+                                Expanded(flex: 36, child: board),
+                                Expanded(flex: 64, child: _handGuide()),
                               ],
                             )
                           : Row(
                               children: [
                                 Expanded(child: board),
                                 SizedBox(
-                                  width: math.min(260, box.maxWidth * .28),
+                                  width: box.maxWidth * .47,
                                   child: _handGuide(),
                                 ),
                               ],
@@ -545,16 +558,6 @@ class _GameScreenState extends State<GameScreen>
     ),
   );
 
-  // Continue the return on song time while the next finger approaches.
-  // Time spent waiting in practice belongs only to the current stop.
-  double _releaseAt(int i, {double waited = 0}) {
-    final span = i+1 < _notes.length
-        ? (_judge.starts[i+1] - _judge.starts[i]) / _ticksPerSecond - _handTiming(i+1).lead
-        : _notes[i].note.d / _ticksPerSecond;
-    final elapsed = (_currentTick - _judge.starts[i]) / _ticksPerSecond + waited;
-    return (elapsed / math.max(.001, .70 * span)).clamp(0.0,1.0).toDouble();
-  }
-
   /// The fretting hand with the finger for the current note lit, and what
   /// to play in words.
   Widget _handGuide() {
@@ -573,7 +576,7 @@ class _GameScreenState extends State<GameScreen>
       glow = (glow * 30).round() / 30;
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      padding: const EdgeInsets.only(bottom: 4),
       child: Column(
         children: [
           Expanded(
@@ -584,14 +587,11 @@ class _GameScreenState extends State<GameScreen>
                 showHand: i != null,
                 glow: glow,
                 duration: move,
-                releaseProgress: i == null ? 0 : _releaseAt(i,
-                    waited: _practicing ? _waited ?? 0.0 : 0.0),
-                previous: i != null && i > 0 ? (_poses[i-1], _releaseAt(i-1)) : null,
                 zoom: _displayZoom,
               ),
             ),
           ),
-          if (note != null)
+          if (note == null) const SizedBox(height: 30) else
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
@@ -603,7 +603,7 @@ class _GameScreenState extends State<GameScreen>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: fingerColors[finger],
+                  color: const Color(0xffe5f4e9),
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
                 ),
@@ -617,8 +617,9 @@ class _GameScreenState extends State<GameScreen>
 
   void _zoomTo(double value) {
     final next = value.clamp(PlayerView.minZoom,PlayerView.maxZoom).toDouble();
-    if (next != _handZoom || !_manualZoom) {
+    if (next != _handZoom || !_manualZoom || _cameraLoop) {
       setState(() {
+        _cameraLoop = false;
         _manualZoom = true;
         _handZoom = next;
       });
@@ -645,6 +646,24 @@ class _GameScreenState extends State<GameScreen>
           ),
         );
         return Row(children: [
+          if (!compact && !MediaQuery.disableAnimationsOf(context))
+            IconButton(
+              key: const ValueKey('hand-auto'),
+              tooltip: 'حركة الكاميرا التلقائية',
+              isSelected: _cameraLoop,
+              onPressed: () {
+                if (_cameraLoop) {
+                  _zoomTo(_displayZoom);
+                } else {
+                  setState(() {
+                    _cameraStart = _currentTick;
+                    _cameraLoop = true;
+                  });
+                }
+              },
+              color: _cameraLoop ? AppTheme.gold : const Color(0xffa0c9b8),
+              icon: const Icon(Icons.center_focus_strong_rounded,size:20),
+            ),
           step(false),
           Expanded(
             child: Semantics(
@@ -660,8 +679,8 @@ class _GameScreenState extends State<GameScreen>
                   min: PlayerView.minZoom,
                   max: PlayerView.maxZoom,
                   value: _displayZoom,
-                  activeColor: AppTheme.gold,
-                  inactiveColor: const Color(0xff425050),
+                  activeColor: const Color(0xffa0c9b8),
+                  inactiveColor: const Color(0xff345a50),
                   semanticFormatterCallback: (v) => '${(100*v).round()}%',
                   onChanged: _zoomTo,
                 ),

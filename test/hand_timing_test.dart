@@ -56,10 +56,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('hand-zoom-reset')));
     await tester.pump();
     expect(hand().zoom,1);
-    expect(hand().pose.contactDepth(1), greaterThan(.99));
+    final landed=hand().pose;
+    expect(landed.contactDepth(1),0);
+    expect(landed.contactDepth(3),1);
     await tester.pump(const Duration(milliseconds: 210));
-    // 200 ms into the 445 ms window. The return now takes 70% of it.
-    expect(hand().pose.contactDepth(1), closeTo(.293,.005));
+    expect(hand().pose,same(landed));
+    expect(hand().pose.contactDepth(1),0);
     expect(hand().pose.contactDepth(3),1);
     await tester.pump(const Duration(milliseconds: 100));
     expect(hand().pose.contactDepth(1),lessThan(.01));
@@ -107,7 +109,7 @@ void main() {
       }))!;
       picture.dispose();
       if (zoom == 1) continue;
-      // The stage is blue-grey. Count warm wood outside the playable neck.
+      // Check warm wood at both ends of the rotated instrument.
       int wood(int x0, int y0, int w, int h) {
         var count = 0;
         for (var y = y0; y < y0 + h; y++) {
@@ -118,8 +120,8 @@ void main() {
         }
         return count;
       }
-      expect(wood(28,110,46,22), greaterThan(150), reason: 'headstock');
-      expect(wood(310,125,35,48), greaterThan(900), reason: 'body');
+      expect(wood(63,12,70,53), greaterThan(150), reason: 'headstock');
+      expect(wood(232,175,72,65), greaterThan(900), reason: 'body');
     }
   });
 

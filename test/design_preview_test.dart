@@ -44,7 +44,7 @@ void main() {
       ('hold-34', 1.0, overlap.last),
       ('hold-cross', 1.0, cross.last),
       ('hold-down', 1.0, poses.last),
-      ('hold-up', 1.0, overlap[1].release(.5)),
+      ('transition', 1.0, HandPose.blend(overlap[0],overlap[1],.35)),
       ('1-1-1', 1.0, poses.first),
       for (var fret = 1; fret <= 5; fret++)
         for (var string = 1; string <= 6; string++)
@@ -150,6 +150,20 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('previews/${device.$1}-game.png'),
       );
+      if (device.$1=='mobile') {
+        await tester.tap(find.byKey(const ValueKey('game-start-preview')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds:3100));
+        await tester.pump(const Duration(milliseconds:900));
+        await tester.pump(const Duration(milliseconds:200));
+        await expectLater(find.byType(MaterialApp),
+            matchesGoldenFile('previews/mobile-paper-close.png'));
+        tester.widget<Slider>(find.byKey(const ValueKey('hand-zoom')))
+            .onChanged!(PlayerView.minZoom);
+        await tester.pump();
+        await expectLater(find.byType(MaterialApp),
+            matchesGoldenFile('previews/mobile-paper-wide.png'));
+      }
       await tester.pumpWidget(const SizedBox());
     });
   }

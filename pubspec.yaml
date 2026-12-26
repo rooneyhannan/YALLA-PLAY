@@ -67,9 +67,14 @@ flutter:
     - shaders/guitar_layers.frag
   assets:
     - assets/guitar/player.webp
+    - assets/fonts/Caveat-OFL.txt
     - assets/design/
     - assets/songs/
   fonts:
+    - family: YallaPen
+      fonts:
+        - asset: assets/fonts/YallaPen.ttf
+          weight: 700
     - family: IBM Plex Sans Arabic
       fonts:
         - asset: assets/fonts/IBMPlexSansArabic-Regular.ttf
