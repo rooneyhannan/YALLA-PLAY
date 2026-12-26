@@ -117,9 +117,11 @@ the helper says so, and *📁 Stattdessen Video-/Audiodatei öffnen* reads the r
 the phone with the mode chosen. With a cookies file of an Instagram account (Netscape format) as a Render
 secret file named `cookies.txt` (or one named by the environment variable `COOKIES_FILE`), yt-dlp sends it along.
 
-**🐢 Verlangsamt abhören** (on for links, for *Melodie mit Begleitung* and *Ein Instrument*) stretches the
-recording to twice its length at the same pitch (`slow.js`, a phase vocoder) before Basic Pitch hears it: twice
-the frames for fast notes, twice the time. Whether it finds more right notes has not been measured yet.
+*Melodie mit Begleitung* and *Ein Instrument* are heard twice on the device: as recorded, and stretched to twice
+the length at the same pitch (`slow.js`, a phase vocoder). The slow hearing times notes better but takes notes of
+the backing for the tune; `agreeing` (`transcribe.js`) keeps its notes only where the normal hearing has them too.
+On the first 20 s of that reel, against DeepFret's 63 notes: normal 54 right and 7 wrong, slow alone 48 and 27,
+both together 57 and 7. One reel only, so more recordings with known notes are needed to be sure.
 
 **🎼 Guitar Pro öffnen** (or dropping a file) reads a Guitar Pro 7/8 file (`.gp`: a ZIP archive with
 `Content/score.gpif`, XML) with `gpread.js`. A file with several guitar tracks asks which one.

@@ -99,6 +99,23 @@ export function withAttacks(notes, { energy, frame }) {
   });
 }
 
+/**
+ * One list of notes from two hearings of a recording: [slow], heard at half
+ * speed, times notes more exactly and catches short ones, but also hears much
+ * that is not there (overtones, the backing's chords); [normal] is surer of
+ * its pitches. A slow note counts when the normal hearing has the same pitch
+ * sounding then ([sure] or louder), or when it is very clear itself. What
+ * only the normal hearing has is kept from [sure] on.
+ */
+export function agreeing(slow, normal, { sure = 0.35, clear = 0.6 } = {}) {
+  const together = (a, b) => a.midi === b.midi && a.start < b.start + b.duration && b.start < a.start + a.duration;
+  const loud = normal.filter((n) => n.amplitude >= sure);
+  return [
+    ...slow.filter((n) => n.amplitude >= clear || loud.some((m) => together(n, m))),
+    ...loud.filter((m) => !slow.some((n) => together(n, m))),
+  ].sort((a, b) => a.start - b.start || b.midi - a.midi);
+}
+
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
 
 /**
