@@ -173,7 +173,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
       const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
       // A bar before the first downbeat, for notes leading into it.
       const origin = down - beatsPerBar;
-      const melody = leadLine(detected, beats, { origin, ticksPerBeat: 4, ...(exact ? { minAmp: 0 } : {}) });
+      const melody = leadLine(detected, beats, { origin, ticksPerBeat: 4, ...(exact ? { minAmp: 0 } : { solo: true }) });
       const beat = beats[down + 1] - beats[down] || 60 / analysis.bpm;
       tempo = { bpm: Math.round(600 / beat) / 10, offset: beats[down] - beatsPerBar * beat };
       diagnose(false, `Melodie über der Begleitung: ${melody.length} Noten`);
