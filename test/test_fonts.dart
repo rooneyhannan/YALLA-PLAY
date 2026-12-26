@@ -8,6 +8,9 @@ Future<void> loadDesignFonts() async {
     );
   }
   await loader.load();
+  final pen = FontLoader('YallaPen')
+    ..addFont(rootBundle.load('assets/fonts/YallaPen.ttf'));
+  await pen.load();
   final icons = FontLoader('MaterialIcons')
     ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
   await icons.load();
