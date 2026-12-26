@@ -3,7 +3,7 @@
 import {
   BACKING_GUITARS, BACKING_RHYTHMS, CHORD_QUALITIES, DEFAULT_BACKING, ROOT_NAMES, appSongIds, backingOf, assignFingers, chartNotes, fingerTab, chordName, chordTones, detectTempo, findMaqam, fromJson,
   hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks,
-  SONG_PAGE, agreeing, audioUrl, pcm16, songOfVideo, startOf, transcribedNotes, TRANSCRIBER, transcriberUrl, videoOf, withSong,
+  SONG_PAGE, agreeing, audioUrl, awake, soundFrom, pcm16, songOfVideo, startOf, transcribedNotes, TRANSCRIBER, transcriberUrl, videoOf, withSong,
 } from './transcribe.js';
 import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
@@ -2019,7 +2019,7 @@ addEventListener('beforeunload', (e) => {
 // which downloads it, sends it and deletes it at once. It is then read
 // like an audio file: a whole song, or one instrument alone (a reel of
 // someone playing the guitar).
-const yt = { id: null, site: 'youtube', fetching: null };
+const yt = { id: null, site: 'youtube', fetching: null, sound: null };
 const SITE = { youtube: 'YouTube', instagram: 'Instagram' };
 
 $('open-youtube').addEventListener('click', () => showYoutube(true));
@@ -2051,6 +2051,8 @@ function showYoutube(shown, site = null) {
   $('youtube').hidden = !shown;
   document.body.classList.toggle('starting', shown);
   if (shown) {
+    // Asleep it needs a minute: it wakes while the link is pasted.
+    awake(audioUrl('', { search: location.search }).replace(/\/audio.*$/, '')).catch(() => {});
     showStart(false);
     document.body.classList.add('starting');
     $('youtube').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2075,6 +2077,7 @@ async function loadVideo(link) {
   if (yt.id === id) return true;
   yt.fetching?.abort();
   Object.assign(yt, { id, site });
+  fetchSound();
   $('yt-frame').src = site === 'instagram'
     ? `https://www.instagram.com/reel/${id}/embed/`
     : `https://www.youtube-nocookie.com/embed/${id}?playsinline=1&rel=0`;
@@ -2112,30 +2115,44 @@ function videoMeta() {
   };
 }
 
-/** Fetches the video's sound from the helper and reads it as a whole song. */
+/**
+ * Starts fetching the sound of the video shown, before it is asked for: while
+ * the mode is chosen it is on its way. Keeps the one fetch per video; a
+ * failed one is begun anew when asked for.
+ */
+function fetchSound() {
+  const { id, site } = yt;
+  if (yt.sound?.id === id && !yt.sound.failed) return yt.sound;
+  yt.sound?.stop.abort();
+  const sound = (yt.sound = { id, stop: new AbortController(), step: 'wake', failed: false, since: Date.now() });
+  sound.blob = soundFrom(audioUrl(id, { search: location.search, site }), {
+    signal: sound.stop.signal,
+    say: (step) => { sound.step = step; sound.changed?.(); },
+  });
+  sound.blob.then((blob) => {
+    if (yt.sound === sound && !yt.fetching) $('yt-state').textContent = `Ton ist da · ${(blob.size / 1e6).toFixed(1)} MB`;
+  }, () => { sound.failed = true; });
+  return sound;
+}
+
+/** Takes the video's sound from the helper and reads it as a whole song. */
 async function getAudio() {
   if (!yt.id || yt.fetching) return;
   if (state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
-  const { id, site } = yt;
-  const fetching = (yt.fetching = new AbortController());
-  // A sleeping server takes about a minute to wake; a long song a little more to come.
-  const timeout = setTimeout(() => fetching.abort('timeout'), 180_000);
+  const { site } = yt;
+  const sound = fetchSound();
+  const fetching = (yt.fetching = sound.stop);
   ytError('');
   $('yt-get').disabled = true;
   $('yt-state').textContent = 'Hole den Ton …';
-  showProgress(`Hole den Ton von ${SITE[site]} … (schläft der Server, dauert es beim ersten Mal etwa eine Minute)`, 0.02);
-  let file;
+  const show = sound.changed = () => showProgress(sound.step === 'wake'
+    ? 'Wecke den Helfer-Server … (hat er geschlafen, dauert das etwa eine Minute)' : `Hole den Ton von ${SITE[site]} …`, sound.step === 'wake' ? 0.02 : 0.05);
+  show();
   try {
-    const response = await fetch(audioUrl(id, { search: location.search, site }), { signal: fetching.signal });
-    if (!response.ok) {
-      let reason = '';
-      try { reason = (await response.json()).error; } catch { /* not JSON */ }
-      throw new Error(reason || `Der Server antwortet mit ${response.status}.`);
-    }
-    const blob = await response.blob();
+    const blob = await sound.blob;
     const meta = videoMeta();
     const type = blob.type || 'audio/mp4';
-    file = new File([blob], `${meta.title || SITE[site]}.${type.includes('webm') ? 'webm' : 'm4a'}`, { type });
+    const file = new File([blob], `${meta.title || SITE[site]}.${type.includes('webm') ? 'webm' : 'm4a'}`, { type });
     $('yt-state').textContent = `Geholt · ${(blob.size / 1e6).toFixed(1)} MB`;
     yt.fetching = null;
     hideProgress();
@@ -2143,13 +2160,10 @@ async function getAudio() {
   } catch (error) {
     hideProgress();
     const aborted = fetching.signal.aborted;
-    const text = !aborted
-      ? (error instanceof TypeError ? 'Der Server ist nicht erreichbar. Bitte gleich noch einmal versuchen.' : error.message)
-      : fetching.signal.reason === 'timeout' ? 'Der Server hat zu lange gebraucht. Bitte noch einmal versuchen.' : '';
-    ytError(text);
-    $('yt-state').textContent = aborted && !text ? 'Abgebrochen' : '';
+    ytError(aborted ? '' : error.message);
+    $('yt-state').textContent = aborted ? 'Abgebrochen' : '';
   } finally {
-    clearTimeout(timeout);
+    sound.changed = null;
     if (yt.fetching === fetching) yt.fetching = null;
     $('yt-get').disabled = false;
   }

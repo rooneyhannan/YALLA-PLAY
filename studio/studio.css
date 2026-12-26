@@ -64,7 +64,7 @@ input[type=number] { width: 84px; }
 #title, #artist { width: 220px; }
 #song-id { width: 150px; }
 .unit { display: none; }
-.meta-buttons { display: flex; gap: 6px; }
+.meta-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .transport { align-items: center; }
 .zoom input { width: 130px; }
 .status { margin-left: auto; color: var(--cream); font-size: 13px; }

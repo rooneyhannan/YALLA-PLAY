@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AUDIO_SERVER, audioUrl, songOfVideo, youtubeId } from '../transcribe.js';
+import { AUDIO_SERVER, audioUrl, awake, soundFrom, songOfVideo, youtubeId } from '../transcribe.js';
 
 const ID = 'dQw4w9WgXcQ';
 
@@ -79,4 +79,40 @@ test('Instagram reels: the shortcode from every kind of link', async () => {
   assert.deepEqual(videoOf('https://youtu.be/dQw4w9WgXcQ'), { site: 'youtube', id: 'dQw4w9WgXcQ' });
   assert.equal(videoOf('hello'), null);
   assert.equal(url(CODE, { site: 'instagram', server: 'http://x' }), `http://x/audio?ig=${CODE}`);
+});
+
+const json = (status, body) => new Response(JSON.stringify(body), { status });
+/** A fetch that answers with [answers] in turn; 'hang' never does. */
+const helper = (...answers) => {
+  const asked = [];
+  const get = (url, { signal }) => {
+    asked.push(new URL(url).pathname);
+    const next = answers.shift();
+    if (next === 'hang') return new Promise((_, stop) => signal.addEventListener('abort', () => stop(signal.reason)));
+    return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+  };
+  return { get, asked };
+};
+const URL_ = `${AUDIO_SERVER}/audio?ig=abcdef`, quick = { each: 20, pause: 1 };
+
+test('a sleeping helper is asked again and again until it answers', async () => {
+  const { get, asked } = helper('hang', new TypeError('failed'), new Response('<html>waking up', { status: 200 }), json(200, { ok: true }));
+  await awake(AUDIO_SERVER, { get, ...quick });
+  assert.deepEqual(asked, ['/health', '/health', '/health', '/health']);
+  await assert.rejects(awake(AUDIO_SERVER, { get: () => Promise.reject(new TypeError('failed')), ...quick, patience: 10 }), /antwortet gerade nicht/);
+});
+
+test('the sound comes though a connection is lost, but not after the helper said why not', async () => {
+  const ok = () => json(200, { ok: true });
+  const lost = helper(ok(), new TypeError('failed'), ok(), new Response('sound'));
+  const steps = [];
+  assert.equal(await (await soundFrom(URL_, { get: lost.get, pause: 1, say: (s) => steps.push(s) })).text(), 'sound');
+  assert.deepEqual(steps, ['wake', 'fetch', 'wake', 'fetch']);
+  const refused = helper(ok(), json(404, { error: 'privat' }));
+  await assert.rejects(soundFrom(URL_, { get: refused.get }), /privat/);
+  assert.equal(refused.asked.length, 2);
+  const stop = new AbortController();
+  const hanging = soundFrom(URL_, { get: helper('hang').get, signal: stop.signal });
+  stop.abort();
+  await assert.rejects(hanging, { name: 'AbortError' });
 });

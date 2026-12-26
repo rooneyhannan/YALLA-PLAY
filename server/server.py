@@ -75,6 +75,10 @@ def download(video_id, folder, site="youtube"):
         "max_filesize": MAX_BYTES,
         "match_filter": too_long,
         "cachedir": False,
+        # A site that does not answer must not keep one of the few places.
+        "socket_timeout": 15,
+        "retries": 2,
+        "extractor_retries": 1,
     }
     # Render puts a secret file under /etc/secrets: cookies.txt there is used without more setup.
     cookies = os.environ.get("COOKIES_FILE") or "/etc/secrets/cookies.txt"
@@ -184,9 +188,18 @@ class Handler(BaseHTTPRequestHandler):
         print(f"{self.command} {urlparse(self.path).path} {args[1] if len(args) > 1 else ''}", flush=True)
 
 
+def warm_up():
+    """Loads yt-dlp once the server answers, so that the first song need not wait for it."""
+    try:
+        import yt_dlp  # noqa: F401
+    except ImportError as error:
+        print(f"yt-dlp is missing: {error}", flush=True)
+
+
 def main():
     port = int(os.environ.get("PORT", "8080"))
     print(f"Yalla YouTube helper on port {port}", flush=True)
+    threading.Thread(target=warm_up, daemon=True).start()
     ThreadingHTTPServer(("", port), Handler).serve_forever()
 
 
