@@ -63,6 +63,22 @@ void main() {
   };
   const darbuka = {Voice.doum, Voice.tek, Voice.ka};
 
+  test('under a tune with several strings the bass plays softer', () {
+    const e2 = 82.41, b4 = 493.88, e5 = 659.26;
+    final loud = melodyLoudness(const [
+      (start: 0, length: 12, frequency: e2),
+      (start: 0, length: 12, frequency: e5),
+      (start: 4, length: 8, frequency: b4),
+      (start: 12, length: 4, frequency: b4),
+    ], 4);
+    expect(loud[0], closeTo(.3, 1e-6));
+    expect(loud[1], 1);
+    expect(loud[2], closeTo(.8, .01));
+    expect(loud[3], 1);
+    // One note after another, as in most songs: all as loud.
+    expect(melodyLoudness(melody, 4), everyElement(1));
+  });
+
   test('the backing never sounds a pitch the player is asked for', () {
     final backing = arrangement.events.where(
       (e) => backingVoices.contains(e.voice),

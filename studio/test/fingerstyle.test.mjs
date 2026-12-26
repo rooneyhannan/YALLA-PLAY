@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce, strokes, thinned } from '../fingerstyle.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, loudnessOf, severalAtOnce, strokes, thinned } from '../fingerstyle.js';
 import { gp5 } from '../guitarpro.js';
 import { fromJson, midiOf, toJson, withoutEchoes, withRises } from '../transcribe.js';
 
@@ -81,4 +81,15 @@ test('a tune above the fifteenth fret stays', () => {
 test('a melody goes without what neither gets louder nor is plucked', () => {
   const notes = [{ rise: 0, attack: 2 }, { rise: 0, attack: 9 }, { rise: 6, attack: 2 }, { attack: 2 }, {}];
   assert.deepEqual(withoutEchoes(notes), notes.slice(1));
+});
+
+test('an octave stirred by the note above and a ringing beside a stroke go', () => {
+  const heard = [{ ...n(0, 60), rise: 5 }, { ...n(0.01, 72), rise: 20 }, { ...n(0.5, 40, 0.7, 0.4), rise: 30 }, { ...n(1, 64), rise: 22 }, { ...n(1.12, 40), rise: 0 }, { ...n(2, 55), rise: 0 }];
+  assert.deepEqual(strokes(heard).map((x) => x.midi), [72, 40, 64, 55]);
+});
+
+test('the tune on top is louder than what lies under it', () => {
+  const loud = loudnessOf([{ t: 0, s: 1, f: 12 }, { t: 0, s: 6, f: 0 }, { t: 4, s: 1, f: 7 }, { t: 12, s: 1, f: 7 }]);
+  assert.deepEqual(loud.map((x) => +x.toFixed(2)), [1, 0.3, 0.8, 1]);
+  assert.deepEqual(loudnessOf([{ t: 0, s: 1, f: 12 }, { t: 4, s: 6, f: 0 }]), [1, 1]);
 });
