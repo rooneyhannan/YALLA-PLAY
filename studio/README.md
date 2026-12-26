@@ -127,7 +127,7 @@ Where a guitar plays alone, its strings ring on over the next notes: the highest
 plucked. `pluckedLine` (`transcribe.js`) therefore reads the strokes instead, as the best path through them, and
 `hasBacking` tells whether there is a backing, by the loud notes a sixth or more under the line. *Melodie mit
 Begleitung* uses it without a backing, on sixteenths; *Ein Instrument* always. On a 51 s reel with its tab in the
-picture (146 notes, Basic Pitch hears all of them) *Melodie mit Begleitung* went from 82 right notes to 144.
+picture (146 notes, Basic Pitch hears all of them) *Melodie mit Begleitung* went from 82 right notes to 146.
 
 **🎼 Guitar Pro öffnen** (or dropping a file) reads a Guitar Pro 7/8 file (`.gp`: a ZIP archive with
 `Content/score.gpif`, XML) with `gpread.js`. A file with several guitar tracks asks which one.

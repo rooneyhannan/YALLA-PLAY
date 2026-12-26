@@ -470,3 +470,13 @@ test('a tune with bass and chords under it is told from a guitar alone', () => {
   assert.equal(hasBacking([...tune, ...backing], pluckedLine([...tune, ...backing])), true);
   assert.equal(hasBacking(tune, pluckedLine(tune)), false);
 });
+
+test('the same note struck twice stays two notes where the music hides every pluck', () => {
+  const tune = [69, 69, 72, 72, 71, 69, 69, 67, 69, 69, 72, 72, 74, 74, 71, 71];
+  const heard = (attack) => tune.map((midi, i) => ({ start: 0.35 * i, duration: 0.35, midi, amplitude: 0.75, attack }));
+  assert.deepEqual(pickMelody(heard(1)).map((n) => n.midi), tune);
+  // Where plucks are heard, a repeat without one is the string ringing on.
+  const clear = heard(9);
+  clear[6].attack = 1;
+  assert.deepEqual(pickMelody(clear).map((n) => n.midi), tune.filter((_, i) => i !== 6));
+});
