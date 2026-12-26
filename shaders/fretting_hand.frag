@@ -76,9 +76,42 @@ vec3 root(vec3 bg, vec2 p,vec4 f,vec4 j) {
   return mix(bg,c,fillAt(d));
 }
 
+// String coordinates are defined at the nut (13.6 per course). Each
+// straight line starts on the slanted nut and ends on the 24-unit saddle
+// grid. Keep the 166 centre line fixed, including during camera tracking.
+const float scaleLength=1425.38;
+const float fan=24.0/13.6-1.0;
+float nutPosition(float m) {
+  return uNeck.x+scaleLength*(1.0-1.0/m);
+}
+float nutSlope(float nut) {return .00095*(nut-260.0)-.23;}
+float runAt(float px,float z,float m) {
+  float nut=nutPosition(m);
+  float shear=nutSlope(nut);
+  float start=nut+shear*(z-8.0);
+  return clamp((px-start)*m/(scaleLength-shear*m*(z-8.0)),0.0,1.0);
+}
+// Invert y = z * (1 + fan * runAt(x,z,m)). The rationalized root
+// avoids cancellation near the centre string pair. Retain the original
+// edge and binding widths outside the two outer strings.
+float nutRow(vec2 p,float m) {
+  float nut=nutPosition(m);
+  float a=nutSlope(nut)*m;
+  float x=(p.x-nut)*m+8.0*a;
+  float span=scaleLength+8.0*a;
+  float y=p.y-166.0;
+  float edge=y<0.0 ? -34.0 : 34.0;
+  float shift=edge*fan*runAt(p.x,edge,m);
+  if(abs(y)>=34.0+abs(shift)) return p.y-shift;
+  if(x<=a*y) return p.y;
+  if(x>=span) return 166.0+y/(1.0+fan);
+  float b=span+fan*x+a*y;
+  return 166.0+2.0*span*y/(b+sqrt(max(.0,b*b-4.0*a*(1.0+fan)*span*y)));
+}
+
 // Inverse perspective of PlayerView.surface. Grain, frets and markers all
 // stay on the same piece of wood when the camera travels.
-vec3 board(vec3 bg,vec2 p) {
+vec3 board(vec3 bg,vec2 p,float m) {
   float v=p.y-174.0;
   float x=260.0+(p.x-260.0+.23*v)/(1.0+.00095*v)-uNeck.x;
   float y=p.y;
@@ -114,7 +147,7 @@ vec3 board(vec3 bg,vec2 p) {
     }
   }
   float k=clamp(floor((y-132.0)/13.6+.5),0.0,5.0);
-  float dy=y-(132.0+13.6*k);
+  float dy=(y-(132.0+13.6*k))*(1.0+fan*runAt(p.x,13.6*k-34.0,m));
   float gauge=.36+.12*k+.36*smoothstep(2.0,5.0,k);
   wood*=1.0-.57*exp(-sq((dy-2.0)/(1.1+gauge)));
   float silver=.48+.39*exp(-sq((dy+.35*gauge)/(.66*gauge)))-.15*dy/gauge;
@@ -158,7 +191,7 @@ vec3 nickel(float n) {
 }
 float crest(vec2 h) {
   float y=abs(h.y);
-  float w=43.0+25.0*smoothstep(0.0,74.0,-h.x)+7.0*smoothstep(96.0,302.0,-h.x);
+  float w=43.0+28.0*smoothstep(0.0,74.0,-h.x);
   float tip=307.0-10.0*smoothstep(0.0,49.0,y)+5.0*smoothstep(49.0,71.0,y);
   vec2 v=vec2(-h.x-tip,y-w)+8.0;
   return max(h.x-3.0,length(max(v,0.0))+min(0.0,max(v.x,v.y))-8.0);
@@ -339,7 +372,7 @@ vec3 bridgeWood(vec3 top,vec2 b,float dy){
   ebony+=.10*glint(abs(b.y)-102.0,24.0)+.036*glint(b.x+17.0,10.0);
   ebony+=.15*glint(edge+2.1,1.19)*(.65-.34*sign(b.x))-.048*glint(edge,.85);
   ebony+=.032*wing;
-  float bone=boxRound(vec2(b.x+10.0-.057*b.y,b.y),vec2(4.5,61.0),3.7);
+  float bone=boxRound(vec2(b.x+10.0-.057*b.y,b.y),vec2(4.5,70.0),3.7);
   ebony*=1.0-.76*fillAt((bone-2.0)*.39);
   ebony=mix(ebony,vec3(.96,.887,.718)*(.94+.064*glint(b.x+11.5-.057*b.y,1.7)),fillAt(bone));
   vec2 stud=vec2(b.x-14.0+.0017*b.y*b.y,dy);
@@ -352,7 +385,7 @@ vec3 bridgeWood(vec3 top,vec2 b,float dy){
   ebony=mix(ebony,dome,fillAt(pin-7.28));
   return mix(top,ebony,fillAt(edge));
 }
-vec3 soundboard(vec3 bg,vec2 q,float a){
+vec3 soundboard(vec3 bg,vec2 q,float a,vec2 p,float m,float rowY){
   float d=outline(q);
   float back=outline(q-vec2(0.0,97.0));
   vec3 c=bg;
@@ -390,21 +423,26 @@ vec3 soundboard(vec3 bg,vec2 q,float a){
   top+=.16*glint(d+2.15,1.16)-.13*glint(d,.72);
   // Contact shadow cast by the fretboard extension.
   float y=q.y/1.09;
-  float dist=length(vec2(max(0.0,a-1087.0),max(0.0,abs(y-15.0)-51.0)));
+  float dist=length(vec2(max(0.0,a-1087.0),max(0.0,abs(rowY-181.0)-51.0)));
   top*=1.0-.47*glint(dist,11.0)-.23*glint(dist,2.8);
   if(x>980.0 && x<1522.0 && abs(y)<162.0){
-    // Exact continuation of the six board rows, fanning out to the saddle.
-    float spread=13.6+5.12*clamp((x-1112.0)/313.0,0.0,1.0);
-    float row=clamp(floor(y/spread+3.0),0.0,5.0);
-    float dy=y-(row-2.5)*spread;
+    // Each pin stays fixed in the bridge. The six string centres are
+    // collinear with the corresponding nut slots and fret contacts.
+    float row=clamp(floor((rowY-166.0)/13.6+3.0),0.0,5.0);
+    float z=(row-2.5)*13.6;
+    float dy=y-z*(1.0+fan*runAt(p.x,z,m));
     vec2 b=vec2(x-1435.0,y);
-    if(x>1380.0) top=bridgeWood(top,b,dy);
-    if(x<1442.7-.0017*y*y){
+    float pinY=(row-2.5)*24.0;
+    if(x>1380.0) top=bridgeWood(top,b,y-pinY);
+    if(x<1442.7-.0017*pinY*pinY){
       float gauge=.50+.135*row+.24*smoothstep(2.0,5.0,row);
       float height=1.0-smoothstep(1398.0,1427.0,x);
       float below=y-1.8-7.2*height;
+      float spread=13.6*(1.0+fan*runAt(p.x,0.0,m));
       float nearest=clamp(floor(below/spread+3.0),0.0,5.0);
-      top*=1.0-.41*glint(below-(nearest-2.5)*spread,1.2+1.24*height)*smoothstep(98.0,110.0,r);
+      float shadowZ=(nearest-2.5)*13.6;
+      float shadeY=shadowZ*(1.0+fan*runAt(p.x,shadowZ,m));
+      top*=1.0-.33*glint(below-shadeY,1.2+1.24*height)*smoothstep(98.0,110.0,r);
       vec3 steel=mix(vec3(.99,.995,1.0),vec3(1.0,.839,.594),smoothstep(1.0,4.0,row));
       float winding=.075*cos(4.04*x+.87*dy)*smoothstep(1.0,4.0,row);
       float l=.49+.55*glint(dy+.34*gauge,.69*gauge)-.16*dy/gauge+winding;
@@ -414,32 +452,27 @@ vec3 soundboard(vec3 bg,vec2 q,float a){
   return mix(c,top,fillAt(d));
 }
 vec3 guitar(vec3 bg,vec2 p) {
-  float v=p.y-174.0;
-  // Continue the neck's perspective at the joint, then ease into a
-  // near-orthographic projection to keep the two bouts rounded.
-  float t=clamp(v,-48.0,49.0);
-  float x=260.0+(p.x-260.0+.23*t)/(1.0+.00095*t)-uNeck.x;
   float m=exp2((1.0-uNeck.y)/12.0);
+  float rowY=nutRow(p,m);
+  float t=clamp(rowY-174.0,-48.0,49.0);
+  float x=260.0+(p.x-260.0+.23*t)/(1.0+.00095*t)-uNeck.x;
   float a=1425.38+(x-1425.38)*m;
   float y=p.y-166.0;
   float face=1425.38+(p.x-uNeck.x-1425.38)*m+.06*y;
   vec2 q=vec2(face,y*1.09);
   vec3 c=bg;
-  // Project the head from the nut, with the same cross-neck direction
-  // as the frets. Its tip recedes by about five degrees, away from us.
-  float nutX=uNeck.x+1425.38*(1.0-1.0/m);
-  float shear=.00095*(nutX-260.0)-.23;
-  float dx=(p.x-nutX+8.0*shear-shear*y)*m;
-  if(dx<4.0 && dx> -345.0 && abs(y)<162.0) {
-    float u=dx/(.965-.085*shear*m);
-    vec2 h=vec2(u,y-.085*u)/(1.0+.00021*u);
-    c=headstock(c,h);
+  // Use one longitudinal axis for the neck and headstock. The nut's
+  // cross-axis is also the axis of each opposed pair of tuning machines.
+  float nut=nutPosition(m);
+  float dx=(p.x-nut-nutSlope(nut)*(y-8.0))*m;
+  if(dx<4.0 && dx> -315.0 && abs(y)<162.0) {
+    c=headstock(c,vec2(dx,y));
   }
   if(face>750.0 && face<1975.0 && y> -420.0 && y<520.0) {
-    c=soundboard(c,q,a);
+    c=soundboard(c,q,a,p,m,rowY);
   }
-  if(p.y>125.0 && p.y<224.0 && a> -5.0 && a<1089.0){
-    c=mix(c,board(c,p),fillAt(max(-a-3.6,a-1084.0)/m));
+  if(rowY>125.0 && rowY<224.0 && a> -5.0 && a<1089.0){
+    c=mix(c,board(c,vec2(p.x,rowY),m),fillAt(max(-a-3.6,a-1084.0)/m));
   }
   return c;
 }
@@ -592,10 +625,11 @@ void main() {
   vec3 rear=col;
   col=clean;
   if (distance(clean,emptyScene)<.00001) col=rear;
-  if(p.y>125.0 && p.y<224.0) {
+  float rowY=nutRow(p,exp2((1.0-uNeck.y)/12.0));
+  if(rowY>125.0 && rowY<224.0) {
     col*=shade(p,uF0,uJ0)*shade(p,uF1,uJ1)*shade(p,uF2,uJ2)*shade(p,uF3,uJ3);
   }
-  if(p.y>190.0) col=thumb(col,p);
+  if(rowY>190.0) col=thumb(col,vec2(p.x,rowY));
   col=pinkyReach(col,p);
   // Blend the upper rim into the exposed link as the knuckle opens.
   float join=smoothstep(114.34,126.0,uJ3.y)

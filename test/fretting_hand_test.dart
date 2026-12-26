@@ -356,6 +356,36 @@ void main() {
     }
   });
 
+  test('six straight string runs meet the saddle and all 24 fret contacts', () {
+    for (final zoom in [.2, .5, 1.0, 1.7]) {
+      for (var fret = 1; fret <= 24; fret++) {
+        final finger = math.min(fret, 4);
+        final position = fret - finger + 1;
+        for (var string = 1; string <= 6; string++) {
+          final pose = HandPose.at((
+            position: position, string: string, finger: finger,
+          ));
+          final scene = PlayerView(pose, position.toDouble(), zoom: zoom);
+          final layout = StringLayout(scene);
+          final row = scene.contactY;
+          final start = layout.board(layout.nut, row);
+          final end = PlayerView.tilt(Offset(
+            layout.world(StringLayout.scaleLength), 166 + (string - 3.5) * 24,
+          ));
+          final hit = layout.marker(scene.contact!.point, row);
+          final fraction = (hit.dx - start.dx) / (end.dx - start.dx);
+          expect(fraction, inExclusiveRange(0, 1));
+          expect(hit.dy, closeTo(start.dy + fraction * (end.dy - start.dy), 1e-6));
+          expect(layout.shift(start.dx, row), closeTo(0, 1e-6));
+          final index = finger - 1;
+          final pad = layout.finger(scene.fingers[index], string.toDouble(), index);
+          expect((PlayerView.tilt(pad.pad) - hit).distance, lessThan(pad.radius));
+          expect(scene.viewport.contains(hit), isTrue);
+        }
+      }
+    }
+  });
+
   test('index and ring are a little shorter than the middle finger', () {
     for (var string = 1; string <= 6; string++) {
       final fingers = PlayerView(HandPose.at(

@@ -416,8 +416,8 @@ class PlayerView {
 
   // Measure from the little finger's own knuckle so a held bass note
   // stays extended even when another finger takes over the melody.
-  Offset get pinkyBase {
-    final joint = fingers[3].pip;
+  Offset get pinkyBase => baseOfPinky(fingers[3].pip);
+  static Offset baseOfPinky(Offset joint) {
     // Reveal the base from string 4, tapering the extra reach to zero
     // at string 6 so its fully extended silhouette stays unchanged.
     final extra = .25 * math.max(0.0, 149.0 - joint.dy);
@@ -425,6 +425,7 @@ class PlayerView {
     return joint - Offset(.42, 1.36) * visible;
   }
 
+  static const padInset = [3.0, 3.0, 2.0, 0.0];
   static double row(double string) => 132 + 13.6*(string-1);
   static double screenX(double x, double y) =>
       260 + (x-260)*(1+.00095*(y-174)) - .23*(y-174);
@@ -506,7 +507,7 @@ class PlayerView {
       final lift = math.min(relaxed, 1 - target.down);
       final hover = const [-5.0,0.0,-12.0,-46.0][i]-3-3.1*reach;
       final py = padY - .48*r + lift*hover;
-      final px = screenX(center(target.anchors)-spacing[i],padY) - const [3.0,3.0,2.0,0.0][i];
+      final px = screenX(center(target.anchors)-spacing[i],padY) - padInset[i];
       // Keep the projected links independent of the string and the zoom.
       // Retain the middle and little finger as the two length references.
       final scale = const [.94,1.0,.95,.74][i];
@@ -521,6 +522,51 @@ class PlayerView {
           radius:r, pressure:pose.pressure[i]));
     }
     return PlayerView._(view, origin, x, pose.string, y, digits, zoom, eye);
+  }
+}
+
+/// Maps the hand rig's nut-spaced coordinates onto the six straight
+/// strings. The inverse mapping for the GPU lives in fretting_hand.frag.
+/// The tilt is applied once to the whole instrument, including its head.
+class StringLayout {
+  static const scaleLength = 1425.38;
+  static const bridgePitch = 24.0;
+  static const _fan = bridgePitch / 13.6 - 1;
+  final double stretch, nut, shear;
+
+  factory StringLayout(PlayerView scene) {
+    final stretch = math.pow(2.0, (scene.view.camera - 1) / 12).toDouble();
+    final nut = scene.origin + scaleLength * (1 - stretch);
+    return StringLayout._(stretch, nut, .00095 * (nut - 260) - .23);
+  }
+
+  const StringLayout._(this.stretch, this.nut, this.shear);
+
+  double world(double distance) => nut + distance * stretch;
+
+  // Beyond the outer strings keep the binding and the label margin fixed.
+  double shift(double x, double row) {
+    final z = (row - 166).clamp(-34.0, 34.0).toDouble();
+    final start = nut + shear * (z - 8);
+    final run = (x - start) / (scaleLength * stretch - shear * (z - 8));
+    return z * _fan * run.clamp(0.0, 1.0);
+  }
+
+  Offset board(double x, double row) {
+    final px = PlayerView.screenX(x, row);
+    return PlayerView.tilt(Offset(px, row + shift(px, row)));
+  }
+
+  Offset marker(Offset point, double row) =>
+      point.translate(0, shift(point.dx, row));
+
+  // Translate each digit as one unit. Held and sounding fingertips may
+  // be on different strings, even while the next finger approaches.
+  PlayerDigit finger(PlayerDigit digit, double string, int index) {
+    final x = digit.pad.dx + PlayerView.padInset[index];
+    final delta = Offset(0, shift(x, PlayerView.row(string)));
+    return (pad: digit.pad + delta, pip: digit.pip + delta,
+        dip: digit.dip + delta, radius: digit.radius, pressure: digit.pressure);
   }
 }
 
@@ -545,6 +591,11 @@ class HandPainter extends CustomPainter {
     canvas.scale(scale);
     canvas.clipRRect(RRect.fromRectAndRadius(_frame,const Radius.circular(16)));
     final scene = PlayerView(pose,follow,zoom:zoom);
+    final layout = StringLayout(scene);
+    final fingers = [
+      for (var i = 0; i < 4; i++)
+        layout.finger(scene.fingers[i], pose._pads[i].string, i),
+    ];
     final lens = scene.zoom;
     canvas.translate(260,180);
     canvas.scale(lens);
@@ -553,7 +604,7 @@ class HandPainter extends CustomPainter {
     final tint = fingerColors[active+1];
     final skin = shader;
     if (skin == null) {
-      _vector(canvas,scene,tint);
+      _vector(canvas,scene,tint,layout,fingers);
     } else {
       skin..setFloat(0,scene.origin)..setFloat(1,scene.view.camera)
         ..setFloat(2,scene.contactY)..setFloat(3,glow)
@@ -561,7 +612,7 @@ class HandPainter extends CustomPainter {
         ..setFloat(7,scene.palmX)..setFloat(8,scene.string);
       for (var i=0;i<4;i++) {
         final k = 9+4*i;
-        final f = scene.fingers[i];
+        final f = fingers[i];
         skin..setFloat(k,f.pad.dx)..setFloat(k+1,f.pad.dy)
           ..setFloat(k+2,f.radius)..setFloat(k+3,f.pressure)
           ..setFloat(k+16,f.pip.dx)..setFloat(k+17,f.pip.dy)
@@ -571,12 +622,14 @@ class HandPainter extends CustomPainter {
     }
     final hit = scene.contact;
     for (final label in scene.labels) {
-      _number(canvas, label.center, label.fret, label.fret == hit?.fret, lens);
+      _number(canvas, layout.marker(label.center, 223), label.fret,
+          label.fret == hit?.fret, lens);
     }
     if (hit != null) {
       final mark = math.max(1.0, .8/lens);
-      canvas.drawCircle(hit.point,4.7*mark,Paint()..color=const Color(0xe6111824));
-      canvas.drawCircle(hit.point,3.05*mark,Paint()..color=Colors.white);
+      final point = layout.marker(hit.point, scene.contactY);
+      canvas.drawCircle(point,4.7*mark,Paint()..color=const Color(0xe6111824));
+      canvas.drawCircle(point,3.05*mark,Paint()..color=Colors.white);
     }
     canvas.restore();
   }
@@ -604,13 +657,14 @@ class HandPainter extends CustomPainter {
 
   // The initial frame and GPUs without runtime shaders retain the same
   // handedness, string order, fret spacing, thumb and occlusion order.
-  void _vector(Canvas c,PlayerView scene,Color tint) {
+  void _vector(Canvas c, PlayerView scene, Color tint, StringLayout layout,
+      List<PlayerDigit> fingers) {
     Offset pt(double x,double y) => PlayerView.tilt(Offset(x,y));
-    Offset board(double x,double y) => pt(PlayerView.screenX(x,y),y);
+    final board = layout.board;
     final x = scene.palmX;
-    final stretch = math.pow(2.0,(scene.view.camera-1)/12).toDouble();
-    double world(double u) => scene.origin+1425.38+(u-1425.38)*stretch;
-    final left = scene.origin+510-scene.view.wire(0);
+    final stretch = layout.stretch;
+    final world = layout.world;
+    final left = layout.nut;
     final right = scene.origin+510-scene.view.wire(24)+15*stretch;
     c.drawRect(scene.viewport,Paint()..color=const Color(0xff202d3b));
     void link(Offset a,Offset b,double r,Color color) {
@@ -630,8 +684,10 @@ class HandPainter extends CustomPainter {
         [palm,palm.withAlpha(0)]));
     link(pt(x-23,213),pt(x+42,217),79,palm);
     link(pt(x-62,244),pt(x-10,261),33,palm);
-    for(final f in scene.fingers) {
-      final base = f == scene.fingers[3] ? scene.pinkyBase : f.pip;
+    final pinky = fingers[3];
+    final pinkyBase = PlayerView.baseOfPinky(pinky.pip);
+    for(final f in fingers) {
+      final base = f == pinky ? pinkyBase : f.pip;
       link(PlayerView.tilt(base),pt(f.pad.dx+7,165),f.radius,palm);
     }
     c.restore();
@@ -661,23 +717,20 @@ class HandPainter extends CustomPainter {
       Paint()..color=ebony);
     c.restore();
 
-    // Hinge at the actual nut. The keys, string runs and plate share the
-    // same local axes and foreshortening as the fragment shader.
+    // Continue the neck axis with no second rotation at the nut.
     final hinge = board(left,166);
-    final shear = .00095*(left-260)-.23;
-    const depth = -.00021;
-    final run = .965*stretch;
+    final shear = layout.shear;
     c.save();
     c.transform(Matrix4.fromList([
-      run+depth*hinge.dx,.085+.091*run+depth*hinge.dy,0,depth,
+      stretch,.091*stretch,0,0,
       shear,1+.091*shear,0,0, 0,0,1,0,
       hinge.dx,hinge.dy,0,1,
     ]).storage);
     final plate = Path()..moveTo(2,-44)
-      ..cubicTo(-32,-44,-43,-69,-76,-69)..lineTo(-283,-73)
-      ..quadraticBezierTo(-304,-73,-304,-52)..lineTo(-304,52)
-      ..quadraticBezierTo(-304,73,-283,73)..lineTo(-76,69)
-      ..cubicTo(-43,69,-32,44,2,44)..close();
+      ..cubicTo(-32,-44,-43,-71,-76,-71)..lineTo(-283,-71)
+      ..quadraticBezierTo(-304,-71,-304,-52)..lineTo(-304,52)
+      ..quadraticBezierTo(-304,71,-283,71)..lineTo(-76,71)
+      ..cubicTo(-43,71,-32,44,2,44)..close();
     const brass = Color(0xffdbc091);
     for(final sign in [-1.0,1.0]) {
       for(var i=0;i<3;i++) {
@@ -709,18 +762,25 @@ class HandPainter extends CustomPainter {
     }
     for(var i=1;i<=6;i++){
       final y=PlayerView.row(i.toDouble());
-      c.drawLine(board(left,y),pt(world(1448)+.13*(y-166),y),Paint()
+      final pinY = (i - 3.5) * StringLayout.bridgePitch;
+      final saddle = pt(world(StringLayout.scaleLength), 166 + pinY);
+      final pin = pt(world(1448) + .13 * pinY, 166 + pinY);
+      c.drawLine(saddle, pin, Paint()
+        ..color=const Color(0xffc7bfb4)..strokeWidth=.5+.3*i);
+      c.drawCircle(pin, 6, Paint()..color=const Color(0xffebd8b8));
+      c.drawCircle(pin, 2.5, Paint()..color=ebony);
+      c.drawLine(board(left,y),saddle,Paint()
         ..color=const Color(0xffc7bfb4)..strokeWidth=.5+.3*i);
     }
     c.drawLine(board(left,scene.contactY),board(right,scene.contactY),
       Paint()..color=tint..strokeWidth=2.3);
     c.saveLayer(scene.viewport,Paint()..color=const Color(0xd9ffffff));
-    link(pt(x-108,221),pt(x-55,254),15.5,palm);
-    final pinky = scene.fingers[3];
-    if (scene.pinkyBase != pinky.pip) {
-      link(PlayerView.tilt(scene.pinkyBase),PlayerView.tilt(pinky.pip),pinky.radius,palm);
+    link(pt(x-108,221+layout.shift(x-108,221)),
+        pt(x-55,254+layout.shift(x-55,254)),15.5,palm);
+    if (pinkyBase != pinky.pip) {
+      link(PlayerView.tilt(pinkyBase),PlayerView.tilt(pinky.pip),pinky.radius,palm);
     }
-    for(final f in scene.fingers.reversed) {
+    for(final f in fingers.reversed) {
       final color = Color.lerp(const Color(0xffc3c4cf),tint,.56*f.pressure)!;
       final dip=PlayerView.tilt(f.dip), pad=PlayerView.tilt(f.pad);
       link(PlayerView.tilt(f.pip),dip,f.radius,color);
