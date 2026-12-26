@@ -6,6 +6,7 @@ import time
 import unittest
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from unittest import mock
 
 import numpy as np
 
@@ -18,6 +19,13 @@ def fake(samples, instruments, progress):
         raise RuntimeError("kaputt")
     return [{"start": 0.1, "duration": 0.4, "midi": 60, "instrument": "acoustic_guitar"}], {
         "bpm": 120.0, "beatsPerBar": 4, "firstDownbeat": 0.1, "beats": [0.1, 0.6]}
+
+
+class Batch(unittest.TestCase):
+    def test_pieces_at_once(self):
+        for value, size in (("", 8), ("1", 1), ("0", 1), ("99", 32), ("viele", 8)):
+            with mock.patch.dict("os.environ", {"MUSCRIPTOR_BATCH": value}):
+                self.assertEqual(app.batch(), size)
 
 
 class Api(unittest.TestCase):
