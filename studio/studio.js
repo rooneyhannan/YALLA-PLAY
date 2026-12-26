@@ -3,8 +3,9 @@
 import {
   BACKING_GUITARS, BACKING_RHYTHMS, CHORD_QUALITIES, DEFAULT_BACKING, ROOT_NAMES, appSongIds, backingOf, assignFingers, chartNotes, fingerTab, chordName, chordTones, detectTempo, findMaqam, fromJson,
   hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks,
-  SONG_PAGE, audioUrl, songOfVideo, startOf, videoOf, withSong,
+  SONG_PAGE, audioUrl, pcm16, songOfVideo, startOf, transcribedNotes, transcriberUrl, videoOf, withSong,
 } from './transcribe.js';
+import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
 import { leadLine, writeSung } from './sung.js';
@@ -129,7 +130,7 @@ function startWith(way) {
  * song's title, artist and id when they are known (from a YouTube video);
  * otherwise the title is the file's name.
  */
-async function openAudio(file, { asked = false, mode: given = null, meta = null } = {}) {
+async function openAudio(file, { asked = false, mode: given = null, meta = null, precise = null } = {}) {
   if (!asked && state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
   diagnose(true, `${browser()} · ${file.name} (${(file.size / 1e6).toFixed(1)} MB)`);
   showProgress('Lese die Aufnahme …', 0);
@@ -145,6 +146,9 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null 
     state.song = null;
     const mode = given ?? document.querySelector('input[name="open-mode"]:checked')?.value ?? 'song';
     const samples = await prepare(decoded);
+    // MuScriptor on the server, where there is one, for a tune or one
+    // instrument (a whole song is read part by part on the device).
+    const exact = mode !== 'song' && !!transcriberUrl(location.search) && (precise ?? $('open-precise').checked);
     const title = meta?.title || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
     let detected, tempo, beatsPerBar = 4, part = '';
     if (mode === 'lead') {
@@ -153,13 +157,25 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null 
       const analysis = await analyze(samples);
       diagnose(false, `Analyse: ${analysis.bpm} BPM, ${analysis.beatsPerBar}/4, ${analysis.key.name}`);
       beatsPerBar = analysis.beatsPerBar;
-      detected = await recognize(samples, 0, decoded.duration);
-      const down = Math.max(0, analysis.beats.findIndex((b) => b >= (analysis.bars[0]?.start ?? 0) - 0.05));
+      let beats = analysis.beats, first = analysis.bars[0]?.start ?? 0;
+      if (exact) {
+        const heard = await transcribeOnServer(samples);
+        detected = heard.notes;
+        // MuScriptor's beat tracking follows a played tune more closely.
+        if (heard.grid?.beats?.length >= 8) {
+          beats = heard.grid.beats;
+          first = heard.grid.firstDownbeat;
+          beatsPerBar = heard.grid.beatsPerBar ?? beatsPerBar;
+        }
+      } else {
+        detected = await recognize(samples, 0, decoded.duration);
+      }
+      const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
       // A bar before the first downbeat, for notes leading into it.
       const origin = down - beatsPerBar;
-      const melody = leadLine(detected, analysis.beats, { origin, ticksPerBeat: 4 });
-      const beat = analysis.beats[down + 1] - analysis.beats[down] || 60 / analysis.bpm;
-      tempo = { bpm: Math.round(600 / beat) / 10, offset: analysis.beats[down] - beatsPerBar * beat };
+      const melody = leadLine(detected, beats, { origin, ticksPerBeat: 4, ...(exact ? { minAmp: 0 } : {}) });
+      const beat = beats[down + 1] - beats[down] || 60 / analysis.bpm;
+      tempo = { bpm: Math.round(600 / beat) / 10, offset: beats[down] - beatsPerBar * beat };
       diagnose(false, `Melodie über der Begleitung: ${melody.length} Noten`);
       state.song = { analysis, choice: 'lead', file: file.name, grid: tempo, melody, raw: null };
     } else if (mode === 'song') {
@@ -236,7 +252,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null 
       if (read) diagnose(false, `Melodie gelesen: ${read.notes.length} Noten`);
       state.song = { analysis: chosen, choice: choice.hook ?? 'all', file: file.name, grid: tempo, melody: read?.notes ?? null, raw };
     } else {
-      detected = await recognize(samples, 0, decoded.duration);
+      detected = exact ? (await transcribeOnServer(samples)).notes : await recognize(samples, 0, decoded.duration);
     }
     diagnose(false, `${detected.length} Töne gehört`);
     state.detected = detected;
@@ -771,6 +787,18 @@ function chooseHook(first, fileName) {
 
 /** Remembers whether the melody is read from the singing voice. */
 const VOICE_CHOICE = 'yalla.studio.voice';
+const PRECISE_CHOICE = 'yalla.studio.precise';
+// „Genau erkennen“ with MuScriptor: offered once there is a transcriber,
+// remembered, the same in the link panel and under the drop zone.
+for (const id of ['open-precise', 'yt-precise']) {
+  const box = $(id);
+  box.closest('label').hidden = !transcriberUrl(location.search);
+  box.checked = localStorage.getItem(PRECISE_CHOICE) !== '0';
+  box.addEventListener('change', () => {
+    localStorage.setItem(PRECISE_CHOICE, box.checked ? '1' : '0');
+    for (const other of ['open-precise', 'yt-precise']) $(other).checked = box.checked;
+  });
+}
 
 /** The singing voice of [from, to] s of the recording and the notes sung in
  * it, in a worker (voice.worker.js): {notes: [{start, end, midi}] (s from
@@ -843,6 +871,62 @@ async function recognize(all, from, to, label = null) {
     return notes;
   } finally {
     worker.terminate();
+  }
+}
+
+/**
+ * The notes of [samples] (RATE, mono) heard by MuScriptor on the transcriber
+ * server: {notes, grid}. A sleeping Space takes a minute or two to wake.
+ */
+async function transcribeOnServer(samples) {
+  const base = transcriberUrl(location.search);
+  const minutes = clock(samples.length / RATE);
+  const body = pcm16(resample(samples, RATE, 16000));
+  const controller = new AbortController();
+  let cancelled = false;
+  cancelRecognition = () => { cancelled = true; controller.abort(); };
+  const check = () => { if (cancelled) throw Object.assign(new Error('Abgebrochen'), { cancelled: true }); };
+  const wait = async (ms) => { await new Promise((r) => setTimeout(r, ms)); check(); };
+  const reason = async (r) => {
+    try { return (await r.json()).error || `Der MuScriptor-Server antwortet mit ${r.status}.`; } catch { return `Der MuScriptor-Server antwortet mit ${r.status}.`; }
+  };
+  const since = Date.now();
+  diagnose(false, 'Erkennung: MuScriptor (Server)');
+  try {
+    let id = null;
+    while (!id) {
+      showProgress(`Sende die Aufnahme an MuScriptor … ${minutes} min (schläft der Server, dauert das beim ersten Mal 1–3 Minuten)`, 0.02);
+      let r = null;
+      try {
+        r = await fetch(`${base}/jobs`, { method: 'POST', body, signal: controller.signal, headers: { 'Content-Type': 'application/octet-stream' } });
+      } catch { check(); }
+      if (r?.ok) { id = (await r.json()).id; break; }
+      // Waking or building: it answers without the Studio's permission (a
+      // network error here) or with 502–504 until it is up.
+      if (r && ![502, 503, 504].includes(r.status)) throw new Error(await reason(r));
+      if (Date.now() - since > 5 * 60_000) throw new Error('Der MuScriptor-Server antwortet nicht. Bitte später noch einmal versuchen.');
+      await wait(5000);
+    }
+    let misses = 0;
+    for (;;) {
+      await wait(2000);
+      let r;
+      try { r = await fetch(`${base}/jobs/${id}`, { signal: controller.signal }); } catch {
+        check();
+        if (++misses > 30) throw new Error('Die Verbindung zum MuScriptor-Server ist abgerissen.');
+        continue;
+      }
+      if (!r.ok) throw new Error(await reason(r));
+      misses = 0;
+      const job = await r.json();
+      if (job.state === 'done') return { notes: transcribedNotes(job.notes), grid: job.grid };
+      if (job.state === 'error') throw new Error(job.error);
+      showProgress(job.state === 'queued'
+        ? `Warte auf MuScriptor … ${job.ahead ? `(${job.ahead} Aufnahme${job.ahead > 1 ? 'n' : ''} vor dir)` : ''}`
+        : `MuScriptor erkennt Noten … ${Math.round(job.progress * 100)} % · Aufnahme ${minutes} min`, Math.max(0.03, job.progress));
+    }
+  } finally {
+    cancelRecognition = null;
   }
 }
 
@@ -1940,7 +2024,7 @@ $('yt-file').addEventListener('change', async (e) => {
   if (!file) return;
   if (state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
   ytError('');
-  await openAudio(file, { asked: true, mode: $('yt-mode').value, meta: videoMeta() });
+  await openAudio(file, { asked: true, mode: $('yt-mode').value, meta: videoMeta(), precise: $('yt-precise').checked });
 });
 $('cancel').addEventListener('click', () => yt.fetching?.abort());
 
@@ -2038,7 +2122,7 @@ async function getAudio() {
     $('yt-state').textContent = `Geholt · ${(blob.size / 1e6).toFixed(1)} MB`;
     yt.fetching = null;
     hideProgress();
-    await openAudio(file, { asked: true, mode: $('yt-mode').value, meta });
+    await openAudio(file, { asked: true, mode: $('yt-mode').value, meta, precise: $('yt-precise').checked });
   } catch (error) {
     hideProgress();
     const aborted = fetching.signal.aborted;

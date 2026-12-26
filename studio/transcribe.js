@@ -897,6 +897,40 @@ export function withSong(list, song) {
 export const AUDIO_SERVER = 'https://yalla-youtube.onrender.com';
 
 /**
+ * The transcriber (transcriber/ in this repository): MuScriptor on a Hugging
+ * Face Space, which hears notes much more exactly than Basic Pitch but runs
+ * on a server. Empty while there is none; `?transcriber=` names another.
+ */
+export const TRANSCRIBER = '';
+
+/** The transcriber to use: the page's `?transcriber=…`, else TRANSCRIBER; '' for none. */
+export function transcriberUrl(search = '') {
+  const asked = new URLSearchParams(search ?? '').get('transcriber');
+  return (/^https?:\/\/[^\s]+$/.test(asked ?? '') ? asked : TRANSCRIBER).replace(/\/+$/, '');
+}
+
+/** [samples] (float, -1…1) as 16-bit little-endian PCM bytes, as the transcriber takes them. */
+export function pcm16(samples) {
+  const out = new DataView(new ArrayBuffer(samples.length * 2));
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.max(-1, Math.min(1, samples[i]));
+    out.setInt16(2 * i, Math.round(v * 32767), true);
+  }
+  return out.buffer;
+}
+
+/**
+ * The transcriber's notes as the Studio reads notes ({start, duration, midi,
+ * amplitude}): drums and bass go, they are no melody; [from] (s) is added.
+ */
+export function transcribedNotes(notes, { from = 0 } = {}) {
+  return (notes ?? [])
+    .filter((n) => !/drum|bass|percussion/i.test(n.instrument ?? '') && n.midi >= 21 && n.midi <= 108 && n.duration > 0)
+    .map((n) => ({ start: n.start + from, duration: n.duration, midi: n.midi, amplitude: 0.8, instrument: n.instrument }))
+    .sort((a, b) => a.start - b.start || b.midi - a.midi);
+}
+
+/**
  * Where the sound of video [id] is fetched (a YouTube id, or with [site]
  * 'instagram' a reel's shortcode): from [server], or the server the page's
  * query names with `?server=` (to try a helper running elsewhere, such as
