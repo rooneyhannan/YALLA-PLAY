@@ -79,6 +79,18 @@ class _GameScreenState extends State<GameScreen>
   GameMode _mode = GameMode.play;
   double _level = 0;
   double _handZoom = 1;
+  bool _manualZoom = false;
+
+  // Show the whole instrument during the count-in. Settle on the playing
+  // position before beat one and yield immediately to a manual zoom.
+  double get _displayZoom {
+    if (_manualZoom || MediaQuery.disableAnimationsOf(context)) return _handZoom;
+    if (!_started) return PlayerView.minZoom;
+    if (_countdown <= .5) return _handZoom;
+    final t = ((1.8 - _countdown) / 1.3).clamp(0.0, 1.0).toDouble();
+    return PlayerView.minZoom +
+        (_handZoom - PlayerView.minZoom) * Curves.easeInOut.transform(t);
+  }
 
   /// Seconds practice has been waiting at the next note, or null while
   /// the song moves.
@@ -532,6 +544,16 @@ class _GameScreenState extends State<GameScreen>
     ),
   );
 
+  // Continue the return on song time while the next finger approaches.
+  // Time spent waiting in practice belongs only to the current stop.
+  double _releaseAt(int i, {double waited = 0}) {
+    final span = i+1 < _notes.length
+        ? (_judge.starts[i+1] - _judge.starts[i]) / _ticksPerSecond - _handTiming(i+1).lead
+        : _notes[i].note.d / _ticksPerSecond;
+    final elapsed = (_currentTick - _judge.starts[i]) / _ticksPerSecond + waited;
+    return (elapsed / math.max(.001, .70 * span)).clamp(0.0,1.0).toDouble();
+  }
+
   /// The fretting hand with the finger for the current note lit, and what
   /// to play in words.
   Widget _handGuide() {
@@ -561,7 +583,9 @@ class _GameScreenState extends State<GameScreen>
                       target: _poses[i],
                       glow: glow,
                       duration: move,
-                      zoom: _handZoom,
+                      releaseProgress: _releaseAt(i, waited: _practicing ? _waited ?? 0.0 : 0.0),
+                      previous: i > 0 ? (_poses[i-1], _releaseAt(i-1)) : null,
+                      zoom: _displayZoom,
                     ),
             ),
           ),
@@ -591,7 +615,12 @@ class _GameScreenState extends State<GameScreen>
 
   void _zoomTo(double value) {
     final next = value.clamp(PlayerView.minZoom,PlayerView.maxZoom).toDouble();
-    if (next != _handZoom) setState(() => _handZoom = next);
+    if (next != _handZoom || !_manualZoom) {
+      setState(() {
+        _manualZoom = true;
+        _handZoom = next;
+      });
+    }
   }
 
   Widget _zoomBar() => SizedBox(
@@ -608,8 +637,8 @@ class _GameScreenState extends State<GameScreen>
             padding: EdgeInsets.zero,
             iconSize: 20,
             color: AppTheme.cream,
-            onPressed: (plus ? _handZoom >= PlayerView.maxZoom : _handZoom <= PlayerView.minZoom)
-                ? null : () => _zoomTo((_handZoom * 10 + (plus ? 1 : -1)).round()/10),
+            onPressed: (plus ? _displayZoom >= PlayerView.maxZoom : _displayZoom <= PlayerView.minZoom)
+                ? null : () => _zoomTo((_displayZoom * 10 + (plus ? 1 : -1)).round()/10),
             icon: Icon(plus ? Icons.add_rounded : Icons.remove_rounded),
           ),
         );
@@ -628,7 +657,7 @@ class _GameScreenState extends State<GameScreen>
                   key: const ValueKey('hand-zoom'),
                   min: PlayerView.minZoom,
                   max: PlayerView.maxZoom,
-                  value: _handZoom,
+                  value: _displayZoom,
                   activeColor: AppTheme.gold,
                   inactiveColor: const Color(0xff425050),
                   semanticFormatterCallback: (v) => '${(100*v).round()}%',
@@ -650,7 +679,7 @@ class _GameScreenState extends State<GameScreen>
                     padding: EdgeInsets.zero,
                     foregroundColor: AppTheme.gold,
                   ),
-                  child: FittedBox(child: Text('${(_handZoom*100).round()}%')),
+                  child: FittedBox(child: Text('${(_displayZoom*100).round()}%')),
                 ),
               ),
             ),

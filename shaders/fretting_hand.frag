@@ -12,6 +12,9 @@ uniform vec4 uJ0; // PIP xy, DIP xy
 uniform vec4 uJ1;
 uniform vec4 uJ2;
 uniform vec4 uJ3;
+uniform float uExtraFrets;
+uniform float uPixel; // player units covered by one logical pixel
+uniform sampler2D uInstrument;
 out vec4 fragColor;
 
 float sq(float a) { return a*a; }
@@ -63,7 +66,7 @@ vec3 handBehind(vec3 bg,vec2 p) {
   l+=smoothstep(281.0,341.0,q.y)*(.053*exp(-sq((arm-24.0)/18.0))
        -.034*exp(-sq((arm+5.0)/11.0)));
   vec3 skin=vec3(.95,.982,1.048)*l+vec3(.126)*exp(-abs(d)*.53);
-  return mix(bg,skin,fillAt(d));
+  return mix(bg,skin,fillAt(d)*(1.0-smoothstep(359.0,530.0,q.y)));
 }
 vec3 root(vec3 bg, vec2 p,vec4 f,vec4 j) {
   vec2 a=j.xy, b=vec2(mix(f.x-19.0,uPalm.x,.035),156.0);
@@ -76,54 +79,117 @@ vec3 root(vec3 bg, vec2 p,vec4 f,vec4 j) {
   return mix(bg,c,fillAt(d));
 }
 
-// Inverse perspective of PlayerView.surface. Grain, frets and markers all
-// stay on the same piece of wood when the camera travels.
-vec3 board(vec3 bg,vec2 p) {
-  float v=p.y-174.0;
-  float x=260.0+(p.x-260.0+.23*v)/(1.0+.00095*v)-uNeck.x;
-  float y=p.y;
-  float f=uNeck.y-1.0-12.0*log2(max(.01,1.0-x*.0007015711));
+// Orthographic player view of the supplied OBJ, rendered with its five
+// material maps. Neither frets nor vibrating string spans are in the bake.
+// The rig runs in its original 13.6-unit rows. Map those rows to the
+// measured string centres on the model, as in StringLayout in Dart.
+const float scaleLength=1425.3723;
+const float slope=.1152;
+const float nutRatio=14.94/13.6;
+const float saddleRatio=24.0/13.6;
+float nutPosition(float m) {
+  return uNeck.x+scaleLength*(1.0-1.0/m);
+}
+float runAt(float px,float z,float m) {
+  return clamp((px-nutPosition(m)-slope*z)*m/(scaleLength-slope*m*z),0.0,1.0);
+}
+float nutRow(vec2 p,float m) {
+  float a=slope*m;
+  float x=(p.x-nutPosition(m))*m;
+  float y=p.y-166.0;
+  float edge=y<0.0 ? -34.0 : 34.0;
+  float shift=edge*(mix(nutRatio,saddleRatio,runAt(p.x,edge,m))-1.0);
+  if(abs(y)>=34.0+abs(shift)) return p.y-shift;
+  if(x<=a*y/nutRatio) return 166.0+y/nutRatio;
+  if(x>=scaleLength) return 166.0+y/saddleRatio;
+  float b=scaleLength*nutRatio+(saddleRatio-nutRatio)*x+a*y;
+  return 166.0+2.0*scaleLength*y/(b+sqrt(max(.0,b*b-4.0*a*saddleRatio*scaleLength*y)));
+}
+
+// Integrate both edges together at overview scale. A thin string can
+// occupy less than one pixel, even through the middle of its highlight.
+float wireCoverage(float d,float radius) {
+  float aa=max(.56,.74*uPixel);
+  return smoothstep(-aa,aa,d+radius)-smoothstep(-aa,aa,d-radius);
+}
+
+// Keep the playable rosewood face and fret markers. The sides, heel and
+// shoulder behind it come from the same render as the head and the body.
+vec3 board(vec3 bg,vec2 p,float m,float a,float rowY) {
+  float y=rowY;
+  float x=a/m;
+  float f=-12.0*log2(max(.01,1.0-a/scaleLength));
   float n=floor(f+.5);
   float pitch=80.0*exp2((uNeck.y-n)/12.0);
   float dx=(f-n)*pitch*.972;
-  float along=x+80.0*(uNeck.y-1.0);
+  float along=a;
   float w=y+.73*sin(.021*along+.044*y)+.23*sin(.055*along+.22*y);
   float grain=.017*sin(1.25*w)+.011*sin(3.21*w+.027*along)
     +.009*cos(5.41*w+.018*along)+.006*sin(9.71*w-.023*along);
-  vec3 wood=vec3(.327,.250,.218)+grain+.035*cos(.117*w)
-    +.06*exp(-sq((x-255.0)/140.0))-.074*smoothstep(183.0,223.0,y);
-  if(y>212.0) {
-    float mark=abs(ceil(f)-5.0);
-    wood=mix(vec3(.122,.091,.080),vec3(.55,.41,.29),smoothstep(216.0,218.0,y));
-    wood+=.15*exp(-sq((y-217.0)/1.2))+.4*grain;
-    if(mark<.5 || abs(ceil(f)-3.0)<.5 || abs(ceil(f)-7.0)<.5)
-      wood=mix(wood,vec3(.76),fillAt(length(vec2((fract(f)-.5)*pitch,(y-215.0)*1.6))-1.9));
-  } else {
-    float dotF=mod(ceil(f),12.0);
-    float dotX=abs(fract(f)-.5)*pitch;
-    if(f>0.0 && f<=24.0 && (dotF==3.0 || dotF==5.0 || dotF==7.0 || dotF==9.0 || dotF==0.0)) {
-      float my=dotF==0.0 ? abs(y-166.0)-22.5 : y-166.0;
-      wood=mix(wood,vec3(.75,.74,.70),fillAt(length(vec2(dotX,my*1.26))-6.0));
-    }
-    if(n>=0.0 && n<=24.0) {
-      wood*=1.0-.43*exp(-sq((dx+2.3)/2.9));
-      float chrome=.44+.44*exp(-sq((dx-.32)/.91))-.081*dx+.05*sin(.21*y);
-      vec3 metal=vec3(.99,1.0,.99)*chrome;
-      if(n==0.0) metal=vec3(.92,.865,.74)*(.91+.08*cos(dx*.63));
-      wood=mix(wood,metal,fillAt(abs(dx)-(n==0.0?3.5:1.88)));
-    }
+  vec3 wood=vec3(.282,.198,.155)+grain+.032*cos(.117*w)
+    +.055*exp(-sq((x-255.0)/140.0))-.054*smoothstep(183.0,223.0,y);
+  float dotF=mod(ceil(f),12.0);
+  float dotX=abs(fract(f)-.5)*pitch;
+  if(f>0.0 && f<=24.0 && (dotF==3.0 || dotF==5.0 || dotF==7.0 || dotF==9.0 || dotF==0.0)) {
+    float my=dotF==0.0 ? abs(y-166.0)-22.5 : y-166.0;
+    wood=mix(wood,vec3(.75,.74,.70),fillAt(length(vec2(dotX,my*1.26))-6.0));
   }
-  float k=clamp(floor((y-132.0)/13.6+.5),0.0,5.0);
-  float dy=y-(132.0+13.6*k);
+  if(n>=0.0 && n<=20.0+4.0*uExtraFrets) {
+    wood*=1.0-.43*exp(-sq((dx+2.3)/2.9));
+    float chrome=.44+.44*exp(-sq((dx-.32)/.91))-.081*dx+.05*sin(.21*y);
+    vec3 metal=vec3(.99,1.0,.99)*chrome;
+    if(n==0.0) metal=vec3(.83,.756,.64)*(.91+.08*cos(dx*.63));
+    float farView=smoothstep(1.0,3.2,uPixel);
+    if(n>0.0) metal=mix(metal,vec3(.69,.7,.69),farView);
+    wood=mix(wood,metal,wireCoverage(dx,n==0.0?3.5:1.88));
+  }
+  float halfWidth=49.6+.0181*a;
+  float edge=abs(p.y-167.45-.00205*a)-halfWidth;
+  float boardEnd=mix(985.0-.001*sq(p.y-166.0),1084.0,uExtraFrets);
+  float face=fillAt(max(edge,max(-a-3.6,a-boardEnd)/m));
+  return mix(bg,wood,face);
+}
+vec3 guitar(vec3 bg,vec2 p) {
+  float m=exp2((1.0-uNeck.y)/12.0);
+  float rowY=nutRow(p,m);
+  float axis=(p.x-nutPosition(m))*m;
+  float a=axis-slope*(rowY-166.0)*m;
+  // 164 by 71.75 model units. Anchor the nut and counter the small
+  // difference in height between the nut and saddle along the scale.
+  vec2 uv=vec2((axis+492.8344)/2540.9468,
+               (p.y-166.0+556.4384-2.918*clamp(axis/scaleLength,0.0,1.0))/1164.8273);
+  if(uv.x<0.0 || uv.y<0.0 || uv.x>1.0 || uv.y>1.0) return bg;
+  vec4 sampleColor;
+  if(uPixel>1.25) {
+    // Filter the small details of the winding posts and string ends too.
+    vec2 h=.25*uPixel*vec2(m/2540.9468,1.0/1164.8273);
+    vec2 j=vec2(h.x,-h.y);
+    sampleColor=.25*(texture(uInstrument,uv-h)+texture(uInstrument,uv+h)
+                   +texture(uInstrument,uv-j)+texture(uInstrument,uv+j));
+  } else {
+    sampleColor=texture(uInstrument,uv);
+  }
+  vec3 c=sampleColor.rgb+bg*(1.0-sampleColor.a);
+  if(a< -5.0 || axis>1436.0 || abs(p.y-166.0)>84.0) return c;
+  if(a<1086.0) c=board(c,p,m,a,rowY);
+  float k=clamp(floor((rowY-132.0)/13.6+.5),0.0,5.0);
+  float z=13.6*k-34.0;
+  float dy=p.y-166.0-z*mix(nutRatio,saddleRatio,runAt(p.x,z,m));
   float gauge=.36+.12*k+.36*smoothstep(2.0,5.0,k);
-  wood*=1.0-.57*exp(-sq((dy-2.0)/(1.1+gauge)));
+  float height=2.0+4.0*smoothstep(980.0,1040.0,a)*(1.0-smoothstep(1380.0,1425.0,axis));
+  vec3 base=c;
+  c*=1.0-.46*exp(-sq((dy-height)/(1.1+gauge)));
   float silver=.48+.39*exp(-sq((dy+.35*gauge)/(.66*gauge)))-.15*dy/gauge;
-  silver+=.08*sin(4.05*x+.91*dy)*smoothstep(2.0,4.0,k);
-  float lit=(.67+.33*uNeck.w)*exp(-sq((y-uNeck.z)/3.3));
-  wood+=uColor*.31*lit;
-  wood=mix(wood,mix(vec3(1.0,.99,.96)*silver,uColor*1.17,.84*lit),
-    fillAt(abs(dy)-gauge));
-  return mix(bg,wood,fillAt(max(126.0-y,y-223.0)));
+  silver+=.08*sin(4.05*a+.91*dy)*smoothstep(2.0,4.0,k);
+  float lit=(.67+.33*uNeck.w)*exp(-sq((rowY-uNeck.z)/3.3))
+    *(1.0-smoothstep(960.0+100.0*uExtraFrets,990.0+100.0*uExtraFrets,a));
+  c+=uColor*.31*lit;
+  vec3 alloy=mix(vec3(1.0,.99,.96),vec3(1.0,.88,.71),smoothstep(2.0,5.0,k));
+  float wide=smoothstep(.95,2.7,uPixel);
+  silver=mix(silver,.85,wide);
+  float mask=wireCoverage(dy,max(gauge,.225*uPixel));
+  c=mix(c,mix(alloy*silver,uColor*1.17,.84*lit),mask);
+  return mix(base,c,fillAt(max(-a-3.7,axis-1427.9-.16*z)));
 }
 
 vec3 thumb(vec3 bg,vec2 p) {
@@ -256,6 +322,7 @@ void main() {
   vec2 p=vec2(pos.x,pos.y-.091*(pos.x-260.0));
   vec2 uv=(pos-vec2(233.0,148.0))/vec2(309.0,252.0);
   vec3 col=mix(vec3(.092,.119,.155),vec3(.192,.245,.292),exp(-dot(uv,uv)*1.48));
+  vec3 emptyScene=col;
   col=handBehind(col,p);
   if(p.y<127.0){
     // The metacarpals join the four proximal links behind the neck.
@@ -267,11 +334,17 @@ void main() {
     col=root(col,p,uF1,uJ1);
     col=root(col,p,uF0,uJ0);
   }
-  if(p.y>125.0 && p.y<224.0) {
-    col=board(col,p);
+  vec3 clean=guitar(emptyScene,p);
+  // Behind the neck the palm is occluded. In front, blend the completed
+  // skin once, so overlapping fingers do not accumulate opacity.
+  vec3 rear=col;
+  col=clean;
+  if (distance(clean,emptyScene)<.00001) col=rear;
+  float rowY=nutRow(p,exp2((1.0-uNeck.y)/12.0));
+  if(rowY>125.0 && rowY<224.0) {
     col*=shade(p,uF0,uJ0)*shade(p,uF1,uJ1)*shade(p,uF2,uJ2)*shade(p,uF3,uJ3);
   }
-  if(p.y>190.0) col=thumb(col,p);
+  if(rowY>190.0) col=thumb(col,vec2(p.x,rowY));
   col=pinkyReach(col,p);
   // Blend the upper rim into the exposed link as the knuckle opens.
   float join=smoothstep(114.34,126.0,uJ3.y)
@@ -281,5 +354,6 @@ void main() {
   col=finger(col,p,uF2,uJ2);
   col=finger(col,p,uF1,uJ1);
   col=finger(col,p,uF0,uJ0);
+  col=mix(col,clean,.15);
   fragColor=vec4(clamp(col,0.0,1.0),1.0);
 }

@@ -26,9 +26,10 @@ void main() {
     ));
     await tester.tap(find.byKey(const ValueKey('game-start-preview')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 3100));
     HandPainter hand() => tester.widget<CustomPaint>(
         find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter;
+    expect(hand().zoom, PlayerView.minZoom);
+    await tester.pump(const Duration(milliseconds: 3100));
     expect(hand().zoom,1);
     await tester.tap(find.byKey(const ValueKey('hand-zoom-in')));
     await tester.pump();
@@ -47,6 +48,22 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('hand-zoom-reset')));
     await tester.pump();
     expect(hand().zoom,1);
+    expect(hand().pose.contactDepth(1), greaterThan(.99));
+    await tester.pump(const Duration(milliseconds: 210));
+    // 200 ms into the 445 ms window. The return now takes 70% of it.
+    expect(hand().pose.contactDepth(1), closeTo(.293,.005));
+    expect(hand().pose.contactDepth(3),1);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(hand().pose.contactDepth(1),lessThan(.01));
+    expect(hand().pose.contactDepth(3),1);
+    // At 1570 ms the old finger is free, even though the next one
+    // is still travelling. Its original 1695 ms landing is unchanged.
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(hand().pose.contactDepth(1),0);
+    expect(hand().pose.contactDepth(2),lessThan(1));
+    await tester.pump(const Duration(milliseconds: 130));
+    expect(hand().pose.contactDepth(1),0);
+    expect(hand().pose.contactDepth(2),1);
     await tester.pumpWidget(const SizedBox());
   });
 
