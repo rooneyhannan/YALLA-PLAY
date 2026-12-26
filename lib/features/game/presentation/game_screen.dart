@@ -42,7 +42,11 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const _background = Color(0xFF092920);
+  // Only live regions subscribe to playback ticks. Keep the header,
+  // transport controls and zoom slider out of the per-frame widget build.
+  final _frames = ValueNotifier<int>(0);
+  final _tabLabels = PlayerLabels();
+  late final NoteWindow _window;
   static const _countdownSeconds = 3.0;
 
   /// A beat and a half before the first note, to see it coming.
@@ -133,6 +137,7 @@ class _GameScreenState extends State<GameScreen>
           finger: chart[i].finger ?? fingers[i],
         ),
     ];
+    _window = NoteWindow(_notes);
     _poses = HandPose.sequence(
       handStops(_notes.map((n) => (
         fret: n.note.f, string: n.note.s, finger: n.finger,
@@ -260,17 +265,27 @@ class _GameScreenState extends State<GameScreen>
         Duration.microsecondsPerSecond;
     _lastElapsed = elapsed;
     _sinceFrame.reset();
-    setState(() {
-      _seconds += seconds;
-      if (_countdown > 0) {
+    _seconds += seconds;
+    if (_countdown > 0) {
+      setState(() {
         _countdown = math.max(0, _countdown - seconds);
         if (_countdown == 0) {
           _playing = true;
           _scheduler.seek(_currentTick);
         }
-        return;
-      }
-      if (!_playing) return;
+      });
+      return;
+    }
+    if (!_playing) return;
+    _advance(seconds);
+    if (_finished) {
+      setState(() => _playing = false);
+    } else {
+      _frames.value++;
+    }
+  }
+
+  void _advance(double seconds) {
       var next = _currentTick + seconds * _ticksPerSecond;
       final open = _practicing ? _judge.firstOpen : null;
       if (open != null && next >= _judge.starts[open]) {
@@ -306,8 +321,6 @@ class _GameScreenState extends State<GameScreen>
         }
         _feedback.removeWhere((mark) => _seconds - mark.shownAt > 1);
       }
-      if (_finished) _playing = false;
-    });
   }
 
   void _onFrame(List<double> samples, num sampleRate) {
@@ -421,6 +434,8 @@ class _GameScreenState extends State<GameScreen>
     _engine.stop();
     _sound.dispose();
     _ticker.dispose();
+    _frames.dispose();
+    _tabLabels.dispose();
     super.dispose();
   }
 
@@ -441,7 +456,8 @@ class _GameScreenState extends State<GameScreen>
   /// Preserve the existing early preparation after a hit or during a rest.
   int? get _currentNote {
     if (_practicing) return _judge.firstOpen;
-    for (var i = 0; i < _notes.length; i++) {
+    final first = _window.firstAt(_currentTick - _leadTicks - 1e-8);
+    for (var i = first; i < _notes.length; i++) {
       if (_listening && _judge.verdicts[i] != null) continue;
       if (_judge.starts[i] + _notes[i].note.d <= _currentTick) continue;
       if (i + 1 < _notes.length) {
@@ -454,9 +470,16 @@ class _GameScreenState extends State<GameScreen>
     return null;
   }
 
+  Widget _live(Widget Function() build) => RepaintBoundary(
+    child: ListenableBuilder(
+      listenable: _frames,
+      builder: (context, child) => build(),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: _background,
+    backgroundColor: playerGreen,
     body: SafeArea(
       child: Directionality(
         textDirection: TextDirection.ltr,
@@ -475,11 +498,13 @@ class _GameScreenState extends State<GameScreen>
                     child: Semantics(
                       label:
                           'ستة أوتار مع نغمات متحركة وكرة تقفز من نغمة إلى نغمة',
-                      child: CustomPaint(
+                      child: _live(() => CustomPaint(
                         key: const ValueKey('guitar-board'),
                         painter: HighwayPainter(
                           notes: _notes,
                           ball: _ball,
+                          window: _window,
+                          labels: _tabLabels,
                           currentTick: _currentTick,
                           leadTicks: _leadTicks,
                           beatTicks: widget.chart.ticksPerBeat.toDouble(),
@@ -493,7 +518,7 @@ class _GameScreenState extends State<GameScreen>
                           feedback: _feedback,
                           waiting: _waited != null ? _judge.firstOpen : null,
                         ),
-                      ),
+                      )),
                     ),
                   ),
 
@@ -503,12 +528,18 @@ class _GameScreenState extends State<GameScreen>
               ),
             );
             final guide = Stack(fit: StackFit.expand, children: [
-              _handGuide(stacked),
+              ListenableBuilder(
+                listenable: _frames,
+                builder: (context, zoom) => _handGuide(stacked, zoom),
+                child: _started ? _zoomBar(stacked) : null,
+              ),
               if (_listening)
                 Align(alignment: Alignment.topCenter,
-                  child: FittedBox(fit: BoxFit.scaleDown,child: _scoreBoard())),
-              if (_waited != null && _playing)
-                Positioned(left: 0, right: 0, top: 32, child: _waitingHint()),
+                  child: FittedBox(fit: BoxFit.scaleDown,child: _live(_scoreBoard))),
+              if (_practicing && _playing)
+                Positioned(left: 0, right: 0, top: 32,
+                  child: _live(() => _waited != null && _judge.firstOpen != null
+                      ? _waitingHint() : const SizedBox.shrink())) ,
             ]);
             return Stack(
               children: [
@@ -557,7 +588,7 @@ class _GameScreenState extends State<GameScreen>
 
   /// The fretting hand with the finger for the current note lit, and what
   /// to play in words.
-  Widget _handGuide(bool stacked) {
+  Widget _handGuide(bool stacked, Widget? zoom) {
     final i = _currentNote;
     final note = i == null ? null : _notes[i];
     final finger = note?.finger ?? 0;
@@ -591,11 +622,11 @@ class _GameScreenState extends State<GameScreen>
               ),
             ),
           ),
-          if (note != null)
-            Padding(
+          // A rest must not resize the hand viewport and shift the neck.
+          Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                finger == 0
+                note == null ? ' ' : finger == 0
                     ? '${fingerNames[0]} • الوتر ${note.note.s}'
                     : '${fingerNames[finger]} • الوتر ${note.note.s} • العتبة ${note.note.f}',
                 key: const ValueKey('finger-label'),
@@ -610,7 +641,7 @@ class _GameScreenState extends State<GameScreen>
               ),
             ),
           if (stacked) const SizedBox(height: 12),
-          if (_started) _zoomBar(stacked),
+          if (zoom != null) zoom,
         ],
       ),
     );
@@ -748,11 +779,11 @@ class _GameScreenState extends State<GameScreen>
       child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Column(children: [
           Padding(padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: LinearProgressIndicator(
+            child: _live(() => LinearProgressIndicator(
               key: const ValueKey('session-progress'),
               value: (_currentTick/_end).clamp(0,1).toDouble(),
               minHeight: 1.5, color: const Color(0xffa0c9b8),backgroundColor: Colors.white12,
-            )),
+            ))),
           Expanded(child: Padding(padding: EdgeInsets.only(bottom:height*.031),
             child: Row(children: [
               Expanded(child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly,children: [
@@ -836,7 +867,7 @@ class _GameScreenState extends State<GameScreen>
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: Column(
+          child: _live(() => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
@@ -859,7 +890,7 @@ class _GameScreenState extends State<GameScreen>
                 backgroundColor: Colors.transparent,
               ),
             ],
-          ),
+          )),
         ),
         _soundSwitch(
           key: 'game-backing',
