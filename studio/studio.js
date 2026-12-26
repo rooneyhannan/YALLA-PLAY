@@ -2033,6 +2033,8 @@ $('yt-form').addEventListener('submit', async (e) => {
   }
 });
 $('yt-get').addEventListener('click', () => getAudio());
+$('yt-window').addEventListener('click', () => soundWindow());
+window.addEventListener('message', (event) => soundArrived(event));
 // When the server may not fetch the video, the reel saved or screen-recorded
 // on the phone is read the same way.
 $('yt-file').addEventListener('change', async (e) => {
@@ -2086,6 +2088,7 @@ async function loadVideo(link) {
   $('yt-frame').parentElement.classList.toggle('portrait', site === 'instagram');
   $('yt-frame').parentElement.hidden = id.startsWith('share/');
   $('yt-video').hidden = false;
+  $('yt-other').hidden = true;
   $('yt-title').value = $('yt-artist').value = '';
   $('yt-state').textContent = '';
   // A reel is mostly someone playing alone; a YouTube video mostly a whole song.
@@ -2127,14 +2130,56 @@ function fetchSound() {
   if (yt.sound?.id === id && !yt.sound.failed) return yt.sound;
   yt.sound?.stop.abort();
   const sound = (yt.sound = { id, stop: new AbortController(), step: 'wake', failed: false, since: Date.now() });
-  sound.blob = soundFrom(audioUrl(id, { search: location.search, site }), {
-    signal: sound.stop.signal,
-    say: (step) => { sound.step = step; sound.changed?.(); },
-  });
+  // The sound may also come through its own window ([soundArrived]): the first one counts.
+  const quit = new AbortController();
+  sound.stop.signal.addEventListener('abort', () => quit.abort(sound.stop.signal.reason), { once: true });
+  const slow = setTimeout(() => { if (yt.sound === sound) $('yt-other').hidden = false; }, 12_000);
+  sound.blob = new Promise((done, fail) => {
+    sound.deliver = (blob) => { done(blob); quit.abort(); };
+    soundFrom(audioUrl(id, { search: location.search, site }), {
+      signal: quit.signal,
+      say: (step) => { sound.step = step; sound.changed?.(); },
+    }).then(done, fail);
+  }).finally(() => clearTimeout(slow));
   sound.blob.then((blob) => {
     if (yt.sound === sound && !yt.fetching) $('yt-state').textContent = `Ton ist da · ${(blob.size / 1e6).toFixed(1)} MB`;
-  }, () => { sound.failed = true; });
+    if (yt.sound === sound) $('yt-other').hidden = true;
+  }, (error) => {
+    sound.failed = true;
+    // With a reason from the helper (a private reel) another way to it helps nothing.
+    if (yt.sound === sound && !error.final && !sound.stop.signal.aborted) $('yt-other').hidden = false;
+  });
   return sound;
+}
+
+/**
+ * Fetches the sound through a window of the helper's own: a browser that keeps
+ * this page from asking another server still opens it.
+ */
+function soundWindow() {
+  if (!yt.id) return;
+  const url = audioUrl(yt.id, { search: location.search, site: yt.site }).replace(/\/audio\?/, '/fenster?');
+  const opened = window.open(url, 'yalla-ton', 'width=440,height=420');
+  if (!opened) return ytError('Der Browser hat das Fenster blockiert. Bitte Pop-ups für diese Seite erlauben.');
+  ytError('');
+  yt.window = { opened, id: yt.id, origin: new URL(url).origin };
+  $('yt-state').textContent = 'Warte auf den Ton aus dem Fenster …';
+}
+
+/** Takes the sound the helper's window hands over, and goes on as if fetched here. */
+function soundArrived({ source, origin, data }) {
+  const from = yt.window;
+  if (!from || source !== from.opened || origin !== from.origin || data?.yalla !== 'sound' || from.id !== yt.id) return;
+  yt.window = null;
+  if (!(data.sound instanceof ArrayBuffer) || !data.sound.byteLength) {
+    $('yt-state').textContent = '';
+    return ytError(String(data.error || 'Das Fenster hat keinen Ton gebracht.'));
+  }
+  const blob = new Blob([data.sound], { type: String(data.type || 'audio/mp4') });
+  if (yt.sound?.id === yt.id && !yt.sound.failed && yt.sound.deliver) yt.sound.deliver(blob);
+  else yt.sound = { id: yt.id, stop: new AbortController(), step: 'fetch', failed: false, blob: Promise.resolve(blob) };
+  $('yt-other').hidden = true;
+  getAudio();
 }
 
 /** Takes the video's sound from the helper and reads it as a whole song. */
