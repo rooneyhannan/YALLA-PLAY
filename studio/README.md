@@ -117,6 +117,10 @@ the helper says so, and *📁 Stattdessen Video-/Audiodatei öffnen* reads the r
 the phone with the mode chosen. With a cookies file of an Instagram account (Netscape format) as a Render
 secret file named `cookies.txt` (or one named by the environment variable `COOKIES_FILE`), yt-dlp sends it along.
 
+**🐢 Verlangsamt abhören** (on for links, for *Melodie mit Begleitung* and *Ein Instrument*) stretches the
+recording to twice its length at the same pitch (`slow.js`, a phase vocoder) before Basic Pitch hears it: twice
+the frames for fast notes, twice the time. Whether it finds more right notes has not been measured yet.
+
 **🎼 Guitar Pro öffnen** (or dropping a file) reads a Guitar Pro 7/8 file (`.gp`: a ZIP archive with
 `Content/score.gpif`, XML) with `gpread.js`. A file with several guitar tracks asks which one.
 The track's tune (the highest note of each beat), fingers, chord diagrams' names and tempo come in;
