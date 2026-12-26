@@ -40,6 +40,8 @@ The owner sends reels that show their tab; the recognition is measured against i
 
 - Read the right notes off the video (stitch the scrolling tab into one picture, read strings and frets with their
   times), and save the piece as JSON in the shape `studio/bench/bench.mjs` describes.
+- The owner only drops links into the Notion database „🎬 Reels für Yalla Studio“ (link, kind, note). The steps from a link to a
+  measured piece are in the README of the private repository `yalla-testnoten` („Vom Link zum Teststück“).
 - `node studio/bench/bench.mjs <folder> --against before.json --misses` measures all pieces in both modes.
   Save the numbers before a change with `--save before.json`.
 - First find out where a wrong note comes from: did Basic Pitch not hear it, or did the Studio's own steps lose it?

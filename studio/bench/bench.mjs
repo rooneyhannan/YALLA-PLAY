@@ -2,7 +2,7 @@
 //   node studio/bench/bench.mjs <folder> [--misses] [--save file] [--against file]
 // Each <folder>/*.json is one piece: {id, backing, beats, first, beatsPerBar,
 // normal, slow: [[start, duration, midi, amplitude, attack, rise?]] as Basic Pitch
-// heard them (rise: withRises), ref: [[start or null, midi]], from?, to?}, with polyphonic: true
+// heard them (rise: withRises), ref: [[start or null, midi, string?]], from?, to?}, with polyphonic: true
 // for several strings at once (every start known then), and {heard} in place of
 // {normal, slow} for what the Studio's page holds. The pieces are not in
 // this repository: the recordings belong to others.
@@ -25,7 +25,7 @@ export function written(piece, mode) {
   const at = (p) => (p < 0 ? beats[0] + p * beat : p >= beats.length - 1 ? beats.at(-1) + (p - beats.length + 1) * beat
     : beats[Math.floor(p)] + (p % 1) * (beats[Math.floor(p) + 1] - beats[Math.floor(p)]));
   if (mode === 'fingerstyle') {
-    return gripTab(fingerstyle(heard, beats, { origin })).map((n) => ({ start: at(origin + n.t / 4), midi: midiOf(n.s, n.f) }));
+    return gripTab(fingerstyle(heard, beats, { origin })).map((n) => ({ start: at(origin + n.t / 4), midi: midiOf(n.s, n.f), string: n.s }));
   }
   return leadLine(withoutEchoes(heard), beats, { origin, solo: true }).map((n) => ({ start: at(origin + n.tick / 4), midi: n.midi }));
 }
@@ -51,19 +51,24 @@ export function compare(ref, line, slack = 0.15) {
   return { right: best[0][0], missing, extra };
 }
 
-/** As [compare], for notes struck together: each right note takes the nearest written one of its pitch. */
+/**
+ * As [compare], for notes struck together: each right note takes the nearest
+ * written one of its pitch. [strings]: how many of them lie on the right one.
+ */
 export function compareChords(ref, line, slack = 0.15) {
   const free = new Set(line.keys()), missing = [];
-  ref.forEach(([start, midi], i) => {
+  let strings = 0;
+  ref.forEach(([start, midi, string], i) => {
     let best = -1;
     for (const j of free) {
       const off = Math.abs(line[j].start - start);
       if (line[j].midi === midi && off <= slack && (best < 0 || off < Math.abs(line[best].start - start))) best = j;
     }
-    if (best < 0) missing.push(i);
-    else free.delete(best);
+    if (best < 0) { missing.push(i); return; }
+    free.delete(best);
+    if (string && line[best].string === string) strings++;
   });
-  return { right: ref.length - missing.length, missing, extra: [...free] };
+  return { right: ref.length - missing.length, missing, extra: [...free], strings };
 }
 
 const option = (name) => { const k = process.argv.indexOf(name); return k > 0 ? process.argv[k + 1] : null; };
@@ -74,6 +79,7 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   const scores = {};
   for (const [mode, title] of [['lead', 'Melodie mit Begleitung'], ['single', 'Ein Instrument'], ['fingerstyle', 'Fingerstyle']]) {
     console.log(title);
+    const shares = [];
     let sum = 0, count = 0;
     for (const file of readdirSync(folder).filter((f) => f.endsWith('.json')).sort()) {
       const piece = JSON.parse(readFileSync(join(folder, file), 'utf8'));
@@ -81,18 +87,24 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
       // One instrument alone is not asked of a piece with a backing.
       if (mode === 'single' && piece.backing) continue;
       const line = written(piece, mode).filter((n) => n.start >= (piece.from ?? -Infinity) && n.start < (piece.to ?? Infinity));
-      const { right, missing, extra } = (piece.polyphonic ? compareChords : compare)(piece.ref, line);
+      const { right, missing, extra, strings } = (piece.polyphonic ? compareChords : compare)(piece.ref, line);
       const f = (200 * right) / (piece.ref.length + line.length), key = `${mode} ${piece.id}`;
       scores[key] = Math.round(f * 10) / 10;
       const change = key in before ? scores[key] - before[key] : 0;
       sum += f; count++;
-      console.log(`  ${piece.id.padEnd(32)} ${String(right).padStart(3)}/${piece.ref.length} right, ${String(extra.length).padStart(2)} extra  ${f.toFixed(1)}${change ? ` (${change > 0 ? '+' : ''}${change.toFixed(1)}${change < 0 ? ' WORSE' : ''})` : ''}`);
+      let onString = '';
+      if (piece.polyphonic && piece.ref[0].length > 2 && right) {
+        const share = scores[`strings ${piece.id}`] = Math.round((1000 * strings) / right) / 10, was = before[`strings ${piece.id}`] ?? share;
+        shares.push(share);
+        onString = `  strings ${share.toFixed(1)}${share === was ? '' : ` (${share > was ? '+' : ''}${(share - was).toFixed(1)})`}`;
+      }
+      console.log(`  ${piece.id.padEnd(32)} ${String(right).padStart(3)}/${piece.ref.length} right, ${String(extra.length).padStart(2)} extra  ${f.toFixed(1)}${change ? ` (${change > 0 ? '+' : ''}${change.toFixed(1)}${change < 0 ? ' WORSE' : ''})` : ''}${onString}`);
       if (process.argv.includes('--misses')) {
         const time = (t) => (t == null ? '?' : t.toFixed(2));
         console.log(`      missing ${missing.map((k) => `${noteName(piece.ref[k][1])}@${time(piece.ref[k][0])}`).join(' ') || '–'}\n      extra   ${extra.map((k) => `${noteName(line[k].midi)}@${time(line[k].start)}`).join(' ') || '–'}`);
       }
     }
-    if (count) console.log(`  mean ${(sum / count).toFixed(1)}`);
+    if (count) console.log(`  mean ${(sum / count).toFixed(1)}${shares.length ? `, strings ${(shares.reduce((a, b) => a + b) / shares.length).toFixed(1)}` : ''}`);
   }
   if (option('--save')) writeFileSync(option('--save'), JSON.stringify(scores, null, 1));
 }

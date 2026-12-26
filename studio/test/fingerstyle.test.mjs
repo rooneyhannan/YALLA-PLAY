@@ -114,3 +114,20 @@ test('in a piece on the beats, what swells between them was not struck', () => {
   const free = all.map((x, i) => ({ ...x, start: x.start + (i % 3) * 0.08 }));
   assert.equal(inRhythm(free, beats).length, all.length);
 });
+
+test('overtones between the bass and the louder tune go, the same notes in a full chord stay', () => {
+  const on = Array.from({ length: 9 }, (_, k) => ({ ...n(k * 0.5, k % 3 === 1 ? 64 : 57 + (k % 2)), rise: 20 }));
+  const bass = { ...n(4.5, 43, 0.5, 1), rise: 20 }, tune = { ...n(4.5, 62, 0.8), rise: 20 }, inner = { ...n(4.52, 55, 0.5), rise: 20 };
+  const kept = (...more) => inRhythm([...on, ...more], beats).filter((x) => x.start >= 4.5).map((x) => x.midi);
+  assert.deepEqual(kept(bass, tune, inner), [43, 62]);
+  assert.deepEqual(kept(bass, tune, inner, { ...n(4.52, 59), rise: 20 }, { ...n(4.52, 50), rise: 20 }), [43, 62, 55, 59, 50]);
+});
+
+test('the hand stays: a riff moves up its strings, a high chord goes without open ones', () => {
+  const grid = (...strokes) => strokes.flatMap((midis, i) => midis.map((midi) => ({ tick: i * 4, midi, length: 4, amplitude: 1 })));
+  const at = (tab) => tab.map((x) => `${x.t / 4}:${x.s}/${x.f}`);
+  // A3 to B3 over the bass going from F2 to G2, the open E between: all on the same strings.
+  assert.deepEqual(at(gripTab(grid([41, 57], [64], [57], [43, 59], [64]))), ['0:3/2', '0:6/1', '1:1/0', '2:3/2', '3:3/4', '3:6/3', '4:1/0']);
+  // In the fifth position E4 is fretted, not open.
+  assert.deepEqual(at(gripTab(grid([45, 72], [64], [60], [72], [64], [60]))).filter((x) => /:[1-3]/.test(x)), ['0:1/8', '1:2/5', '2:3/5', '3:1/8', '4:2/5', '5:3/5']);
+});

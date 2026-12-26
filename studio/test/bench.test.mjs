@@ -15,6 +15,6 @@ test('the measurement pairs notes by pitch, order and time', () => {
 });
 
 test('notes struck together are paired whatever their order', () => {
-  const line = [[0.02, 64], [0.02, 40], [0.5, 59], [0.5, 60]].map(([start, midi]) => ({ start, midi }));
-  assert.deepEqual(compareChords([[0, 40], [0.01, 64], [0.5, 59], [0.9, 59]], line), { right: 3, missing: [3], extra: [3] });
+  const line = [[0.02, 64], [0.02, 40], [0.5, 59], [0.5, 60]].map(([start, midi], i) => ({ start, midi, string: [1, 6, 3, 2][i] }));
+  assert.deepEqual(compareChords([[0, 40, 6], [0.01, 64, 2], [0.5, 59, 3], [0.9, 59, 3]], line), { right: 3, missing: [3], extra: [3], strings: 2 });
 });
