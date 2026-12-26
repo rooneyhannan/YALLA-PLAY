@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fingerstyle, gripChart, gripFingers, gripTab, loudnessOf, severalAtOnce, strokes, thinned } from '../fingerstyle.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, severalAtOnce, strokes, thinned } from '../fingerstyle.js';
 import { gp5 } from '../guitarpro.js';
 import { fromJson, midiOf, toJson, withoutEchoes, withRises } from '../transcribe.js';
 
@@ -100,4 +100,17 @@ test('a soft stroke an octave over a ringing string stays, the last chord ringin
   // Struck together, or not rising, it is an overtone.
   assert.deepEqual(strokes([heard[0], { ...heard[1], rise: 1 }, heard[2]]).map((x) => x.midi), [50, 64]);
   assert.deepEqual(strokes([heard[0], { ...heard[1], start: 0.02 }, heard[2]]).map((x) => x.midi), [50, 64]);
+});
+
+test('in a piece on the beats, what swells between them was not struck', () => {
+  const on = Array.from({ length: 9 }, (_, k) => ({ ...n(k * 0.5, k % 3 === 1 ? 64 : 57 + (k % 2)), rise: 20 }));
+  const swell = { ...n(0.65, 57, 0.7, 0.5), rise: 3 }, struck = { ...n(1.25, 64), rise: 15 }, beside = { ...n(2.02, 41), rise: 3 }, bass = { ...n(1.5, 41, 0.7, 0.5), rise: 30 };
+  const all = [...on, swell, struck, beside, bass].sort((a, b) => a.start - b.start);
+  const kept = inRhythm(all, beats);
+  assert.deepEqual(all.filter((x) => !kept.some((o) => o.start === x.start && o.midi === x.midi)), [swell, beside]);
+  // The notes they belong to last on.
+  assert.ok(Math.abs(kept[0].duration - 1.15) < 1e-9);
+  // A freer rhythm stays as it is.
+  const free = all.map((x, i) => ({ ...x, start: x.start + (i % 3) * 0.08 }));
+  assert.equal(inRhythm(free, beats).length, all.length);
 });
