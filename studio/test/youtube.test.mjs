@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AUDIO_SERVER, audioUrl, awake, soundFrom, songOfVideo, youtubeId } from '../transcribe.js';
+import { AUDIO_SERVER, audioUrl, awake, soundFrom, videoOf, songOfVideo, youtubeId } from '../transcribe.js';
 
 const ID = 'dQw4w9WgXcQ';
 
@@ -115,4 +115,15 @@ test('the sound comes though a connection is lost, but not after the helper said
   const hanging = soundFrom(URL_, { get: helper('hang').get, signal: stop.signal });
   stop.abort();
   await assert.rejects(hanging, { name: 'AbortError' });
+});
+
+test('links as apps share them: words around, and Instagram\'s share link', () => {
+  const reel = { site: 'instagram', id: 'DhYEQEjCvNF' };
+  assert.deepEqual(videoOf('Schau dir das an! https://www.instagram.com/reel/DhYEQEjCvNF/?igsh=abc='), reel);
+  assert.deepEqual(videoOf('https://www.instagram.com/someone/reel/DhYEQEjCvNF/'), reel);
+  for (const link of ['https://www.instagram.com/share/reel/BAbc_123x/', 'https://www.instagram.com/share/BAbc_123x?igsh=1']) {
+    assert.deepEqual(videoOf(link), { site: 'instagram', id: 'share/BAbc_123x' });
+  }
+  assert.equal(audioUrl('share/BAbc_123x', { site: 'instagram' }), `${AUDIO_SERVER}/audio?share=BAbc_123x`);
+  assert.equal(videoOf('https://www.instagram.com/reels/audio/123456/'), null);
 });
