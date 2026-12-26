@@ -19,6 +19,10 @@ result is dropped once fetched or after RESULT_SECONDS.
 The model weights are CC BY-NC 4.0 (non-commercial use only): the Space's
 owner accepts the license on Hugging Face and gives the Space a token as
 the secret HF_TOKEN. MUSCRIPTOR_MODEL picks small, medium (default) or large.
+
+MUSCRIPTOR_BATCH is how many 5-second pieces are transcribed at once (default
+8). 1 is several times slower, but hands each piece the notes still sounding
+at the end of the one before (MuScriptor's "prelude forcing").
 """
 
 import json
@@ -61,6 +65,11 @@ def cpus():
     return max(1, count)
 
 
+def batch():
+    value = os.environ.get("MUSCRIPTOR_BATCH", "")
+    return min(32, max(1, int(value))) if value.isdigit() else 8
+
+
 class MuScriptor:
     """The model, loaded on first use (a few hundred MB from Hugging Face)."""
 
@@ -84,10 +93,12 @@ class MuScriptor:
         from muscriptor.events import NoteEndEvent, ProgressEvent
 
         model = self.load()
+        began = time.time()
         audio = (torch.from_numpy(samples).unsqueeze(0), RATE)
         grid = model.detect_beat_grid_for(audio, "best-effort")
         notes = []
-        for event in model.transcribe(audio, instruments=instruments or None):
+        size = batch()
+        for event in model.transcribe(audio, instruments=instruments or None, batch_size=size, prelude_forcing=size == 1):
             if isinstance(event, ProgressEvent):
                 progress(event.completed / max(1, event.total))
             elif isinstance(event, NoteEndEvent):
@@ -108,6 +119,8 @@ class MuScriptor:
         notes.sort(key=lambda n: (n["start"], -n["midi"]))
         for n in notes:
             n["start"], n["duration"] = round(n["start"], 4), round(n["duration"], 4)
+        print(f"Fertig: {len(samples) / RATE:.0f} s Aufnahme in {time.time() - began:.0f} s erkannt "
+              f"({size} Stücke gleichzeitig).", flush=True)
         return notes, out
 
 
@@ -235,7 +248,9 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     Handler.jobs = Jobs(MuScriptor())
     port = int(os.environ.get("PORT", "7860"))
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    print(f"Der Server läuft: http://localhost:{port}/health - dieses Fenster offen lassen.", flush=True)
+    server.serve_forever()
 
 
 if __name__ == "__main__":

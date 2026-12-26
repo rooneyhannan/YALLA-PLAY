@@ -11,6 +11,21 @@ grid; it uses them for „Melodie mit Begleitung“ and „Eine Stimme“ when
 Should Yalla Guitar ever earn money, ask Kyutai/Mirelo for a license or
 swap the model here: the API (`notes`, `grid`) stays the same.
 
+## Running it on a Mac (Apple Silicon)
+
+MuScriptor uses the Mac's graphics chip by itself. Accept the model's license
+(step 1 below), then once `uvx hf auth login` with a *Read* token, and:
+
+```bash
+uv run --no-project --python 3.12 --with "muscriptor @ https://github.com/muscriptor/muscriptor/archive/2d8f3289cd65b743fb2aee9ce78131214a744ca4.zip" https://raw.githubusercontent.com/rooneyhannan/YALLA-PLAY/main/transcriber/app.py
+```
+
+Then open the Studio in Chrome on that Mac with `?transcriber=http://localhost:7860`.
+The window prints how long each recording took.
+
+`MUSCRIPTOR_BATCH` (default 8) is how many 5-second pieces run at once. `1` is
+several times slower, but carries notes held across two pieces over exactly.
+
 ## Setting up the Space
 
 1. On huggingface.co, accept the license on
