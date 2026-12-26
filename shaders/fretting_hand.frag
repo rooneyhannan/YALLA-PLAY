@@ -314,6 +314,26 @@ float outline(vec2 q){
   float scoop=length((q-vec2(795.0,-117.0))*vec2(.69,1.0))-78.0;
   return -softMin(-rim,scoop,27.0);
 }
+// Project a single set of ribs between the top and the back. The
+// depth axis has a longitudinal component towards the neck as well
+// as one towards the player. A vertical translation alone collapses
+// the two bindings into a wedge at the neck joint.
+const vec2 bodyDepth=vec2(-62.0,76.0);
+float ribSilhouette(vec2 q,float front,float back) {
+  // Closest point along the extrusion through each elliptical bout.
+  bool upper=q.x<1220.0;
+  vec2 centre=upper ? vec2(1053.0,0.0) : vec2(1550.0,0.0);
+  vec2 axes=upper ? vec2(1.10,.938) : vec2(1.075,.96);
+  vec2 ray=bodyDepth*axes;
+  float u=clamp(dot((q-centre)*axes,ray)/dot(ray,ray),0.0,1.0);
+  float sides=min(min(front,back),outline(q-u*bodyDepth));
+  if(q.x<985.0 && q.y<0.0){
+    // Include the tip of the cutaway as it sweeps across the depth.
+    float v=clamp(dot(q-vec2(865.0,-203.0),bodyDepth)/dot(bodyDepth,bodyDepth),0.0,1.0);
+    sides=min(sides,outline(q-v*bodyDepth));
+  }
+  return sides;
+}
 vec3 rosewood(vec2 q,float edge,float rear) {
   float t=clamp(edge/max(1.0,edge-rear),0.0,1.0);
   float x=q.x-.11*q.y;
@@ -405,12 +425,17 @@ vec3 bridgeWood(vec3 top,vec2 b,float dy){
 }
 vec3 soundboard(vec3 bg,vec2 q,float a,vec2 p,float m,float rowY){
   float d=outline(q);
-  float back=outline(q-vec2(0.0,97.0));
+  float back=outline(q-bodyDepth);
   vec3 c=bg;
-  if(d> -1.0 && d<101.0){
-    float closest=q.x<980.0 && q.y< -62.0 ? -193.0 : 0.0;
-    float rim=min(back,outline(vec2(q.x,clamp(closest,q.y-97.0,q.y))));
-    c=mix(c,rosewood(q,d,back),fillAt(rim));
+  if(d> -1.0 && d<111.0){
+    float rim=ribSilhouette(q,d,back);
+    if(rim<1.0){
+      vec3 side=rosewood(q,d,back);
+      // The fretboard overhang casts a short shadow on the ribs too.
+      float gap=max(0.0,abs(rowY-174.0)-49.0);
+      float shade=(1.0-smoothstep(865.0,975.0,q.x))*glint(gap,15.0);
+      c=mix(c,side*(1.0-.44*shade),fillAt(rim));
+    }
   }
   if(d>1.0) return c;
   vec3 top=spruceTop(q,d);
@@ -486,7 +511,7 @@ vec3 guitar(vec3 bg,vec2 p) {
   if(dx<4.0 && dx> -315.0 && abs(y)<162.0) {
     c=headstock(c,vec2(dx,y));
   }
-  if(face>750.0 && face<1975.0 && y> -420.0 && y<520.0) {
+  if(face>630.0 && face<1975.0 && y> -420.0 && y<520.0) {
     c=soundboard(c,q,a,p,m,rowY);
   }
   if(rowY>125.0 && rowY<224.0 && a> -5.0 && a<1089.0){

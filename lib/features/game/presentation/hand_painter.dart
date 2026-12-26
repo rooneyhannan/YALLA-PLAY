@@ -704,7 +704,18 @@ class HandPainter extends CustomPainter {
       ..cubicTo(1390,334,1374,155,1258,214)
       ..cubicTo(1083,291,895,201,895,0)..close();
     const ebony = Color(0xff40241b);
-    c.drawPath(body.shift(const Offset(6,44)),Paint()..color=ebony);
+    // Match the projected depth of the shader in this canvas's
+    // coordinates. The back is offset towards the nut and the player.
+    const drop = 76.0 / 1.09;
+    final depth = Offset(-62.0 - (.13 + .06 * stretch) * drop / stretch, drop);
+    final rib = Paint()..color=ebony;
+    // Fill the curved silhouette between the plates at the tangencies.
+    for (var i = 1; i <= 8; i++) {
+      c.drawPath(body.shift(depth * (i / 8)), rib);
+    }
+    c.drawPath(body.shift(depth), Paint()
+      ..style=PaintingStyle.stroke..strokeWidth=2.8
+      ..color=const Color(0xff9c7d52));
     c.drawPath(body,Paint()..shader=ui.Gradient.linear(
       const Offset(980,-180),const Offset(1500,300),
       const [Color(0xfff0b86f),Color(0xffbb6a31)]));
