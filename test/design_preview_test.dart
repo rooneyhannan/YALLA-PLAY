@@ -156,9 +156,21 @@ void main() {
         await tester.pump(const Duration(milliseconds: 3100));
         await tester.pump(const Duration(milliseconds: 900));
         await tester.pump(const Duration(milliseconds: 200));
+        // A fake pump advances the song clock, but image decoding and
+        // shader loading need real event-loop turns. Hold the song still.
+        HandPainter hand() => tester.widget<CustomPaint>(
+            find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter;
+        for (var attempt = 0; attempt < 150; attempt++) {
+          if (hand().instrument != null && hand().shader != null) break;
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+          await tester.pump();
+        }
+        expect(hand().instrument, isNotNull);
+        expect(hand().shader, isNotNull);
         for (final size in [const Size(390, 844), const Size(486, 878)]) {
           tester.view.physicalSize = size;
           await tester.pump();
+          expect(hand().instrument, isNotNull);
           await expectLater(find.byType(MaterialApp),
               matchesGoldenFile('previews/portrait-${size.width.round()}.png'));
         }
