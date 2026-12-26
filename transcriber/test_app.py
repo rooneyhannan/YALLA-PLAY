@@ -28,6 +28,19 @@ class Batch(unittest.TestCase):
                 self.assertEqual(app.batch(), size)
 
 
+class AccessCode(unittest.TestCase):
+    def test_who_may_send_recordings(self):
+        for env, sent, status in (
+            ({}, None, None),  # one's own computer
+            ({"SPACE_ID": "a/b"}, None, 403),  # a Space nobody has locked
+            ({"SPACE_ID": "a/b", "ACCESS_CODE": "Grüße 7"}, "Gr%C3%BC%C3%9Fe%207", None),
+            ({"ACCESS_CODE": "geheim"}, "falsch", 401),
+            ({"ACCESS_CODE": "geheim"}, None, 401),
+        ):
+            with mock.patch.dict("os.environ", {"SPACE_ID": "", "ACCESS_CODE": "", **env}):
+                self.assertEqual((app.refusal(sent) or (None,))[0], status)
+
+
 class Api(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -64,6 +77,12 @@ class Api(unittest.TestCase):
         self.assertEqual(result["grid"]["bpm"], 120.0)
         # Fetched once, then gone.
         self.assertEqual(self.call("GET", f"/jobs/{body['id']}")[0], 404)
+
+    def test_a_wrong_code_is_told(self):
+        with mock.patch.dict("os.environ", {"ACCESS_CODE": "geheim"}):
+            status, body, cors = self.call("POST", "/jobs", bytes(2_000_000))
+        self.assertEqual((status, cors), (401, "https://rooneyhannan.github.io"))
+        self.assertIn("Zugangscode", body["error"])
 
     def test_health_names_the_device(self):
         self.assertIsNone(self.call("GET", "/health")[1]["device"])

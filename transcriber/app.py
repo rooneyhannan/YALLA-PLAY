@@ -20,11 +20,16 @@ The model weights are CC BY-NC 4.0 (non-commercial use only): the Space's
 owner accepts the license on Hugging Face and gives the Space a token as
 the secret HF_TOKEN. MUSCRIPTOR_MODEL picks small, medium (default) or large.
 
+ACCESS_CODE (a Space secret) is what the Studio must send in X-Access-Code,
+URL-encoded, with a recording: the graphics card costs its owner money. A
+Space without one takes no recordings; elsewhere (one's own Mac) none is needed.
+
 MUSCRIPTOR_BATCH is how many 5-second pieces are transcribed at once (default
 8). 1 is several times slower, but hands each piece the notes still sounding
 at the end of the one before (MuScriptor's "prelude forcing").
 """
 
+import hmac
 import json
 import os
 import re
@@ -33,7 +38,7 @@ import time
 import uuid
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 RATE = 16000
 MAX_SECONDS = 6 * 60
@@ -63,6 +68,18 @@ def cpus():
     except (OSError, ValueError):
         pass
     return max(1, count)
+
+
+def refusal(sent):
+    """Why a recording with the access code [sent] is not taken: (status, reason), or None."""
+    code = os.environ.get("ACCESS_CODE", "").strip()
+    if not code:
+        if os.environ.get("SPACE_ID"):  # set by Hugging Face
+            return 403, "Auf dem MuScriptor-Server ist noch kein Zugangscode eingerichtet (ACCESS_CODE)."
+        return None
+    if hmac.compare_digest(unquote(sent or "").strip().encode(), code.encode()):
+        return None
+    return 401, "Der Zugangscode stimmt nicht."
 
 
 def batch():
@@ -216,7 +233,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.cors()
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Access-Code")
         self.send_header("Access-Control-Max-Age", "86400")
         self.end_headers()
 
@@ -243,6 +260,14 @@ class Handler(BaseHTTPRequestHandler):
         if any(not NAME.match(n) for n in names):
             return self.answer(400, {"error": "Unbekanntes Instrument."})
         length = int(self.headers.get("Content-Length") or 0)
+        refused = refusal(self.headers.get("X-Access-Code"))
+        if refused:
+            # Read what was sent: a connection closed early hides the answer.
+            left = min(length, MAX_SECONDS * RATE * 2)
+            while left > 0 and (part := self.rfile.read(min(left, 1 << 16))):
+                left -= len(part)
+            time.sleep(1)  # guessing is slow
+            return self.answer(refused[0], {"error": refused[1]})
         if length < RATE // 2 or length % 2:
             return self.answer(400, {"error": "Es kam kein Ton an."})
         if length > MAX_SECONDS * RATE * 2:
