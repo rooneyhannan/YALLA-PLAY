@@ -133,8 +133,13 @@ const OVERTONES = [12, 19, 24, 28, 31, 34, 36];
 export function pluckedLine(notes, { together = 0.09, minAmp = 0.35 } = {}) {
   const ok = notes.filter((n) => n.amplitude >= minAmp && n.duration >= 0.05 &&
     n.midi >= OPEN_STRINGS[5] && n.midi <= OPEN_STRINGS[0] + MAX_FRET);
+  // A pitch sounding on, heard anew just as another about as loud is struck:
+  // the other is the stroke.
+  const goesOn = (n) => ok.some((o) => o.midi === n.midi && o.start < n.start && Math.abs(o.start + o.duration - n.start) < 0.03);
   const struck = ok.filter((n) => !ok.some((o) => OVERTONES.includes(n.midi - o.midi) &&
-    o.start <= n.start + 0.05 && o.start + o.duration > n.start && n.amplitude < o.amplitude - 0.15))
+    o.start <= n.start + 0.05 && o.start + o.duration > n.start && n.amplitude < o.amplitude - 0.15) &&
+    !(goesOn(n) && ok.some((o) => o.midi !== n.midi && Math.abs(o.midi - n.midi) <= 4 && Math.abs(o.start - n.start) < 0.03 &&
+      o.amplitude >= 0.9 * n.amplitude && !goesOn(o))))
     .sort((a, b) => a.start - b.start);
   // Per note: the best path ending there, and the note before on it.
   const paths = [];
@@ -602,11 +607,15 @@ export function pickMelody(detected, mode = 'single') {
   const notes = mergeGlitches(withoutNoise(detected));
   const line = pluckedLine(notes.filter((n) => !notes.some((o) => o.midi === n.midi && o.start < n.start &&
     n.start < o.start + o.duration + 0.05 && n.amplitude < 0.75 * o.amplitude)));
-  // … and so it is without a pluck to be heard.
+  // … and so it is without a pluck to be heard, where the notes around it
+  // have one. In dense music no pluck stands out: there it says nothing.
+  const changes = line.filter((n, i) => n.attack != null && line[i - 1]?.midi !== n.midi);
+  const plucksHeard = (n) => median([...changes].sort((a, b) => Math.abs(a.start - n.start) - Math.abs(b.start - n.start))
+    .slice(0, 6).map((o) => o.attack)) >= PLUCK_DB;
   const struck = [];
   for (const n of line) {
     const last = struck[struck.length - 1];
-    if (last?.midi === n.midi && n.attack != null && n.attack < PLUCK_DB) {
+    if (last?.midi === n.midi && n.attack != null && n.attack < PLUCK_DB && plucksHeard(n)) {
       last.duration = Math.max(last.duration, n.start + n.duration - last.start);
     } else struck.push({ ...n });
   }
