@@ -136,7 +136,7 @@ vec4 board(vec4 bg,vec2 p,float m,float a,float rowY) {
     +.06*exp(-sq((x-255.0)/140.0))-.074*smoothstep(183.0,223.0,y);
   float dotF=mod(ceil(f),12.0);
   float dotX=abs(fract(f)-.5)*pitch;
-  bool dotted=f>0.0 && f<=24.0 && (dotF==3.0 || dotF==5.0 || dotF==7.0 || dotF==9.0 || dotF==0.0);
+  bool dotted=f>0.0 && f<=20.0+4.0*uExtraFrets && (dotF==3.0 || dotF==5.0 || dotF==7.0 || dotF==9.0 || dotF==0.0);
   if(dotted) {
     float my=dotF==0.0 ? abs(y-166.0)-22.5 : y-166.0;
     wood=mix(wood,vec3(.75,.74,.70),fillAt(length(vec2(dotX,my*1.26))-6.0));
@@ -160,7 +160,8 @@ vec4 board(vec4 bg,vec2 p,float m,float a,float rowY) {
   float boardEnd=mix(tip-.001*sq(v),1084.0,uExtraFrets);
   float face=fillAt(max(edge,max(-a-3.6,a-boardEnd)/m));
   if(side>0.0 && edge> -1.0 && a<boardEnd) {
-    float depth=mix(4.0,10.5,uDepth)*(1.0-smoothstep(710.0,810.0,a));
+    float depth=mix(4.0,2.0+8.5*smoothstep(0.0,55.0,a),uDepth)
+        *(1.0-smoothstep(710.0,810.0,a));
     vec3 rim=mix(vec3(.122,.091,.080),vec3(.55,.41,.29),smoothstep(4.0,6.0,edge));
     rim+=.15*exp(-sq((edge-5.0)/1.2))+.4*grain;
     if(dotted) {
