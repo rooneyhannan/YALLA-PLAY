@@ -356,6 +356,12 @@ void main() {
     }
   });
 
+  testWidgets('the bundled player view has the calibrated aspect ratio', (tester) async {
+    final image = (await tester.runAsync(loadGuitarView))!;
+    addTearDown(image.dispose);
+    expect(image.width * 7, image.height * 16);
+  });
+
   test('six straight string runs meet the saddle and all 24 fret contacts', () {
     for (final zoom in [.2, .5, 1.0, 1.7]) {
       for (var fret = 1; fret <= 24; fret++) {
@@ -376,7 +382,9 @@ void main() {
           final fraction = (hit.dx - start.dx) / (end.dx - start.dx);
           expect(fraction, inExclusiveRange(0, 1));
           expect(hit.dy, closeTo(start.dy + fraction * (end.dy - start.dy), 1e-6));
-          expect(layout.shift(start.dx, row), closeTo(0, 1e-6));
+          expect(start.dx, closeTo(layout.nut + .1152 * (row - 166), 1e-6));
+          expect(start.dy - .091 * (start.dx - 260),
+              closeTo(166 + (string - 3.5) * 14.94, 1e-6));
           final index = finger - 1;
           final pad = layout.finger(scene.fingers[index], string.toDouble(), index);
           expect((PlayerView.tilt(pad.pad) - hit).distance, lessThan(pad.radius));

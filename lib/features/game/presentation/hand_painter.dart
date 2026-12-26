@@ -1,8 +1,21 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
+
+/// Player-side view baked from the acoustic model. The same decoded image
+/// supplies the runtime shader and the canvas fallback.
+Future<ui.Image> loadGuitarView() async {
+  final data = await rootBundle.load('assets/guitar/player.webp');
+  final codec = await ui.instantiateImageCodec(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
+    codec.dispose();
+  }
+}
 
 /// One color per finger of the fretting hand, 0 = open string, 1 = index
 /// … 4 = pinky. Green, yellow and red are left for the verdicts.
@@ -207,6 +220,7 @@ class _FrettingHandState extends State<FrettingHand> with SingleTickerProviderSt
   }
 
   ui.FragmentShader? _skin;
+  ui.Image? _instrument;
 
   @override
   void initState() {
@@ -218,8 +232,22 @@ class _FrettingHandState extends State<FrettingHand> with SingleTickerProviderSt
 
   Future<void> _loadSkin() async {
     try {
+      final image = await loadGuitarView();
+      if (!mounted) {
+        image.dispose();
+        return;
+      }
+      setState(() => _instrument = image);
       final program = await ui.FragmentProgram.fromAsset('shaders/fretting_hand.frag');
-      if (mounted) setState(() => _skin = program.fragmentShader());
+      if (!mounted) return;
+      final shader = program.fragmentShader();
+      try {
+        shader.setImageSampler(0, image);
+      } catch (_) {
+        shader.dispose();
+        rethrow;
+      }
+      setState(() => _skin = shader);
     } catch (error) {
       // Retain the same pose and timing on devices without runtime effects.
       debugPrint('Using vector hand: $error');
@@ -230,6 +258,7 @@ class _FrettingHandState extends State<FrettingHand> with SingleTickerProviderSt
   void dispose() {
     _attack.dispose();
     _skin?.dispose();
+    _instrument?.dispose();
     super.dispose();
   }
 
@@ -245,7 +274,8 @@ class _FrettingHandState extends State<FrettingHand> with SingleTickerProviderSt
         builder: (context, _) => CustomPaint(
           key: const ValueKey('finger-hand'),
           size: Size.infinite,
-          painter: HandPainter(instant ? widget.target : _display(widget), widget.glow, camera, _skin, zoom: widget.zoom),
+          painter: HandPainter(instant ? widget.target : _display(widget), widget.glow, camera, _skin,
+              instrument: _instrument, zoom: widget.zoom),
         ),
       ),
     );
@@ -428,7 +458,7 @@ class PlayerView {
   static const padInset = [3.0, 3.0, 2.0, 0.0];
   static double row(double string) => 132 + 13.6*(string-1);
   static double screenX(double x, double y) =>
-      260 + (x-260)*(1+.00095*(y-174)) - .23*(y-174);
+      x + .1152 * (y - 166);
   static Offset tilt(Offset p) => p.translate(0, .091*(p.dx-260));
 
   // A contact belongs to the actual string plane, not the projected nail.
@@ -529,27 +559,28 @@ class PlayerView {
 /// strings. The inverse mapping for the GPU lives in fretting_hand.frag.
 /// The tilt is applied once to the whole instrument, including its head.
 class StringLayout {
-  static const scaleLength = 1425.38;
+  static const scaleLength = 1425.3723;
   static const bridgePitch = 24.0;
-  static const _fan = bridgePitch / 13.6 - 1;
-  final double stretch, nut, shear;
+  static const nutPitch = 14.94;
+  final double stretch, nut;
 
   factory StringLayout(PlayerView scene) {
     final stretch = math.pow(2.0, (scene.view.camera - 1) / 12).toDouble();
     final nut = scene.origin + scaleLength * (1 - stretch);
-    return StringLayout._(stretch, nut, .00095 * (nut - 260) - .23);
+    return StringLayout._(stretch, nut);
   }
 
-  const StringLayout._(this.stretch, this.nut, this.shear);
+  const StringLayout._(this.stretch, this.nut);
 
   double world(double distance) => nut + distance * stretch;
 
   // Beyond the outer strings keep the binding and the label margin fixed.
   double shift(double x, double row) {
     final z = (row - 166).clamp(-34.0, 34.0).toDouble();
-    final start = nut + shear * (z - 8);
-    final run = (x - start) / (scaleLength * stretch - shear * (z - 8));
-    return z * _fan * run.clamp(0.0, 1.0);
+    final start = PlayerView.screenX(nut, 166 + z);
+    final run = ((x - start) / (world(scaleLength) - start)).clamp(0.0, 1.0);
+    final pitch = nutPitch + (bridgePitch - nutPitch) * run;
+    return z * (pitch / 13.6 - 1);
   }
 
   Offset board(double x, double row) {
@@ -576,7 +607,20 @@ class HandPainter extends CustomPainter {
   final double follow;
   final ui.FragmentShader? shader;
   final double zoom;
-  const HandPainter(this.pose, this.glow, this.follow, this.shader, {this.zoom=1});
+  final ui.Image? instrument;
+  const HandPainter(this.pose, this.glow, this.follow, this.shader,
+      {this.zoom=1, this.instrument});
+
+  // The model has 20 physical frets. Keep any higher notes playable,
+  // including the previous finger while a two-note hold is released.
+  bool get _extended {
+    for (var i = 0; i < 4; i++) {
+      if (pose.position + i > 20 &&
+          (pose.focus[i] > 0 || pose.contactDepth(i + 1) > 0)) return true;
+    }
+    return false;
+  }
+
   static const _frame = Rect.fromLTWH(0, 0, 520, 360);
   // Longitudinal rig coordinates, before turning to the player's side.
   static double stringY(double s) => 173 - (s - 1) * 21;
@@ -618,10 +662,12 @@ class HandPainter extends CustomPainter {
           ..setFloat(k+16,f.pip.dx)..setFloat(k+17,f.pip.dy)
           ..setFloat(k+18,f.dip.dx)..setFloat(k+19,f.dip.dy);
       }
+      skin.setFloat(41, _extended ? 1.0 : 0.0);
       canvas.drawRect(scene.viewport,Paint()..shader=skin);
     }
     final hit = scene.contact;
     for (final label in scene.labels) {
+      if (label.fret > 20 && !_extended) continue;
       _number(canvas, layout.marker(label.center, 223), label.fret,
           label.fret == hit?.fret, lens);
     }
@@ -665,7 +711,7 @@ class HandPainter extends CustomPainter {
     final stretch = layout.stretch;
     final world = layout.world;
     final left = layout.nut;
-    final right = scene.origin+510-scene.view.wire(24)+15*stretch;
+    final right = world(_extended ? 1084.0 : 985.0);
     c.drawRect(scene.viewport,Paint()..color=const Color(0xff202d3b));
     void link(Offset a,Offset b,double r,Color color) {
       final v = b-a;
@@ -691,102 +737,34 @@ class HandPainter extends CustomPainter {
       link(PlayerView.tilt(base),pt(f.pad.dx+7,165),f.radius,palm);
     }
     c.restore();
-    // Draw the acoustic silhouette in the same nut-relative space as the GPU.
-    c.save();
-    c.transform(Matrix4.fromList([
-      stretch,.091*stretch,0,0, .13,1.01183,0,0, 0,0,1,0,
-      world(0),166+.091*(world(0)-260),0,1,
-    ]).storage);
-    final body = Path()..moveTo(895,0)
-      ..cubicTo(895,-201,1083,-291,1258,-214)
-      ..cubicTo(1374,-155,1390,-334,1570,-334)
-      ..cubicTo(1970,-334,1970,334,1570,334)
-      ..cubicTo(1390,334,1374,155,1258,214)
-      ..cubicTo(1083,291,895,201,895,0)..close();
-    const ebony = Color(0xff40241b);
-    // Match the projected depth of the shader in this canvas's
-    // coordinates. The back is offset towards the nut and the player.
-    const drop = 76.0 / 1.09;
-    final depth = Offset(-62.0 - (.13 + .06 * stretch) * drop / stretch, drop);
-    final rib = Paint()..color=ebony;
-    // Fill the curved silhouette between the plates at the tangencies.
-    for (var i = 1; i <= 8; i++) {
-      c.drawPath(body.shift(depth * (i / 8)), rib);
+    final image = instrument;
+    if (image != null) {
+      // The slight vertical correction follows the height of the saddle.
+      c.save();
+      c.transform(Matrix4.fromList([
+        stretch, .091*stretch + 2.918/StringLayout.scaleLength, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        left, 166+.091*(left-260), 0, 1,
+      ]).storage);
+      c.drawImageRect(image,
+          Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+          const Rect.fromLTWH(-492.8344, -556.4384, 2540.9468, 1164.8273),
+          Paint()..filterQuality = FilterQuality.medium);
+      c.restore();
     }
-    c.drawPath(body.shift(depth), Paint()
-      ..style=PaintingStyle.stroke..strokeWidth=2.8
-      ..color=const Color(0xff9c7d52));
-    c.drawPath(body,Paint()..shader=ui.Gradient.linear(
-      const Offset(980,-180),const Offset(1500,300),
-      const [Color(0xfff0b86f),Color(0xffbb6a31)]));
-    c.drawPath(body,Paint()..style=PaintingStyle.stroke..strokeWidth=7
-      ..color=const Color(0xfff5dab2));
-    c.drawCircle(const Offset(1208,0),87,Paint()..color=ebony);
-    c.drawCircle(const Offset(1208,0),107,Paint()..style=PaintingStyle.stroke
-      ..strokeWidth=11..color=ebony);
-    c.drawRRect(RRect.fromLTRBR(1406,-126,1462,126,const Radius.circular(12)),
-      Paint()..color=ebony);
-    c.restore();
-
-    // Continue the neck axis with no second rotation at the nut.
-    final hinge = board(left,166);
-    final shear = layout.shear;
-    c.save();
-    c.transform(Matrix4.fromList([
-      stretch,.091*stretch,0,0,
-      shear,1+.091*shear,0,0, 0,0,1,0,
-      hinge.dx,hinge.dy,0,1,
-    ]).storage);
-    final plate = Path()..moveTo(2,-44)
-      ..cubicTo(-32,-44,-43,-71,-76,-71)..lineTo(-283,-71)
-      ..quadraticBezierTo(-304,-71,-304,-52)..lineTo(-304,63)
-      ..quadraticBezierTo(-304,82,-283,82)..lineTo(-89,82)
-      // Meet the bass edge at y=212, then carry the 11-unit side
-      // through the nut to the bottom of the neck at y=223.
-      ..cubicTo(-64.67,82,-40.33,45.71,-16,45.71)
-      ..lineTo(0,46)..lineTo(2,46)..close();
-    const brass = Color(0xffdbc091);
-    for(final sign in [-1.0,1.0]) {
-      for(var i=0;i<3;i++) {
-        final u=-70.0-74*i;
-        final key=Offset(u,sign*103+7.5+(sign>0 ? 11.0 : 0.0));
-        c.drawLine(Offset(u,sign*49),key,Paint()..strokeWidth=9..color=brass);
-        c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(
-          center:key,width:sign>0 ? 39 : 35,height:20),const Radius.circular(8)),
-          Paint()..color=brass);
-      }
-    }
-    c.drawPath(plate.shift(const Offset(0,11)),Paint()
-      ..shader=ui.Gradient.linear(const Offset(-92,0),const Offset(-8,0),
-        const [Color(0xff29160e),Color(0xff8c694a)]));
-    c.drawPath(plate,Paint()..color=ebony);
-    for(final sign in [-1.0,1.0]) {
-      for(var i=0;i<3;i++) {
-        final post=Offset(-70.0-74*i,sign*40);
-        c.drawCircle(post,10,Paint()..color=brass);
-        c.drawLine(post,Offset(0,sign*(34-i*13.6)),
-          Paint()..strokeWidth=2..color=const Color(0xffefdfba));
-      }
-    }
-    c.restore();
-    c.drawPath(Path()..addPolygon([board(left,126),board(right,126),
-      board(right,223),board(left,223)],true),Paint()..color=const Color(0xff49342f));
-    c.drawPath(Path()..addPolygon([board(left,212),board(right,212),
-      board(right,223),board(left,223)],true),Paint()..color=const Color(0xff8c694a));
-    for(var n=0; n<=PlayerView.lastFret; n++) {
+    c.drawPath(Path()..addPolygon([board(left,121),board(right,121),
+      board(right,214),board(left,214)],true),Paint()..color=const Color(0xff49342f));
+    final last = _extended ? PlayerView.lastFret : 20;
+    for(var n=0; n<=last; n++) {
       final wire = scene.origin+510-scene.view.wire(n.toDouble());
-      c.drawLine(board(wire,126),board(wire,212),Paint()
+      c.drawLine(board(wire,121),board(wire,214),Paint()
         ..color=const Color(0xffb7b2aa)..strokeWidth=n==0?6:3);
     }
     for(var i=1;i<=6;i++){
       final y=PlayerView.row(i.toDouble());
       final pinY = (i - 3.5) * StringLayout.bridgePitch;
-      final saddle = pt(world(StringLayout.scaleLength), 166 + pinY);
-      final pin = pt(world(1448) + .13 * pinY, 166 + pinY);
-      c.drawLine(saddle, pin, Paint()
-        ..color=const Color(0xffc7bfb4)..strokeWidth=.5+.3*i);
-      c.drawCircle(pin, 6, Paint()..color=const Color(0xffebd8b8));
-      c.drawCircle(pin, 2.5, Paint()..color=ebony);
+      final saddle = pt(world(1427.9 + .16 * (y - 166)), 166 + pinY);
       c.drawLine(board(left,y),saddle,Paint()
         ..color=const Color(0xffc7bfb4)..strokeWidth=.5+.3*i);
     }
@@ -816,5 +794,6 @@ class HandPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(HandPainter old) => pose != old.pose || glow != old.glow ||
-      follow != old.follow || shader != old.shader || zoom != old.zoom;
+      follow != old.follow || shader != old.shader ||
+      instrument != old.instrument || zoom != old.zoom;
 }
