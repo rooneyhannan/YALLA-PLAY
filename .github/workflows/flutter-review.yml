@@ -30,11 +30,6 @@ jobs:
         run: node --test 'studio/test/*.test.mjs'
       - name: YouTube helper tests
         run: python3 -m unittest discover -s server
-      - run: flutter test --dart-define=CAPTURE_PREVIEWS=true --update-goldens test/design_preview_test.dart
-      - uses: actions/upload-artifact@v4
-        with:
-          name: design-previews
-          path: test/previews
       - name: Build the web app (copied to the repository root on main)
         run: |
           if [[ "$GITHUB_EVENT_NAME" != pull_request && "$GITHUB_REF" == refs/heads/main ]]; then
@@ -90,3 +85,33 @@ jobs:
             lib
             test
             pubspec.lock
+  # Pictures of the app's screens take 12 to 16 minutes, so they are drawn
+  # beside the review, and only where the app itself changed. main's were
+  # drawn in the pull request.
+  previews:
+    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Did the app change?
+        id: app
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
+            ! git diff --quiet origin/main...HEAD -- lib test assets pubspec.yaml pubspec.lock .github/workflows; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: subosito/flutter-action@v2
+        if: steps.app.outputs.changed
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: true
+      - run: flutter test --dart-define=CAPTURE_PREVIEWS=true --update-goldens test/design_preview_test.dart
+        if: steps.app.outputs.changed
+      - uses: actions/upload-artifact@v4
+        if: steps.app.outputs.changed
+        with:
+          name: design-previews
+          path: test/previews
