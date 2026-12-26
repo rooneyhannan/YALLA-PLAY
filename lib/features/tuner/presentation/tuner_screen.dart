@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../core/app_build.dart';
-import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/forest.dart';
 import '../data/tuner_engine.dart';
 import '../data/tuning.dart';
 import 'headstock.dart';
@@ -28,7 +28,7 @@ class TunerScreen extends StatefulWidget {
 
 class _TunerScreenState extends State<TunerScreen> with WidgetsBindingObserver {
   static const _green = Color(0xFF3CD98A);
-  static const _background = Color(0xFF1A1A1B);
+  static const _background = Forest.base;
   // The engine reports about 20 times a second.
   static const _readingsUntilTuned = 10, _silentReadingsUntilClear = 12;
 
@@ -191,12 +191,12 @@ class _TunerScreenState extends State<TunerScreen> with WidgetsBindingObserver {
                         tooltip: 'العودة للرئيسية',
                         onPressed: widget.onBack,
                         style: IconButton.styleFrom(
-                          backgroundColor: Colors.white10,
+                          backgroundColor: Forest.raised,
                           minimumSize: const Size(48, 48),
                         ),
                         icon: const Icon(
                           Icons.arrow_back_ios_new_rounded,
-                          color: Colors.white,
+                          color: Forest.paper,
                           size: 24,
                         ),
                       ),
@@ -215,12 +215,12 @@ class _TunerScreenState extends State<TunerScreen> with WidgetsBindingObserver {
                           icon: Icon(
                             Icons.circle,
                             size: 10,
-                            color: _target == null ? _green : AppTheme.cream,
+                            color: _target == null ? _green : Forest.paper,
                           ),
                           label: Text(
                             _target == null ? 'تلقائي' : 'يدوي',
                             style: TextStyle(
-                              color: _target == null ? _green : AppTheme.cream,
+                              color: _target == null ? _green : Forest.paper,
                             ),
                           ),
                         ),
@@ -239,7 +239,7 @@ class _TunerScreenState extends State<TunerScreen> with WidgetsBindingObserver {
                           ? Colors.white24
                           : inTune
                           ? _green
-                          : AppTheme.gold,
+                          : Forest.gold,
                     ),
                   ),
                   SizedBox(
@@ -254,7 +254,7 @@ class _TunerScreenState extends State<TunerScreen> with WidgetsBindingObserver {
                             textDirection: TextDirection.ltr,
                             style: const TextStyle(
                               fontSize: 13,
-                              color: AppTheme.cream,
+                              color: Forest.paper,
                             ),
                           ),
                   ),
@@ -268,7 +268,7 @@ class _TunerScreenState extends State<TunerScreen> with WidgetsBindingObserver {
                       builder: (context, cents, _) => CustomPaint(
                         painter: _MeterPainter(
                           cents: reading == null ? null : cents,
-                          color: inTune ? _green : AppTheme.gold,
+                          color: inTune ? _green : Forest.gold,
                         ),
                       ),
                     ),
@@ -280,7 +280,7 @@ class _TunerScreenState extends State<TunerScreen> with WidgetsBindingObserver {
                       value: listening ? (_level * 8).clamp(0, 1) : 0,
                       minHeight: 3,
                       borderRadius: BorderRadius.circular(2),
-                      backgroundColor: Colors.white10,
+                      backgroundColor: Forest.raised,
                       color: _green.withValues(alpha: .7),
                     ),
                   ),
@@ -301,7 +301,7 @@ class _TunerScreenState extends State<TunerScreen> with WidgetsBindingObserver {
                               ? const Color(0xFFFFB4A5)
                               : inTune
                               ? _green
-                              : AppTheme.cream,
+                              : Forest.paper,
                         ),
                       ),
                     ),
@@ -312,13 +312,17 @@ class _TunerScreenState extends State<TunerScreen> with WidgetsBindingObserver {
                           key: const ValueKey('tuner-listen'),
                           onPressed: () => setState(_stop),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: AppTheme.cream,
+                            foregroundColor: Forest.paper,
                             side: const BorderSide(color: Colors.white24),
                           ),
                           icon: const Icon(Icons.mic_off_outlined),
                           label: const Text('إيقاف الاستماع'),
                         )
                       : FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Forest.paper,
+                            foregroundColor: Forest.base,
+                          ),
                           key: const ValueKey('tuner-listen'),
                           onPressed: _status == _Status.starting
                               ? null
@@ -346,7 +350,7 @@ class _TunerScreenState extends State<TunerScreen> with WidgetsBindingObserver {
                     'E · A · D · G · H · E   ·   v$appBuild',
                     key: ValueKey('tuner-footer'),
                     textDirection: TextDirection.ltr,
-                    style: TextStyle(color: Colors.white30, fontSize: 12),
+                    style: TextStyle(color: Forest.muted, fontSize: 12),
                   ),
                 ],
               ),
@@ -370,7 +374,7 @@ class _MeterPainter extends CustomPainter {
     final cx = size.width / 2;
     final reach = cx - 38;
     final p = Paint()
-      ..color = const Color(0xFF4B4B4B)
+      ..color = const Color(0xFF4A7163)
       ..strokeWidth = 2;
     final gap = (size.width - 74) / 14;
     for (var i = 0; i < 6; i++) {

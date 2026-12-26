@@ -13,10 +13,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadDesignFonts);
   const capture = bool.fromEnvironment('CAPTURE_PREVIEWS');
-  testWidgets('Export the hand during a position shift', skip: !capture,
-      (tester) async {
-    final program = await tester.runAsync(() =>
-        ui.FragmentProgram.fromAsset('shaders/guitar_layers.frag'));
+  testWidgets('Export the hand during a position shift', skip: !capture, (
+    tester,
+  ) async {
+    final program = await tester.runAsync(
+      () => ui.FragmentProgram.fromAsset('shaders/guitar_layers.frag'),
+    );
     final instrument = (await tester.runAsync(loadGuitarView))!;
     addTearDown(instrument.dispose);
     final skin = program!.fragmentShader();
@@ -27,20 +29,20 @@ void main() {
       for (final k in [1, 3, 1]) (position: 1, finger: k, string: 2),
     ]);
     final overlap = HandPose.sequence([
-      for (final k in [1,3,4]) (position: 1, finger: k, string: 2),
+      for (final k in [1, 3, 4]) (position: 1, finger: k, string: 2),
     ]);
     final cross = HandPose.sequence([
       (position: 1, finger: 3, string: 4),
       (position: 1, finger: 1, string: 2),
     ]);
     for (final (name, camera, pose) in [
-      ('angle-close', 3.0, HandPose.at((position:3,string:2,finger:2))),
-      ('angle-wide', 3.0, HandPose.at((position:3,string:2,finger:2))),
-      ('angle-nut', 1.0, HandPose.at((position:1,string:2,finger:2))),
-      ('angle-high', 12.0, HandPose.at((position:12,string:4,finger:2))),
+      ('angle-close', 3.0, HandPose.at((position: 3, string: 2, finger: 2))),
+      ('angle-wide', 3.0, HandPose.at((position: 3, string: 2, finger: 2))),
+      ('angle-nut', 1.0, HandPose.at((position: 1, string: 2, finger: 2))),
+      ('angle-high', 12.0, HandPose.at((position: 12, string: 4, finger: 2))),
       ('zoom-out', 1.0, overlap.last),
       ('zoom-in', 1.0, overlap.last),
-      ('zoom-high', 18.0, HandPose.at((position:21,string:6,finger:4))),
+      ('zoom-high', 18.0, HandPose.at((position: 21, string: 6, finger: 4))),
       ('hold-34', 1.0, overlap.last),
       ('hold-cross', 1.0, cross.last),
       ('hold-down', 1.0, poses.last),
@@ -48,11 +50,15 @@ void main() {
       ('1-1-1', 1.0, poses.first),
       for (var fret = 1; fret <= 5; fret++)
         for (var string = 1; string <= 6; string++)
-          ('f$fret-s$string', 1.0, HandPose.at((
-            position: fret == 5 ? 2 : 1,
-            finger: fret == 5 ? 4 : fret,
-            string: string,
-          ))),
+          (
+            'f$fret-s$string',
+            1.0,
+            HandPose.at((
+              position: fret == 5 ? 2 : 1,
+              finger: fret == 5 ? 4 : fret,
+              string: string,
+            )),
+          ),
       ('1-1-3', 1.0, poses[1]),
       ('release', 1.0, HandPose.blend(poses[1], poses.last, .5)),
       ('open', 1.0, HandPose.at((position: 1, finger: 0, string: 2))),
@@ -63,18 +69,37 @@ void main() {
       ('7-7-3', 7.0, HandPose.at((position: 7, finger: 3, string: 5))),
     ]) {
       const key = ValueKey('hand-preview');
-      await tester.pumpWidget(Center(child: RepaintBoundary(
-        key: key,
-        child: CustomPaint(size: const Size(780,540),
-          painter: HandPainter(pose, 1, camera, name == 'vector' ? null : skin,
-              instrument: instrument, rear: rear,
-              zoom: name == 'zoom-in' ? PlayerView.maxZoom
-                  : name == 'angle-wide' ? .5
-                  : name == 'angle-nut' ? .34
-                  : name.startsWith('zoom-') ? PlayerView.minZoom : 1)),
-      )));
-      await expectLater(find.byKey(key),
-          matchesGoldenFile('previews/hand-$name.png'));
+      await tester.pumpWidget(
+        Center(
+          child: RepaintBoundary(
+            key: key,
+            child: CustomPaint(
+              size: const Size(780, 540),
+              painter: HandPainter(
+                pose,
+                1,
+                camera,
+                name == 'vector' ? null : skin,
+                instrument: instrument,
+                rear: rear,
+                zoom: name == 'zoom-in'
+                    ? PlayerView.maxZoom
+                    : name == 'angle-wide'
+                    ? .5
+                    : name == 'angle-nut'
+                    ? .34
+                    : name.startsWith('zoom-')
+                    ? PlayerView.minZoom
+                    : 1,
+              ),
+            ),
+          ),
+        ),
+      );
+      await expectLater(
+        find.byKey(key),
+        matchesGoldenFile('previews/hand-$name.png'),
+      );
     }
     await tester.pumpWidget(const SizedBox());
   });
@@ -110,7 +135,7 @@ void main() {
           await precacheImage(AssetImage('assets/design/$name.png'), context);
         }
       });
-      for (var tab = 0; tab < 4; tab++) {
+      for (final tab in [0, 2, 3]) {
         await tester.tap(find.byKey(ValueKey('nav-$tab')));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
@@ -158,11 +183,18 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         // A fake pump advances the song clock, but image decoding and
         // shader loading need real event-loop turns. Hold the song still.
-        HandPainter hand() => tester.widget<CustomPaint>(
-            find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter;
+        HandPainter hand() =>
+            tester
+                    .widget<CustomPaint>(
+                      find.byKey(const ValueKey('finger-hand')),
+                    )
+                    .painter!
+                as HandPainter;
         for (var attempt = 0; attempt < 150; attempt++) {
           if (hand().instrument != null && hand().shader != null) break;
-          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
           await tester.pump();
         }
         expect(hand().instrument, isNotNull);
@@ -171,8 +203,10 @@ void main() {
           tester.view.physicalSize = size;
           await tester.pump();
           expect(hand().instrument, isNotNull);
-          await expectLater(find.byType(MaterialApp),
-              matchesGoldenFile('previews/portrait-${size.width.round()}.png'));
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile('previews/portrait-${size.width.round()}.png'),
+          );
         }
       }
       await tester.pumpWidget(const SizedBox());

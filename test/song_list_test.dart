@@ -138,19 +138,21 @@ void main() {
     expect(songCount(11), '11 أغنية');
   });
 
-  testWidgets('only sections with songs show, each one row from the right', (
+  testWidgets('available filters and full-width rows follow the RTL design', (
     tester,
   ) async {
     await openSongs(tester);
     for (final empty in ['recent', 'favorites', 'mine']) {
       expect(section(empty), findsNothing, reason: empty);
     }
-    for (final id in ['all', 'genres', 'levels', 'artists']) {
-      await scrollTo(tester, id, 100);
-      expect(section(id), findsOneWidget, reason: id);
-      final row = tester.widget<ListView>(find.byKey(ValueKey('row-$id')));
-      expect(row.scrollDirection, Axis.horizontal, reason: id);
-    }
+    expect(section('all'), findsOneWidget);
+    expect(section('artists'), findsOneWidget);
+    expect(
+      tester
+          .widget<ListView>(find.byKey(const ValueKey('row-artists')))
+          .scrollDirection,
+      Axis.horizontal,
+    );
     // Made from the songs: no jazz, no artist without songs.
     expect(find.byKey(const ValueKey('genres-طرب')), findsOneWidget);
     expect(find.byKey(const ValueKey('genres-كلاسيكي')), findsOneWidget);
@@ -160,15 +162,76 @@ void main() {
     expect(find.byKey(const ValueKey('artists-أم كلثوم')), findsNothing);
     expect(find.text('غير متوفرة بعد', findRichText: true), findsNothing);
     await scrollTo(tester, 'all', -100);
-    // The app reads right to left: the first song is on the right.
+    // Library entries now run vertically with the cover at the right.
     final first = tester.getTopRight(find.byKey(const ValueKey('song-badak')));
     final second = tester.getTopRight(
       find.byKey(const ValueKey('song-lamma-bada')),
     );
-    expect(first.dx, greaterThan(second.dx));
+    expect(first.dx, second.dx);
+    expect(first.dy, lessThan(second.dy));
     expect(first.dx, closeTo(390 - 16, 1));
-    expect(tester.getSize(find.byKey(const ValueKey('song-badak'))).width, 110);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('song-badak'))).width,
+      390 - 32,
+    );
   });
+
+  testWidgets('level, genre and favourite chips filter the song list', (
+    tester,
+  ) async {
+    await openSongs(tester);
+    Future<void> tap(String id) async {
+      final chip = find.byKey(ValueKey(id));
+      await tester.ensureVisible(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('levels-متوسط');
+    expect(find.byKey(const ValueKey('song-lamma-bada')), findsOneWidget);
+    expect(find.byKey(const ValueKey('song-badak')), findsNothing);
+    await tap('genres-طرب');
+    expect(find.byKey(const ValueKey('song-lamma-bada')), findsNothing);
+    await tap('favorite-all-badak');
+    await tap('favorites');
+    expect(find.byKey(const ValueKey('song-badak')), findsOneWidget);
+    expect(find.byKey(const ValueKey('song-bint-shalabiya')), findsNothing);
+    await tap('all');
+    expect(find.byKey(const ValueKey('song-bint-shalabiya')), findsOneWidget);
+  });
+
+  testWidgets(
+    'dashboard shortcuts reach the original tuner, Studio and songs',
+    (tester) async {
+      await tester.pumpWidget(const YallaGuitarApp());
+      await tester.pumpAndSettle();
+      Finder keyed(String id) => find.byKey(ValueKey(id));
+      expect(
+        tester.getCenter(keyed('nav-3')).dx,
+        lessThan(tester.getCenter(keyed('nav-2')).dx),
+      );
+      expect(
+        tester.getCenter(keyed('nav-2')).dx,
+        lessThan(tester.getCenter(keyed('nav-0')).dx),
+      );
+      await tester.tap(keyed('home-tuner'));
+      await tester.pumpAndSettle();
+      expect(keyed('tuner-listen'), findsOneWidget);
+      await tester.tap(find.byTooltip('العودة للرئيسية'));
+      await tester.pumpAndSettle();
+      await tester.tap(keyed('quick-import'));
+      await tester.pumpAndSettle();
+      expect(keyed('add-song-sheet'), findsOneWidget);
+      Navigator.of(tester.element(keyed('add-song-sheet'))).pop();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(keyed('home-songs'));
+      await tester.pumpAndSettle();
+      await tester.tap(keyed('home-songs'));
+      await tester.pumpAndSettle();
+      expect(keyed('song-search'), findsOneWidget);
+    },
+  );
 
   testWidgets('a heading opens the whole section', (tester) async {
     await openSongs(tester);
@@ -232,7 +295,7 @@ void main() {
         tester.getTopRight(find.byKey(const ValueKey('mine-mine-old'))).dx,
       ),
     );
-    await scrollTo(tester, 'genres', 100);
+    await scrollTo(tester, 'all', 100);
     expect(find.byKey(const ValueKey('genres-بوب')), findsOneWidget);
     await scrollTo(tester, 'mine', -100);
     await tester.tap(find.byKey(const ValueKey('remove-mine-new')));
