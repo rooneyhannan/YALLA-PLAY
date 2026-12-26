@@ -65,6 +65,11 @@ class Api(unittest.TestCase):
         # Fetched once, then gone.
         self.assertEqual(self.call("GET", f"/jobs/{body['id']}")[0], 404)
 
+    def test_health_names_the_device(self):
+        self.assertIsNone(self.call("GET", "/health")[1]["device"])
+        with mock.patch.object(fake, "device", "cuda", create=True):
+            self.assertEqual(self.call("GET", "/health")[1]["device"], "cuda")
+
     def test_a_failure_is_told(self):
         status, body, _ = self.call("POST", "/jobs?instruments=voice", b"\0\0" * 16000)
         result = self.wait(body["id"])
