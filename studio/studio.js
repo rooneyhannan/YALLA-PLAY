@@ -3,7 +3,7 @@
 import {
   BACKING_GUITARS, BACKING_RHYTHMS, CHORD_QUALITIES, DEFAULT_BACKING, ROOT_NAMES, appSongIds, backingOf, assignFingers, chartNotes, fingerTab, chordName, chordTones, detectTempo, findMaqam, fromJson,
   hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks,
-  SONG_PAGE, audioUrl, pcm16, songOfVideo, startOf, transcribedNotes, transcriberUrl, videoOf, withSong,
+  SONG_PAGE, audioUrl, pcm16, songOfVideo, startOf, transcribedNotes, TRANSCRIBER, transcriberUrl, videoOf, withSong,
 } from './transcribe.js';
 import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
@@ -788,13 +788,23 @@ function chooseHook(first, fileName) {
 /** Remembers whether the melody is read from the singing voice. */
 const VOICE_CHOICE = 'yalla.studio.voice';
 const PRECISE_CHOICE = 'yalla.studio.precise';
-// „Genau erkennen“ with MuScriptor: offered once there is a transcriber,
-// remembered, the same in the link panel and under the drop zone.
+/** The access code of the Studio's own transcriber, as typed once. */
+const ACCESS_CODE = 'yalla.studio.code';
+/** Whether the transcriber in use wants the code; it is never sent to another one. */
+const wantsCode = () => transcriberUrl(location.search) === TRANSCRIBER;
+// „Genau erkennen“ with MuScriptor: offered where there is a transcriber,
+// remembered, the same in the link panel and under the drop zone. Ticking it
+// asks for the access code once.
 for (const id of ['open-precise', 'yt-precise']) {
   const box = $(id);
   box.closest('label').hidden = !transcriberUrl(location.search);
-  box.checked = localStorage.getItem(PRECISE_CHOICE) !== '0';
+  box.checked = localStorage.getItem(PRECISE_CHOICE) !== '0' && !(wantsCode() && !localStorage.getItem(ACCESS_CODE));
   box.addEventListener('change', () => {
+    if (box.checked && wantsCode() && !localStorage.getItem(ACCESS_CODE)) {
+      const code = prompt('„Genau erkennen“ läuft auf einem Server, der Geld kostet. Bitte den Zugangscode eingeben:')?.trim();
+      if (code) localStorage.setItem(ACCESS_CODE, code);
+      else box.checked = false;
+    }
     localStorage.setItem(PRECISE_CHOICE, box.checked ? '1' : '0');
     for (const other of ['open-precise', 'yt-precise']) $(other).checked = box.checked;
   });
@@ -890,21 +900,28 @@ async function transcribeOnServer(samples) {
   const reason = async (r) => {
     try { return (await r.json()).error || `Der MuScriptor-Server antwortet mit ${r.status}.`; } catch { return `Der MuScriptor-Server antwortet mit ${r.status}.`; }
   };
+  const headers = { 'Content-Type': 'application/octet-stream' };
+  if (wantsCode()) headers['X-Access-Code'] = encodeURIComponent(localStorage.getItem(ACCESS_CODE) ?? '');
   const since = Date.now();
   diagnose(false, 'Erkennung: MuScriptor (Server)');
   try {
     let id = null;
     while (!id) {
-      showProgress(`Sende die Aufnahme an MuScriptor … ${minutes} min (schläft der Server, dauert das beim ersten Mal 1–3 Minuten)`, 0.02);
+      showProgress(`Sende die Aufnahme an MuScriptor … ${minutes} min (schläft der Server, dauert das beim ersten Mal ein paar Minuten)`, 0.02);
       let r = null;
       try {
-        r = await fetch(`${base}/jobs`, { method: 'POST', body, signal: controller.signal, headers: { 'Content-Type': 'application/octet-stream' } });
+        r = await fetch(`${base}/jobs`, { method: 'POST', body, signal: controller.signal, headers });
       } catch { check(); }
       if (r?.ok) { id = (await r.json()).id; break; }
       // Waking or building: it answers without the Studio's permission (a
       // network error here) or with 502–504 until it is up.
+      if (r?.status === 401) {
+        localStorage.removeItem(ACCESS_CODE);
+        for (const box of ['open-precise', 'yt-precise']) $(box).checked = false;
+        throw new Error('Der Zugangscode stimmt nicht. Setze das Häkchen „Genau erkennen“ neu und gib ihn noch einmal ein.');
+      }
       if (r && ![502, 503, 504].includes(r.status)) throw new Error(await reason(r));
-      if (Date.now() - since > 5 * 60_000) throw new Error('Der MuScriptor-Server antwortet nicht. Bitte später noch einmal versuchen.');
+      if (Date.now() - since > 10 * 60_000) throw new Error('Der MuScriptor-Server antwortet nicht. Bitte später noch einmal versuchen.');
       await wait(5000);
     }
     let misses = 0;

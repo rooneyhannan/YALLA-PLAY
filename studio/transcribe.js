@@ -899,9 +899,10 @@ export const AUDIO_SERVER = 'https://yalla-youtube.onrender.com';
 /**
  * The transcriber (transcriber/ in this repository): MuScriptor on a Hugging
  * Face Space, which hears notes much more exactly than Basic Pitch but runs
- * on a server. Empty while there is none; `?transcriber=` names another.
+ * on a server. It costs its owner money, so it takes recordings only with the
+ * access code. `?transcriber=` names another one (one's own computer, no code).
  */
-export const TRANSCRIBER = '';
+export const TRANSCRIBER = 'https://rooneyhannan-azef.hf.space';
 
 /** The transcriber to use: the page's `?transcriber=…`, else TRANSCRIBER; '' for none. */
 export function transcriberUrl(search = '') {

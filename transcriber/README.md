@@ -35,6 +35,8 @@ several times slower, but carries notes held across two pieces over exactly.
    ($0.40 per hour while awake) with *Sleep time* 5 minutes. On processors alone
    ("CPU upgrade") an 83-second reel was not done after 30 minutes.
 4. Space → Settings → Variables and secrets → *New secret* `HF_TOKEN` = the token.
+   A second secret `ACCESS_CODE` = a long password of your own: only who types it
+   into the Studio can send recordings, since the graphics card costs you money.
 5. Space → Files → add the file `Dockerfile` with the content of `transcriber/Dockerfile`.
 6. The Space builds and then answers at
    `https://<user>-yalla-muscriptor.hf.space/health`; `"device": "cuda"` there
