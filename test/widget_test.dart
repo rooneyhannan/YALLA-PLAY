@@ -134,7 +134,7 @@ void main() {
     expect(board.top, lessThan(10));
     expect(board.bottom, closeTo(260, 10));
     expect(tester.getCenter(find.byKey(const ValueKey('game-toggle'))).dx,
-        closeTo(243, 14));
+        closeTo(243, .1));
     expect(tester.getCenter(find.byKey(const ValueKey('hand-zoom'))).dy,
         closeTo(708, 16));
     double progress() => tester.widget<LinearProgressIndicator>(
@@ -172,6 +172,8 @@ void main() {
           home: GameScreen(song: songs.first, chart: demoChart),
         ),
       );
+      await tester.ensureVisible(find.byKey(const ValueKey('game-start-preview')));
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('game-start-preview')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 3100));

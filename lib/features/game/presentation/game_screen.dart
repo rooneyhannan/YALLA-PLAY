@@ -754,7 +754,8 @@ class _GameScreenState extends State<GameScreen>
               minHeight: 1.5, color: const Color(0xffa0c9b8),backgroundColor: Colors.white12,
             )),
           Expanded(child: Padding(padding: EdgeInsets.only(bottom:height*.031),
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly,children: [
+            child: Row(children: [
+              Expanded(child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly,children: [
               Flexible(child: FittedBox(fit: BoxFit.scaleDown,child: _tempo())),
               IconButton(
                 key: const ValueKey('game-restart'),
@@ -762,6 +763,7 @@ class _GameScreenState extends State<GameScreen>
                 onPressed: _restart,
                 icon: const Icon(Icons.skip_previous_rounded, color: Color(0xffd9eee5)),
               ),
+              ])),
               Container(width:diameter,height:diameter,padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(shape: BoxShape.circle,
                   border: Border.all(color: const Color(0xffffe29d),width: 1.5)),
@@ -774,6 +776,7 @@ class _GameScreenState extends State<GameScreen>
                     foregroundColor: _ink),
                   iconSize: diameter*.49,
                   icon: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded))),
+              Expanded(child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly,children: [
               _soundSwitch(
                 key: 'game-backing',
                 on: _backing,
@@ -792,6 +795,7 @@ class _GameScreenState extends State<GameScreen>
                     style: const TextStyle(fontSize: 10, color: Color(0xffd9eee5))),
                 ]),
               ),
+              ])),
             ]))),
         ])));
   }
