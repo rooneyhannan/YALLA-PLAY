@@ -189,9 +189,17 @@ vec3 nickel(float n) {
     +.48*glint(n-.65,.10)+.46*glint(n+.91,.056);
   return vec3(.957,.985,1.04)*s+vec3(.108,.065,.022)*smoothstep(.0,.5,n);
 }
+// At the bass side the fretboard face ends at 212 and the lower
+// binding at 223. Both contours leave the nut on the neck tangent,
+// then ease into the wider shoulder behind the first tuning key.
+float bassEdge(float x) {
+  float run=max(0.0,-x);
+  float heel=46.0-.018*min(run,16.0);
+  return mix(heel,82.0,smoothstep(16.0,89.0,run));
+}
 float crest(vec2 h) {
   float y=abs(h.y);
-  float w=43.0+28.0*smoothstep(0.0,74.0,-h.x);
+  float w=h.y>0.0 ? bassEdge(h.x) : 43.0+28.0*smoothstep(0.0,74.0,-h.x);
   float tip=307.0-10.0*smoothstep(0.0,49.0,y)+5.0*smoothstep(49.0,71.0,y);
   vec2 v=vec2(-h.x-tip,y-w)+8.0;
   return max(h.x-3.0,length(max(v,0.0))+min(0.0,max(v.x,v.y))-8.0);
@@ -220,13 +228,23 @@ vec3 headstock(vec3 c,vec2 h) {
   float side=h.y<0.0 ? -1.0 : 1.0;
   float peg=clamp(floor((-h.x-70.0)/74.0+.5),0.0,2.0);
   float along=h.x+70.0+74.0*peg;
-  float depth=crest(h-vec2(3.0,13.0));
+  float shoulder=smoothstep(0.0,95.0,-h.x);
+  float depth=crest(h-vec2(3.0*shoulder,11.0+2.0*shoulder));
   float edge=crest(h);
   if(abs(along)<26.0 && ax>44.0) {
-    c=machine(c,vec2(along-2.0,abs(h.y-8.5)-peg*1.6));
+    float stemOffset=h.y>0.0 ? 11.0 : 0.0;
+    c=machine(c,vec2(along-2.0,abs(h.y-8.5)-peg*1.6-stemOffset));
   }
   vec3 sides=vec3(.166,.072,.044)+.018*sin(depth*1.63)+.072*glint(depth+2.4,1.5);
   sides*=.67+.40*glint(h.x+90.0,45.0);
+  if(h.y>0.0){
+    // Carry the fretboard's dark lip and maple binding around the
+    // shoulder. Fade to the darker headstock wood along the grain.
+    float lip=h.y-bassEdge(h.x);
+    vec3 maple=mix(vec3(.122,.091,.080),vec3(.55,.41,.29),smoothstep(4.0,6.0,lip));
+    maple+=.15*glint(lip-5.0,1.2);
+    sides=mix(maple,sides,smoothstep(8.0,92.0,-h.x));
+  }
   c=mix(c,sides,fillAt(depth));
   if(edge>1.0) return c;
   float grain=figure(h*vec2(.020,.53))+.55*figure(h*vec2(.016,.095));
@@ -234,7 +252,7 @@ vec3 headstock(vec3 c,vec2 h) {
   vec3 veneer=vec3(.060,.039,.037)+vec3(.055,.032,.024)*grain;
   veneer+=vec3(.058,.071,.091)*light+.042*glint(h.x+.6*h.y+42.0,22.0);
   veneer+=.12*glint(edge+1.15,.84)+.061*glint(h.y+56.0,8.0);
-  veneer=mix(veneer,vec3(.89,.71,.46)*(.64+.37*light),fillAt(abs(edge+4.0)-.83));
+  veneer=mix(veneer,vec3(.89,.71,.46)*(.64+.37*light),fillAt(abs(edge+4.0)-.83)*(h.y>0.0 ? smoothstep(7.0,37.0,-h.x) : 1.0));
   // Mother-of-pearl marquetry on the crown.
   vec2 v=h+vec2(263.0,0.0);
   vec2 leaf=vec2(v.x+.46*ax,ax-.34*v.x);
@@ -472,7 +490,11 @@ vec3 guitar(vec3 bg,vec2 p) {
     c=soundboard(c,q,a,p,m,rowY);
   }
   if(rowY>125.0 && rowY<224.0 && a> -5.0 && a<1089.0){
-    c=mix(c,board(c,vec2(p.x,rowY),m),fillAt(max(-a-3.6,a-1084.0)/m));
+    // At the nut composite each antialiased boundary only once. Using
+    // the already blended head as backdrop would double the lower edge.
+    vec3 under=c;
+    if(a<5.0 && rowY>221.0) under=bg;
+    c=mix(c,board(under,vec2(p.x,rowY),m),fillAt(max(-a-3.6,a-1084.0)/m));
   }
   return c;
 }

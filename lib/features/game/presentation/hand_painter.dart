@@ -728,21 +728,26 @@ class HandPainter extends CustomPainter {
     ]).storage);
     final plate = Path()..moveTo(2,-44)
       ..cubicTo(-32,-44,-43,-71,-76,-71)..lineTo(-283,-71)
-      ..quadraticBezierTo(-304,-71,-304,-52)..lineTo(-304,52)
-      ..quadraticBezierTo(-304,71,-283,71)..lineTo(-76,71)
-      ..cubicTo(-43,71,-32,44,2,44)..close();
+      ..quadraticBezierTo(-304,-71,-304,-52)..lineTo(-304,63)
+      ..quadraticBezierTo(-304,82,-283,82)..lineTo(-89,82)
+      // Meet the bass edge at y=212, then carry the 11-unit side
+      // through the nut to the bottom of the neck at y=223.
+      ..cubicTo(-64.67,82,-40.33,45.71,-16,45.71)
+      ..lineTo(0,46)..lineTo(2,46)..close();
     const brass = Color(0xffdbc091);
     for(final sign in [-1.0,1.0]) {
       for(var i=0;i<3;i++) {
         final u=-70.0-74*i;
-        final key=Offset(u,sign*103+7.5);
+        final key=Offset(u,sign*103+7.5+(sign>0 ? 11.0 : 0.0));
         c.drawLine(Offset(u,sign*49),key,Paint()..strokeWidth=9..color=brass);
         c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(
           center:key,width:sign>0 ? 39 : 35,height:20),const Radius.circular(8)),
           Paint()..color=brass);
       }
     }
-    c.drawPath(plate.shift(const Offset(3,11)),Paint()..color=const Color(0xff29160e));
+    c.drawPath(plate.shift(const Offset(0,11)),Paint()
+      ..shader=ui.Gradient.linear(const Offset(-92,0),const Offset(-8,0),
+        const [Color(0xff29160e),Color(0xff8c694a)]));
     c.drawPath(plate,Paint()..color=ebony);
     for(final sign in [-1.0,1.0]) {
       for(var i=0;i<3;i++) {
@@ -755,6 +760,8 @@ class HandPainter extends CustomPainter {
     c.restore();
     c.drawPath(Path()..addPolygon([board(left,126),board(right,126),
       board(right,223),board(left,223)],true),Paint()..color=const Color(0xff49342f));
+    c.drawPath(Path()..addPolygon([board(left,212),board(right,212),
+      board(right,223),board(left,223)],true),Paint()..color=const Color(0xff8c694a));
     for(var n=0; n<=PlayerView.lastFret; n++) {
       final wire = scene.origin+510-scene.view.wire(n.toDouble());
       c.drawLine(board(wire,126),board(wire,212),Paint()
