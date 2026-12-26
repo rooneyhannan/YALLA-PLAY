@@ -65,14 +65,110 @@ class BoardProjection {
   static double stringDepth(double string) => (5.5 - string) / 6;
 }
 
+const _ink = Color(0xff183c32);
+const _page = Color(0xfff5efdf);
+
+void _pen(Canvas c, String text, Offset at, double size, Color color,
+    {double angle=0, String family='YallaPen'}) {
+  final label=TextPainter(
+    text:TextSpan(text:text,style:TextStyle(
+      fontFamily:family,fontWeight:FontWeight.w700,fontSize:size,
+      height:1,color:color)),
+    textDirection:TextDirection.ltr,
+  )..layout();
+  c.save();
+  c.translate(at.dx,at.dy);
+  c.rotate(angle);
+  label.paint(c, Offset(-label.width/2,-label.height/2));
+  c.restore();
+  label.dispose();
+}
+
+class _Staff {
+  final Size size;
+  _Staff(this.size);
+  double get unit => math.min(1.25,math.min(size.width/420,size.height/245));
+  double get left => 37*unit;
+  double get top => size.height*.37;
+  double get spacing => size.height*.10;
+  double y(double string) => top + spacing*string;
+  double get hit => size.width*.32;
+}
+
+/// Static ink, fibres and a seeded torn edge are isolated from the moving
+/// score so they do not jitter or need to be recorded on each frame.
+class TabPaper extends CustomPainter {
+  const TabPaper();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final staff=_Staff(size), rng=math.Random(7652);
+    final u=staff.unit, w=size.width, h=size.height;
+    final page=Path()..moveTo(0,0)..lineTo(w,0);
+    var edge=0.0, goal=0.0;
+    for (var i=0;i<=w.ceil();i++) {
+      if(i%9==0) goal=8*rng.nextDouble()-4;
+      edge+=(goal-edge)*.28;
+      page.lineTo(w-i,h-(10+edge+2*math.sin(i*.05)+2*rng.nextDouble())*u);
+    }
+    page.close();
+    canvas.drawShadow(page,const Color(0x95010e0a),4,false);
+    canvas.drawPath(page,Paint()..shader=ui.Gradient.linear(Offset.zero,Offset(0,h),
+        const [Color(0xffece4d2),Color(0xfff8f2e5),_page,Color(0xffe6dac1)],
+        const [0,.28,.92,1]));
+    canvas.save();
+    canvas.clipPath(page);
+    final grain=Paint()..strokeWidth=.85..strokeCap=StrokeCap.round;
+    for(final tint in [const Color(0x10573210),const Color(0x66ffffff)]){
+      final flecks=<Offset>[];
+      for(var i=0;i<math.min(8500,w*h*.034);i++){
+        flecks.add(Offset(rng.nextDouble()*w,rng.nextDouble()*h));
+      }
+      canvas.drawPoints(ui.PointMode.points,flecks,grain..color=tint);
+    }
+    canvas.save();
+    canvas.scale(u);
+    canvas.translate(28,30);
+    canvas.rotate(-.27);
+    final pick=Path()..moveTo(-2,14)
+      ..cubicTo(-8,10,-16,-7,-11,-11)
+      ..cubicTo(-6,-15,7,-15,11,-11)
+      ..cubicTo(16,-6,6,12,2,14)..close();
+    canvas.drawPath(pick,Paint()..color=_ink);
+    for(var i=-1;i<=1;i++){
+      canvas.drawLine(Offset(4.0*i,i==0?-8:-4),Offset(4.0*i,i==0?7:2),
+        Paint()..color=_page..strokeWidth=1.7..strokeCap=StrokeCap.round);
+    }
+    canvas.restore();
+    _pen(canvas,'Yalla Guitar',Offset(108*u,28*u),30*u,_ink,angle:-.03);
+    canvas.drawPath(Path()..moveTo(59*u,46*u)..quadraticBezierTo(110*u,38*u,169*u,42*u),
+      Paint()..style=PaintingStyle.stroke..strokeWidth=1.4*u..color=_ink);
+    final graphite=Paint()..color=const Color(0xaf554f42)..style=PaintingStyle.stroke
+      ..strokeWidth=math.max(.65,u);
+    for(var i=0;i<6;i++) {
+      final y=staff.y(i.toDouble());
+      _pen(canvas,'eBGDAE'[i], Offset(21*u,y),19*u,const Color(0xff545346),angle:.035*math.cos(i*2));
+      final line=Path()..moveTo(staff.left,y);
+      for(double x=staff.left+4;x<w+5;x+=4){
+        line.lineTo(x,y+u*(.46*math.sin(x/88+i*3)+.19*rng.nextDouble()));
+      }
+      canvas.drawPath(line,graphite);
+    }
+    canvas.drawLine(Offset(staff.left,staff.top),Offset(staff.left,staff.y(5)),graphite..strokeWidth=1.5*u);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(TabPaper oldDelegate)=>false;
+}
+
 class HighwayPainter extends CustomPainter {
   final List<GameNote> notes;
   final BallPath ball;
   final double currentTick, leadTicks, totalTicks;
 
-  /// Seconds since the screen opened, for the drifting gold dust.
-  final double seconds;
-  final Color background;
+  final double seconds, bpm;
 
   /// Verdict per note while the microphone scores, else null.
   final List<Verdict?>? verdicts;
@@ -90,7 +186,7 @@ class HighwayPainter extends CustomPainter {
     required this.leadTicks,
     required this.totalTicks,
     required this.seconds,
-    required this.background,
+    this.bpm = 80,
     this.beatTicks = 4,
     this.barTicks = 16,
   });
@@ -98,314 +194,70 @@ class HighwayPainter extends CustomPainter {
   /// Ticks of a beat and of a bar, for the lines across the board.
   final double beatTicks, barTicks;
 
-  late double _zoom, _hitU;
-
-  /// Shrinks the ball's jumps on a short board, so they stay on screen.
-  late double _lift;
-  late BoardProjection _board;
-
-  /// Ball and note time t (in ticks) → position along the board.
-  double _u(double t) => _hitU + (t - currentTick) * _zoom;
-
   @override
   void paint(Canvas canvas, Size size) {
-    final narrow = size.width < 600;
-    // Narrow screens pack the notes closer, to see about two seconds ahead.
-    _zoom = size.width < 450
-        ? 26
-        : narrow
-        ? 34
-        : 52;
-    _lift = math.min(1.0, size.height / 520);
-    final hitX = narrow ? size.width * .24 : size.width * .2;
-    _hitU = hitX - size.width / 2;
-    _board = BoardProjection(
-      size.width / 2,
-      size.height * .9,
-      size.height * .42,
-    );
-
-    _sky(canvas, size);
-    _floor(canvas, size);
-    _strings(canvas, size);
-    _hitLine(canvas);
-    _notes(canvas, size);
-    _trail(canvas, size);
-    _ball(canvas);
-    _feedback(canvas);
-  }
-
-  void _sky(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = ui.Gradient.linear(rect.topCenter, rect.bottomCenter, [
-          const Color(0xFF1B1A14),
-          background,
-        ]),
-    );
-    // Gold dust drifting slowly upwards.
-    final random = math.Random(3);
-    final dust = Paint();
-    for (var i = 0; i < 46; i++) {
-      final speed = 6 + random.nextDouble() * 10;
-      final x = random.nextDouble() * size.width;
-      final y =
-          (random.nextDouble() * size.height * .55 - seconds * speed) %
-          (size.height * .55);
-      final twinkle = .5 + .5 * math.sin(seconds * 1.7 + i);
-      dust.color = AppTheme.gold.withValues(
-        alpha: (.08 + .22 * twinkle) * (y / (size.height * .55)),
-      );
-      canvas.drawCircle(
-        Offset(x + math.sin(seconds * .6 + i) * 6, y),
-        1 + random.nextDouble() * 2,
-        dust,
-      );
+    if(size.isEmpty) return;
+    final st=_Staff(size), u=st.unit, hit=st.hit;
+    // Keep even short notes legible at the chart's own tick resolution.
+    final step=math.max(23*u,math.min(145.0,size.width*.27)/beatTicks);
+    double x(double t) => hit+(t-currentTick)*step;
+    final right=size.width;
+    _pen(canvas,'${bpm.round()} BPM',Offset(right-112*u,30*u),14*u,_ink,family:'IBM Plex Sans Arabic');
+    _pen(canvas,'${(barTicks/beatTicks).round()}/4',Offset(right-40*u,30*u),22*u,_ink);
+    canvas.drawLine(Offset(right-75*u,22*u),Offset(right-75*u,38*u),
+      Paint()..strokeWidth=.9..color=const Color(0x80554f42));
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(st.left+1,48*u,right,size.height-17*u));
+    final firstBar=((currentTick-leadTicks-hit/step)/barTicks).floor();
+    final line=Paint()..color=const Color(0x86595043)..strokeWidth=1.1*u;
+    for(var i=math.max(0,firstBar);;i++){
+      final t=leadTicks+i*barTicks;
+      final pen=x(t)-math.min(step*.5,16*u);
+      if(pen>right||t>totalTicks) break;
+      canvas.drawLine(Offset(pen,st.top),Offset(pen+.6,st.y(5)),line);
+      if(i==0) canvas.drawLine(Offset(pen-3*u,st.top),Offset(pen-3*u,st.y(5)),line);
     }
-  }
-
-  void _floor(Canvas canvas, Size size) {
-    // Wide enough that the receding back edge still spans the screen.
-    final half = size.width / 2 / _board.scale(1) + 40;
-    final frontLeft = _board.project(-half, 0);
-    final frontRight = _board.project(half, 0);
-    final backLeft = _board.project(-half, 1);
-    final backRight = _board.project(half, 1);
-    final top = Path()
-      ..moveTo(frontLeft.dx, frontLeft.dy)
-      ..lineTo(frontRight.dx, frontRight.dy)
-      ..lineTo(backRight.dx, backRight.dy)
-      ..lineTo(backLeft.dx, backLeft.dy)
-      ..close();
-    // The board's thickness under its front edge.
-    canvas.drawRect(
-      Rect.fromLTRB(0, frontLeft.dy, size.width, frontLeft.dy + 16),
-      Paint()
-        ..shader = ui.Gradient.linear(
-          Offset(0, frontLeft.dy),
-          Offset(0, frontLeft.dy + 16),
-          [const Color(0xFF2A2A26), const Color(0xFF121212)],
-        ),
-    );
-    canvas.drawPath(
-      top,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          Offset(0, backLeft.dy),
-          Offset(0, frontLeft.dy),
-          [const Color(0xFF161817), const Color(0xFF262A29)],
-        ),
-    );
-    // Back edge glow where the board meets the sky.
-    canvas.drawLine(
-      backLeft,
-      backRight,
-      Paint()
-        ..color = AppTheme.gold.withValues(alpha: .25)
-        ..strokeWidth = 1.2,
-    );
-    // Beat lines run from front to back and lean with the perspective.
-    final firstBeat =
-        ((currentTick - _hitU / _zoom - size.width / _zoom) / beatTicks)
-            .floor() *
-        beatTicks;
-    final tile = Paint()..color = Colors.white.withValues(alpha: .025);
-    for (
-      var t = firstBeat.toDouble();
-      _u(t) * _board.scale(1) < size.width;
-      t += beatTicks
-    ) {
-      if (((t - leadTicks) / beatTicks).round().isEven) {
-        final next = t + beatTicks;
-        canvas.drawPath(
-          Path()
-            ..moveTo(_board.project(_u(t), 0).dx, _board.project(_u(t), 0).dy)
-            ..lineTo(
-              _board.project(_u(next), 0).dx,
-              _board.project(_u(next), 0).dy,
-            )
-            ..lineTo(
-              _board.project(_u(next), 1).dx,
-              _board.project(_u(next), 1).dy,
-            )
-            ..lineTo(_board.project(_u(t), 1).dx, _board.project(_u(t), 1).dy)
-            ..close(),
-          tile,
-        );
+    canvas.drawLine(Offset(hit,st.top-18*u),Offset(hit,st.y(5)+13*u),
+      Paint()..strokeWidth=1.9*u..strokeCap=StrokeCap.round..color=const Color(0xdac3503d));
+    for(var i=0;i<notes.length;i++) {
+      final n=notes[i].note, t=notes[i].absoluteTime+leadTicks;
+      final a=x(t), b=x(t+n.d);
+      if(a>right+18*u)break;
+      if(b<st.left-18*u)continue;
+      final y=st.y(n.s-1.0);
+      final verdict=verdicts?[i];
+      final held=waiting==i, past=t+n.d<=currentTick;
+      final active=held || (t<=currentTick && !past);
+      final tint=verdict==null?const Color(0xff46b399):verdictColor(verdict);
+      final radius=(n.f<10?10:14)*u;
+      // The line retains the duration even when the fret has scrolled off.
+      if(b-a>radius+14*u) {
+        canvas.drawLine(Offset(a+radius,y),Offset(b-9*u,y),
+            Paint()..color=tint.withValues(alpha:past ? .23 : active ? .88 : .38)
+              ..strokeWidth=(active?3:1.9)*u..strokeCap=StrokeCap.round);
       }
-      final bar = (t - leadTicks) % barTicks == 0;
-      canvas.drawLine(
-        _board.project(_u(t), 0),
-        _board.project(_u(t), 1),
-        Paint()
-          ..color = AppTheme.gold.withValues(alpha: bar ? .45 : .12)
-          ..strokeWidth = bar ? 1.6 : 1,
-      );
-    }
-  }
-
-  void _strings(Canvas canvas, Size size) {
-    final half = size.width / 2 / _board.scale(1) + 40;
-    for (var i = 0; i < 6; i++) {
-      final v = BoardProjection.stringDepth(i.toDouble());
-      final left = _board.project(-half, v), right = _board.project(half, v);
-      final width = (1.2 + i * .55) * _board.scale(v) * 1.6;
-      final wound = i >= 3;
-      canvas.drawLine(
-        left + const Offset(0, 2),
-        right + const Offset(0, 2),
-        Paint()
-          ..color = Colors.black54
-          ..strokeWidth = width,
-      );
-      canvas.drawLine(
-        left,
-        right,
-        Paint()
-          ..color = wound ? const Color(0xFFB8925A) : const Color(0xFFD8D8D8)
-          ..strokeWidth = width,
-      );
-      if (wound) {
-        // The winding of the thick strings.
-        final wind = Paint()
-          ..color = const Color(0xFF6E5330)
-          ..strokeWidth = 1;
-        for (var x = left.dx % 4; x < right.dx; x += 4) {
-          canvas.drawLine(
-            Offset(x, left.dy - width / 2),
-            Offset(x + 1.5, left.dy + width / 2),
-            wind,
-          );
+      if(a<st.left-18*u)continue;
+      canvas.drawLine(Offset(a-radius*.8,y),Offset(a+radius*.8,y),
+        Paint()..color=_page..strokeWidth=5*u);
+      if(active || verdict!=null) {
+        final alpha=held ? .43+.14*math.sin(seconds*7) : active ? .46 : .28;
+        final mark=Paint()..color=tint.withValues(alpha:alpha)
+          ..strokeCap=StrokeCap.round..strokeWidth=7*u;
+        for(var j=-1;j<=1;j++){
+          canvas.drawLine(Offset(a-radius-j*u,y+5*u*j),
+              Offset(a+radius+2*u,y+(5*j-1)*u),mark);
         }
       }
-    }
-  }
-
-  void _hitLine(Canvas canvas) {
-    final front = _board.project(_hitU, 0), back = _board.project(_hitU, 1);
-    canvas
-      ..drawLine(
-        front,
-        back,
-        Paint()
-          ..color = AppTheme.gold.withValues(alpha: .35)
-          ..strokeWidth = 10
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-      )
-      ..drawLine(
-        front,
-        back,
-        Paint()
-          ..color = AppTheme.gold.withValues(alpha: .8)
-          ..strokeWidth = 2,
-      );
-  }
-
-  void _notes(Canvas canvas, Size size) {
-    // Back strings first, so nearer notes overlap them.
-    for (var string = 0; string < 6; string++) {
-      for (var i = 0; i < notes.length; i++) {
-        if (notes[i].note.s - 1 != string) continue;
-        _note(canvas, size, notes[i], string, verdicts?[i], i == waiting);
+      _pen(canvas,'${n.f}',Offset(a,y-.5*u),u*(n.f<10?27:23),
+        past&&verdict==null?const Color(0xff918d7e):const Color(0xff202e25),
+        angle:.06*math.sin(i*42));
+      if(verdict==Verdict.perfect){
+        _check(canvas,Offset(a+radius,y-7*u),4*u);
       }
     }
-  }
-
-  void _note(
-    Canvas canvas,
-    Size size,
-    GameNote gameNote,
-    int string,
-    Verdict? verdict,
-    bool waiting,
-  ) {
-    final start = gameNote.absoluteTime + leadTicks;
-    final u0 = _u(start);
-    final u1 = _u(start + gameNote.note.d) - 6;
-    final v = BoardProjection.stringDepth(string.toDouble());
-    final scale = _board.scale(v);
-    final a = _board.project(u0, v), b = _board.project(u1, v);
-    if (b.dx < -40 || a.dx > size.width + 40) return;
-    final height = 36 * scale;
-    final hit = verdict != null && verdict != Verdict.missed;
-    // Judged notes take the color of their verdict; hit ones keep shining
-    // after they pass.
-    final color = verdict == null
-        ? fingerColors[gameNote.finger]
-        : verdictColor(verdict);
-    final past = u1 < _hitU;
-    final playing =
-        hit || waiting || (u0 <= _hitU && _hitU <= u1 + 6 && verdicts == null);
-    final alpha = verdict == Verdict.missed
-        ? .7
-        : past && !hit
-        ? .3
-        : 1.0;
-    final pill = RRect.fromLTRBR(
-      a.dx,
-      a.dy - height / 2,
-      math.max(b.dx, a.dx + height),
-      a.dy + height / 2,
-      Radius.circular(height / 2),
-    );
-    // Shadow on the board below the note.
-    canvas.drawRRect(
-      pill.shift(Offset(0, 5 * scale)),
-      Paint()
-        ..color = Colors.black.withValues(alpha: .45 * alpha)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 4 * scale),
-    );
-    if (playing) {
-      final glow = waiting ? .35 + .35 * math.sin(seconds * 7) : .6;
-      canvas.drawRRect(
-        pill.inflate((waiting ? 7 : 4) * scale),
-        Paint()
-          ..color = (waiting ? Colors.white : color).withValues(alpha: glow)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 12 * scale),
-      );
-    }
-    // Rounded body: light on top, darker towards its lower edge.
-    canvas.drawRRect(
-      pill,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          pill.outerRect.topCenter,
-          pill.outerRect.bottomCenter,
-          [
-            Color.lerp(
-              color,
-              Colors.white,
-              playing ? .45 : .25,
-            )!.withValues(alpha: alpha),
-            color.withValues(alpha: alpha),
-            Color.lerp(color, Colors.black, .35)!.withValues(alpha: alpha),
-          ],
-          [0, .45, 1],
-        ),
-    );
-    if (verdict == Verdict.perfect) {
-      _check(canvas, a + Offset(height / 2, 0), height * .26);
-      return;
-    }
-    final label = TextPainter(
-      text: TextSpan(
-        text: '${gameNote.note.f}',
-        style: TextStyle(
-          color: Colors.white.withValues(alpha: past ? .5 : 1),
-          fontSize: 21 * scale,
-          fontWeight: FontWeight.w700,
-          fontFamily: 'IBM Plex Sans Arabic',
-          shadows: const [Shadow(blurRadius: 3, color: Colors.black45)],
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    label.paint(
-      canvas,
-      Offset(a.dx + height / 2 - label.width / 2, a.dy - label.height / 2),
-    );
+    _ball(canvas,st);
+    canvas.restore();
+    _feedback(canvas,st);
   }
 
   /// A check mark centered on [center], for a note played right.
@@ -425,95 +277,24 @@ class HighwayPainter extends CustomPainter {
     );
   }
 
-  Offset _ballPoint(double t) {
-    final state = ball.at(t);
-    return _board.project(
-      _u(t),
-      BoardProjection.stringDepth(state.string),
-      lift: state.height * _lift + 14,
-    );
-  }
-
-  /// Dotted flight path: where the ball came from and where it will go.
-  void _trail(Canvas canvas, Size size) {
-    final dot = Paint();
-    for (var t = currentTick - 3; t < currentTick + 9; t += .22) {
-      if (t < ball.start || (t - currentTick).abs() < .3) continue;
-      final p = _ballPoint(t);
-      if (p.dx > size.width) break;
-      final ahead = t > currentTick;
-      final fade = ahead
-          ? 1 - (t - currentTick) / 9
-          : 1 - (currentTick - t) / 3;
-      dot.color = (ahead ? Colors.white : AppTheme.gold).withValues(
-        alpha: .55 * fade,
-      );
-      canvas.drawCircle(p, 2.2, dot);
-    }
-  }
-
-  void _ball(Canvas canvas) {
-    final state = ball.at(currentTick);
-    final v = BoardProjection.stringDepth(state.string);
-    final scale = _board.scale(v);
-    final ground = _board.project(_hitU, v);
-    // Shadow shrinks and fades as the ball rises.
-    final rise = (state.height / ball.maxHeight).clamp(0.0, 1.0);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: ground,
-        width: 30 * scale * (1 - .5 * rise),
-        height: 9 * scale * (1 - .5 * rise),
-      ),
-      Paint()
-        ..color = Colors.black.withValues(alpha: .5 * (1 - .6 * rise))
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
-    );
-    // Ring spreading from the note the ball just landed on.
-    final since = state.sinceLanding;
-    if (since != null && since < .9 && state.landed != null) {
-      final finger = notes[state.landed!].finger;
-      canvas.drawCircle(
-        ground,
-        (14 + since * 40) * scale,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3 * scale
-          ..color = fingerColors[finger].withValues(
-            alpha: .7 * (1 - since / .9),
-          ),
-      );
-    }
-    final radius = 16 * scale;
-    final center = _board.project(
-      _hitU,
-      v,
-      lift: state.height * _lift + radius,
-    );
-    // Squashed for a moment when it lands.
-    final squash = since != null && since < .25 ? 1 - since / .25 : 0.0;
-    final ballRect = Rect.fromCenter(
-      center: center + Offset(0, radius * .18 * squash),
-      width: radius * 2 * (1 + .22 * squash),
-      height: radius * 2 * (1 - .18 * squash),
-    );
-    canvas
-      ..drawOval(
-        ballRect.inflate(6),
-        Paint()
-          ..color = AppTheme.gold.withValues(alpha: .45)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
-      )
-      ..drawOval(
-        ballRect,
-        Paint()
-          ..shader = ui.Gradient.radial(
-            ballRect.center - Offset(radius * .35, radius * .4),
-            radius * 1.4,
-            [Colors.white, const Color(0xFFFFF1C4), AppTheme.gold],
-            [0, .45, 1],
-          ),
-      );
+  void _ball(Canvas canvas,_Staff st){
+    final state=ball.at(currentTick);
+    final u=st.unit;
+    final rise=(state.height/ball.maxHeight).clamp(0.0,1.0).toDouble();
+    final y=st.y(state.string), x=st.hit;
+    final center=Offset(x,y-(17+22*rise)*u);
+    canvas.drawOval(Rect.fromCenter(center:Offset(x,y-7*u),width:(13-6*rise)*u,height:4*u),
+      Paint()..color=const Color(0x402b2110)..maskFilter=const MaskFilter.blur(BlurStyle.normal,1.2));
+    final since=state.sinceLanding;
+    final squash=since==null ? 0.0 : math.max(0.0,1-since/.24);
+    final rect=Rect.fromCenter(center:center,width:u*(16+2*squash),height:u*(16-2*squash));
+    canvas.drawOval(rect.shift(Offset(0,2*u)),Paint()..color=const Color(0x554f351b)
+      ..maskFilter=const MaskFilter.blur(BlurStyle.normal,2));
+    canvas.drawOval(rect,Paint()..shader=ui.Gradient.radial(
+        center+Offset(-2.6*u,-3*u),11*u,
+        const [Color(0xfffffbe2),Color(0xffffde81),Color(0xffe7a633),Color(0xff925114)],
+        const [0,.36,.68,1]));
+    canvas.drawCircle(center+Offset(-2.3*u,-3*u),1.6*u,Paint()..color=const Color(0xffffffe9));
   }
 
   static const _verdictText = {
@@ -524,19 +305,19 @@ class HighwayPainter extends CustomPainter {
   };
 
   /// Verdict words rising and fading above the hit line.
-  void _feedback(Canvas canvas) {
+  void _feedback(Canvas canvas,_Staff st) {
     for (final mark in feedback) {
       final age = seconds - mark.shownAt;
       if (age < 0 || age > .9) continue;
-      final v = BoardProjection.stringDepth(mark.string.toDouble());
-      final at = _board.project(_hitU, v, lift: 44 + age * 60);
+      final y=st.y(mark.string.toDouble());
+      final at=Offset(st.hit+34*st.unit,math.max(st.unit*42,y-st.unit*(24+age*38)));
       final color = verdictColor(mark.verdict);
       final text = TextPainter(
         text: TextSpan(
           text: _verdictText[mark.verdict],
           style: TextStyle(
             fontFamily: 'IBM Plex Sans Arabic',
-            fontSize: 22,
+            fontSize: 19*st.unit,
             fontWeight: FontWeight.w700,
             color: color.withValues(alpha: 1 - age / .9),
             shadows: const [Shadow(blurRadius: 6, color: Colors.black)],
@@ -550,7 +331,7 @@ class HighwayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(HighwayPainter old) =>
-      old.currentTick != currentTick ||
+      old.bpm != bpm || old.notes != notes || old.currentTick != currentTick ||
       old.seconds != seconds ||
       old.feedback.length != feedback.length ||
       old.waiting != waiting;
