@@ -1034,6 +1034,7 @@ export function transcribedNotes(notes, { from = 0 } = {}) {
 export function audioUrl(id, { search = '', server = null, site = 'youtube' } = {}) {
   const asked = new URLSearchParams(search ?? '').get('server');
   const base = (server ?? (/^https?:\/\/[^\s]+$/.test(asked ?? '') ? asked : AUDIO_SERVER)).replace(/\/+$/, '');
+  if (site === 'instagram' && id.startsWith('share/')) return `${base}/audio?share=${encodeURIComponent(id.slice(6))}`;
   return `${base}/audio?${site === 'instagram' ? 'ig' : 'v'}=${encodeURIComponent(id)}`;
 }
 
@@ -1119,11 +1120,20 @@ export function instagramId(link) {
   const path = url.pathname.split('/').filter(Boolean);
   const at = path.findIndex((p) => ['reel', 'reels', 'p', 'tv'].includes(p));
   const code = at >= 0 && at <= 1 ? path[at + 1] : null;
+  // The app's share link names no reel: only Instagram knows which it is, and
+  // the helper asks (share/<code>).
+  if (path[0] === 'share') {
+    const shared = path[path.length - 1];
+    return path.length > 1 && /^[A-Za-z0-9_-]{5,64}$/.test(shared) ? `share/${shared}` : null;
+  }
+  if (code === 'audio') return null;
   return code && /^[A-Za-z0-9_-]{5,64}$/.test(code) ? code : null;
 }
 
 /** The video a link names: {site: 'youtube' | 'instagram', id}, or null. */
 export function videoOf(link) {
+  // A link pasted with words around it, as apps share them.
+  link = /https?:\/\/\S+/i.exec(String(link ?? ''))?.[0] ?? link;
   const yt = youtubeId(link);
   if (yt) return { site: 'youtube', id: yt };
   const ig = instagramId(link);

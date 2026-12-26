@@ -2079,10 +2079,12 @@ async function loadVideo(link) {
   Object.assign(yt, { id, site });
   fetchSound();
   $('yt-frame').src = site === 'instagram'
-    ? `https://www.instagram.com/reel/${id}/embed/`
+    // A share link cannot be embedded; its sound comes all the same.
+    ? (id.startsWith('share/') ? 'about:blank' : `https://www.instagram.com/reel/${id}/embed/`)
     : `https://www.youtube-nocookie.com/embed/${id}?playsinline=1&rel=0`;
   $('yt-frame').title = `${SITE[site]}-Video`;
   $('yt-frame').parentElement.classList.toggle('portrait', site === 'instagram');
+  $('yt-frame').parentElement.hidden = id.startsWith('share/');
   $('yt-video').hidden = false;
   $('yt-title').value = $('yt-artist').value = '';
   $('yt-state').textContent = '';
@@ -2111,7 +2113,7 @@ function videoMeta() {
   return {
     title,
     artist: $('yt-artist').value.trim(),
-    id: named !== 'song' ? named : `${yt.site === 'instagram' ? 'ig' : 'yt'}-${(yt.id ?? 'video').toLowerCase().replace(/_/g, '-')}`,
+    id: named !== 'song' ? named : `${yt.site === 'instagram' ? 'ig' : 'yt'}-${(yt.id ?? 'video').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
   };
 }
 

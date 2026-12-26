@@ -2,7 +2,8 @@
 
 The Studio is a static page, and a browser may not fetch a video's sound
 from YouTube or Instagram itself. This small server does, with yt-dlp: GET
-/audio?v=<YouTube video id> or /audio?ig=<Instagram shortcode> downloads the
+/audio?v=<YouTube video id>, /audio?ig=<Instagram shortcode> or /audio?share=<code
+of an instagram.com/share/ link> downloads the
 best audio-only stream (AAC in M4A where there is one, which every browser
 decodes) into a temporary folder, sends it, and deletes it right away.
 Nothing is kept.
@@ -21,6 +22,8 @@ import re
 import shutil
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -49,6 +52,36 @@ class Refused(Exception):
         super().__init__(reason)
         self.status = status
         self.reason = reason
+
+
+def is_instagram(url):
+    parts = urlparse(url)
+    return parts.scheme == "https" and parts.hostname in ("instagram.com", "www.instagram.com")
+
+
+class OnlyInstagram(urllib.request.HTTPRedirectHandler):
+    """Follows a share link within Instagram only."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not is_instagram(newurl):
+            raise urllib.error.URLError("redirected elsewhere")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def shared(code, open_url=None):
+    """The shortcode of the reel that instagram.com/share/<code> leads to."""
+    open_url = open_url or urllib.request.build_opener(OnlyInstagram).open
+    for kind in ("reel/", ""):
+        try:
+            with open_url(f"https://www.instagram.com/share/{kind}{code}", timeout=15) as response:
+                path = urlparse(response.geturl()).path
+        except (urllib.error.URLError, OSError):
+            continue
+        found = re.search(r"/(?:reels?|p|tv)/([A-Za-z0-9_-]{5,64})(?:/|$)", path)
+        if found and not path.startswith("/share/"):
+            return found.group(1)
+    raise Refused(404, "Dieser Teilen-Link führt zu keinem Reel. Öffne das Reel bei Instagram im Browser und "
+                       "kopiere die Adresse mit „instagram.com/reel/…“.")
 
 
 def download(video_id, folder, site="youtube"):
@@ -93,10 +126,11 @@ def download(video_id, folder, site="youtube"):
         text = str(error)
         if site == "instagram":
             lower = text.lower()
-            if "login" in lower or "rate" in lower or "cookies" in lower or "429" in lower or "too many" in lower:
-                raise Refused(503, "Instagram lässt den Server gerade keine Reels holen (zu viele Anfragen oder Anmeldung verlangt). "
-                                   "Bitte später noch einmal versuchen, oder das Reel als Bildschirmaufnahme oder Datei mit "
-                                   "„Stattdessen Video-/Audiodatei öffnen“ laden.")
+            if any(word in lower for word in ("login", "log in", "logged", "rate-limit", "cookies", "429", "too many", "unreachable")):
+                raise Refused(503, "Instagram gibt dem Server dieses Reel nicht. Entweder ist es privat, gelöscht oder nur "
+                                   "angemeldet zu sehen, oder Instagram bremst den Server gerade. Klappt ein anderes Reel, "
+                                   "liegt es an diesem: dann das Video speichern und mit „Stattdessen Video-/Audiodatei "
+                                   "öffnen“ laden.")
             if "not available" in lower or "unavailable" in lower or "private" in lower or "404" in lower:
                 raise Refused(404, "Dieses Reel gibt es nicht oder es ist privat.")
             raise Refused(502, "Instagram hat den Ton nicht herausgegeben: " + text.splitlines()[0][:200])
@@ -117,6 +151,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "YallaYouTube/1"
     # Replaced in tests.
     fetch = staticmethod(download)
+    find = staticmethod(shared)
 
     def cors(self):
         origin = self.headers.get("Origin")
@@ -151,7 +186,11 @@ class Handler(BaseHTTPRequestHandler):
         if origin is not None and origin not in ORIGINS:
             return self.answer(403, {"error": "Nur für Yalla Studio."})
         query = parse_qs(url.query)
-        if "ig" in query:
+        if "share" in query:
+            site, video_id = "share", query["share"][0]
+            if not REEL_CODE.match(video_id):
+                return self.answer(400, {"error": "Das ist kein Instagram-Link."})
+        elif "ig" in query:
             site, video_id = "instagram", query["ig"][0]
             if not REEL_CODE.match(video_id):
                 return self.answer(400, {"error": "Das ist kein Instagram-Reel."})
@@ -164,6 +203,8 @@ class Handler(BaseHTTPRequestHandler):
         folder = tempfile.mkdtemp(prefix="yalla-")
         try:
             try:
+                if site == "share":
+                    site, video_id = "instagram", self.find(video_id)
                 path = self.fetch(video_id, folder, site)
             except Refused as refused:
                 return self.answer(refused.status, {"error": refused.reason})

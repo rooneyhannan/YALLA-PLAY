@@ -1,5 +1,6 @@
 """Tests for the YouTube helper, without YouTube: the download is faked."""
 
+import io
 import json
 import os
 import threading
@@ -84,6 +85,34 @@ class ServerTest(unittest.TestCase):
         status, headers, _ = self.get("/audio?v=dQw4w9WgXcQ", origin="https://evil.example")
         self.assertEqual(status, 403)
         self.assertNotIn("Access-Control-Allow-Origin", headers)
+
+    def test_a_share_link_leads_to_its_reel(self):
+        asked = []
+
+        class Page(io.BytesIO):
+            def __init__(self, url):
+                super().__init__()
+                self.url = url
+
+            def geturl(self):
+                return self.url
+
+        def opened(to):
+            return lambda url, timeout: asked.append(url) or Page(to)
+
+        self.assertEqual(server.shared("BAbc123", opened("https://www.instagram.com/someone/reel/DhYEQEjCvNF/?x=1")), "DhYEQEjCvNF")
+        self.assertEqual(asked, ["https://www.instagram.com/share/reel/BAbc123"])
+        for nowhere in ("https://www.instagram.com/accounts/login/", "https://www.instagram.com/share/reel/BAbc123"):
+            with self.assertRaises(server.Refused):
+                server.shared("BAbc123", opened(nowhere))
+        self.assertFalse(server.is_instagram("https://instagram.com.evil.example/reel/x"))
+        server.Handler.find = staticmethod(lambda code: "DhYEQEjCvNF")
+        try:
+            status, _, body = self.get("/audio?share=BAbc123")
+        finally:
+            server.Handler.find = staticmethod(server.shared)
+        self.assertEqual((status, body), (200, b"reel DhYEQEjCvNF"))
+        self.assertEqual(self.get("/audio?share=../x")[0], 400)
 
     def test_an_instagram_reel(self):
         status, headers, body = self.get("/audio?ig=C9xYz_Ab-12")
