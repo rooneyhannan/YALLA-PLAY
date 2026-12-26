@@ -480,3 +480,12 @@ test('the same note struck twice stays two notes where the music hides every plu
   clear[6].attack = 1;
   assert.deepEqual(pickMelody(clear).map((n) => n.midi), tune.filter((_, i) => i !== 6));
 });
+
+test('the octave struck over a ringing string is the stroke, not its overtone', () => {
+  const n = (start, duration, midi, amplitude) => ({ start, duration, midi, amplitude });
+  // The low string rings on and is heard anew as its octave is struck, louder than it.
+  const heard = [n(0, 0.3, 61, 0.8), n(0.32, 0.3, 61, 0.7), n(0.34, 0.25, 73, 0.48), n(0.64, 0.3, 68, 0.77)];
+  assert.deepEqual(pluckedLine(heard).map((x) => x.midi), [61, 73, 68]);
+  // Struck itself, its octave is only an overtone.
+  assert.deepEqual(pluckedLine([n(0, 0.3, 61, 0.8), n(0.01, 0.2, 73, 0.5), n(0.64, 0.3, 68, 0.77)]).map((x) => x.midi), [61, 68]);
+});
