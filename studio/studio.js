@@ -2032,7 +2032,11 @@ $('yt-form').addEventListener('submit', async (e) => {
     $('yt-mode').focus();
   }
 });
-$('yt-get').addEventListener('click', () => getAudio());
+$('yt-get').addEventListener('click', () => {
+  // A browser known to block the helper needs its window, and opens it only on a click.
+  if (windowNeeded() && !yt.fetching && yt.id && yt.sound?.step === 'wake') soundWindow();
+  else getAudio();
+});
 $('yt-window').addEventListener('click', () => soundWindow());
 window.addEventListener('message', (event) => soundArrived(event));
 // When the server may not fetch the video, the reel saved or screen-recorded
@@ -2138,7 +2142,11 @@ function fetchSound() {
     sound.deliver = (blob) => { done(blob); quit.abort(); };
     soundFrom(audioUrl(id, { search: location.search, site }), {
       signal: quit.signal,
-      say: (step) => { sound.step = step; sound.changed?.(); },
+      say: (step) => {
+        sound.step = step;
+        if (step === 'fetch') windowNeeded(false); // the helper answers this page
+        sound.changed?.();
+      },
     }).then(done, fail);
   }).finally(() => clearTimeout(slow));
   sound.blob.then((blob) => {
@@ -2150,6 +2158,16 @@ function fetchSound() {
     if (yt.sound === sound && !error.final && !sound.stop.signal.aborted) $('yt-other').hidden = false;
   });
   return sound;
+}
+
+/** Whether this browser got its last sound through the helper's window only; [set] remembers it. */
+function windowNeeded(set) {
+  try {
+    if (set !== undefined) set ? localStorage.setItem('yalla-sound-window', '1') : localStorage.removeItem('yalla-sound-window');
+    return localStorage.getItem('yalla-sound-window') === '1';
+  } catch {
+    return false; // storage forbidden
+  }
 }
 
 /**
@@ -2175,6 +2193,8 @@ function soundArrived({ source, origin, data }) {
     $('yt-state').textContent = '';
     return ytError(String(data.error || 'Das Fenster hat keinen Ton gebracht.'));
   }
+  // The page's own way has not even reached the helper by now.
+  windowNeeded(yt.sound?.step !== 'fetch');
   const blob = new Blob([data.sound], { type: String(data.type || 'audio/mp4') });
   if (yt.sound?.id === yt.id && !yt.sound.failed && yt.sound.deliver) yt.sound.deliver(blob);
   else yt.sound = { id: yt.id, stop: new AbortController(), step: 'fetch', failed: false, blob: Promise.resolve(blob) };
