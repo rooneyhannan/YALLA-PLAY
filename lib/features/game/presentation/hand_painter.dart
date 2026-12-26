@@ -662,7 +662,8 @@ class HandPainter extends CustomPainter {
           ..setFloat(k+16,f.pip.dx)..setFloat(k+17,f.pip.dy)
           ..setFloat(k+18,f.dip.dx)..setFloat(k+19,f.dip.dy);
       }
-      skin.setFloat(41, _extended ? 1.0 : 0.0);
+      skin..setFloat(41, _extended ? 1.0 : 0.0)
+        ..setFloat(42, 1.0 / (scale * lens));
       canvas.drawRect(scene.viewport,Paint()..shader=skin);
     }
     final hit = scene.contact;

@@ -13,6 +13,7 @@ uniform vec4 uJ1;
 uniform vec4 uJ2;
 uniform vec4 uJ3;
 uniform float uExtraFrets;
+uniform float uPixel; // player units covered by one logical pixel
 uniform sampler2D uInstrument;
 out vec4 fragColor;
 
@@ -105,6 +106,13 @@ float nutRow(vec2 p,float m) {
   return 166.0+2.0*scaleLength*y/(b+sqrt(max(.0,b*b-4.0*a*saddleRatio*scaleLength*y)));
 }
 
+// Integrate both edges together at overview scale. A thin string can
+// occupy less than one pixel, even through the middle of its highlight.
+float wireCoverage(float d,float radius) {
+  float aa=max(.56,.74*uPixel);
+  return smoothstep(-aa,aa,d+radius)-smoothstep(-aa,aa,d-radius);
+}
+
 // Keep the playable rosewood face and fret markers. The sides, heel and
 // shoulder behind it come from the same render as the head and the body.
 vec3 board(vec3 bg,vec2 p,float m,float a,float rowY) {
@@ -131,7 +139,9 @@ vec3 board(vec3 bg,vec2 p,float m,float a,float rowY) {
     float chrome=.44+.44*exp(-sq((dx-.32)/.91))-.081*dx+.05*sin(.21*y);
     vec3 metal=vec3(.99,1.0,.99)*chrome;
     if(n==0.0) metal=vec3(.83,.756,.64)*(.91+.08*cos(dx*.63));
-    wood=mix(wood,metal,fillAt(abs(dx)-(n==0.0?3.5:1.88)));
+    float farView=smoothstep(1.0,3.2,uPixel);
+    if(n>0.0) metal=mix(metal,vec3(.69,.7,.69),farView);
+    wood=mix(wood,metal,wireCoverage(dx,n==0.0?3.5:1.88));
   }
   float halfWidth=49.6+.0181*a;
   float edge=abs(p.y-167.45-.00205*a)-halfWidth;
@@ -149,7 +159,16 @@ vec3 guitar(vec3 bg,vec2 p) {
   vec2 uv=vec2((axis+492.8344)/2540.9468,
                (p.y-166.0+556.4384-2.918*clamp(axis/scaleLength,0.0,1.0))/1164.8273);
   if(uv.x<0.0 || uv.y<0.0 || uv.x>1.0 || uv.y>1.0) return bg;
-  vec4 sampleColor=texture(uInstrument,uv);
+  vec4 sampleColor;
+  if(uPixel>1.25) {
+    // Filter the small details of the winding posts and string ends too.
+    vec2 h=.25*uPixel*vec2(m/2540.9468,1.0/1164.8273);
+    vec2 j=vec2(h.x,-h.y);
+    sampleColor=.25*(texture(uInstrument,uv-h)+texture(uInstrument,uv+h)
+                   +texture(uInstrument,uv-j)+texture(uInstrument,uv+j));
+  } else {
+    sampleColor=texture(uInstrument,uv);
+  }
   vec3 c=sampleColor.rgb+bg*(1.0-sampleColor.a);
   if(a< -5.0 || axis>1436.0 || abs(p.y-166.0)>84.0) return c;
   if(a<1086.0) c=board(c,p,m,a,rowY);
@@ -166,7 +185,10 @@ vec3 guitar(vec3 bg,vec2 p) {
     *(1.0-smoothstep(960.0+100.0*uExtraFrets,990.0+100.0*uExtraFrets,a));
   c+=uColor*.31*lit;
   vec3 alloy=mix(vec3(1.0,.99,.96),vec3(1.0,.88,.71),smoothstep(2.0,5.0,k));
-  c=mix(c,mix(alloy*silver,uColor*1.17,.84*lit),fillAt(abs(dy)-gauge));
+  float wide=smoothstep(.95,2.7,uPixel);
+  silver=mix(silver,.85,wide);
+  float mask=wireCoverage(dy,max(gauge,.225*uPixel));
+  c=mix(c,mix(alloy*silver,uColor*1.17,.84*lit),mask);
   return mix(base,c,fillAt(max(-a-3.7,axis-1427.9-.16*z)));
 }
 
