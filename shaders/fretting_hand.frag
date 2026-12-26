@@ -126,16 +126,292 @@ vec3 board(vec3 bg,vec2 p) {
   return mix(bg,wood,fillAt(max(126.0-y,y-223.0)));
 }
 
-// Fixed scale coordinates, measured from the nut. The moving camera rescales
-// fret spacing. Keep the soundboard, saddle and tuners in the same space.
+// Fixed scale coordinates, measured from the nut. No screen-space textures:
+// grain, hardware and reflections travel with the instrument.
 float boxRound(vec2 p,vec2 size,float r){
   vec2 q=abs(p)-size+r;
   return length(max(q,0.0))+min(0.0,max(q.x,q.y))-r;
 }
-float bodyEdge(vec2 p){
-  float top=length((p-vec2(1140.0,0.0))*vec2(.975,1.0))-239.0;
-  float bottom=length((p-vec2(1567.0,0.0))*vec2(1.02,.91))-304.0;
-  return softMin(top,bottom,122.0);
+float fleck(vec2 tile) {
+  vec3 v=fract(tile.xyx*vec3(.1031,.1030,.0973));
+  v+=dot(v,v.yzx+33.33);
+  return fract((v.x+v.y)*v.z);
+}
+float figure(vec2 uv) {
+  vec2 cell=floor(uv);
+  vec2 r=fract(uv);
+  r=r*r*(3.0-2.0*r);
+  return mix(mix(fleck(cell),fleck(cell+vec2(1.0,0.0)),r.x),
+             mix(fleck(cell+vec2(0.0,1.0)),fleck(cell+vec2(1.0)),r.x),r.y)-.5;
+}
+float glint(float x,float width) {return exp(-sq(x/width));}
+vec3 shell(vec2 p) {
+  float cloud=figure(p*.17)+.46*figure(p*.43);
+  return vec3(.83,.82,.75)+vec3(.13,.25,.24)*cloud+.073*cos(.34*p.x+.19*p.y+7.0*cloud);
+}
+// Polished nickel picks up a bright softbox, a dark horizon and warm bounce.
+vec3 nickel(float n) {
+  float s=.32+.32*smoothstep(-.86,-.14,n)-.46*smoothstep(-.12,.02,n)
+    +.50*smoothstep(.22,.80,n)+.56*glint(n+.52,.23)
+    +.48*glint(n-.65,.10)+.46*glint(n+.91,.056);
+  return vec3(.957,.985,1.04)*s+vec3(.108,.065,.022)*smoothstep(.0,.5,n);
+}
+float crest(vec2 h) {
+  float y=abs(h.y);
+  float w=43.0+25.0*smoothstep(0.0,74.0,-h.x)+7.0*smoothstep(96.0,302.0,-h.x);
+  float tip=307.0-10.0*smoothstep(0.0,49.0,y)+5.0*smoothstep(49.0,71.0,y);
+  vec2 v=vec2(-h.x-tip,y-w)+8.0;
+  return max(h.x-3.0,length(max(v,0.0))+min(0.0,max(v.x,v.y))-8.0);
+}
+vec3 machine(vec3 c,vec2 key) {
+  float x=key.x, y=key.y;
+  float shaft=boxRound(key-vec2(0.0,78.0),vec2(5.1,26.0),2.0);
+  c=mix(c,nickel(x*.195)*(.71+.26*smoothstep(66.0,91.0,y)),fillAt(shaft));
+  float collar=boxRound(key-vec2(0.0,75.0),vec2(8.7,7.0),1.8);
+  c=mix(c,nickel(x*.115)*(.84+.23*glint(y-80.0,1.1)),fillAt(collar));
+  float bush=boxRound(key-vec2(0.0,92.0),vec2(7.7,3.8),.9);
+  c=mix(c,nickel(x*.13)*(.53+.43*glint(y-93.0,1.35)),fillAt(bush));
+  // Scalloped paddles. The beveled rim and the flat face reflect separately.
+  vec2 v=key-vec2(0.0,109.0);
+  float width=19.8+3.1*smoothstep(-12.0,8.0,v.y);
+  float wing=boxRound(vec2(v.x,v.y+.007*v.x*v.x),vec2(width,14.4),6.2);
+  float lower=boxRound(vec2(v.x,v.y-5.0+.007*v.x*v.x),vec2(width,14.4),6.2);
+  c=mix(c,nickel(v.x*.044)*.76,fillAt(lower));
+  vec3 face=nickel(-.32+.027*v.x+.016*v.y)*.71+vec3(.31,.30,.286);
+  vec3 bevel=nickel(.032*v.x-.054*v.y+.2*sin(wing));
+  c=mix(c,mix(bevel,face,fillAt(wing+3.2))+.21*glint(wing+2.6,.59),fillAt(wing));
+  return c;
+}
+vec3 headstock(vec3 c,vec2 h) {
+  float ax=abs(h.y);
+  float side=h.y<0.0 ? -1.0 : 1.0;
+  float peg=clamp(floor((-h.x-70.0)/74.0+.5),0.0,2.0);
+  float along=h.x+70.0+74.0*peg;
+  float depth=crest(h-vec2(3.0,13.0));
+  float edge=crest(h);
+  if(abs(along)<26.0 && ax>44.0) {
+    c=machine(c,vec2(along-2.0,abs(h.y-8.5)-peg*1.6));
+  }
+  vec3 sides=vec3(.166,.072,.044)+.018*sin(depth*1.63)+.072*glint(depth+2.4,1.5);
+  sides*=.67+.40*glint(h.x+90.0,45.0);
+  c=mix(c,sides,fillAt(depth));
+  if(edge>1.0) return c;
+  float grain=figure(h*vec2(.020,.53))+.55*figure(h*vec2(.016,.095));
+  float light=glint(h.x+1.24*h.y+173.0,91.0);
+  vec3 veneer=vec3(.060,.039,.037)+vec3(.055,.032,.024)*grain;
+  veneer+=vec3(.058,.071,.091)*light+.042*glint(h.x+.6*h.y+42.0,22.0);
+  veneer+=.12*glint(edge+1.15,.84)+.061*glint(h.y+56.0,8.0);
+  veneer=mix(veneer,vec3(.89,.71,.46)*(.64+.37*light),fillAt(abs(edge+4.0)-.83));
+  // Mother-of-pearl marquetry on the crown.
+  vec2 v=h+vec2(263.0,0.0);
+  vec2 leaf=vec2(v.x+.46*ax,ax-.34*v.x);
+  float motif=min(abs(leaf.x)*.71+abs(leaf.y-15.0)*.62-4.9,
+                  abs(v.x)*.51+ax-6.4);
+  motif=min(motif,abs(v.x+18.0)*.84+ax-3.1);
+  veneer=mix(veneer,shell(h),fillAt(motif));
+  // The washer, hex nut and capstan are at different heights.
+  vec2 st=vec2(along,h.y-side*(46.0-peg*1.1+step(h.y,0.0)*2.0));
+  if(abs(st.x)<26.0 && abs(st.y)<32.0) {
+    float washer=length(st);
+    float castRadius=length((st-vec2(5.0,6.0))*vec2(.96,.91));
+    veneer*=1.0-.84*fillAt((castRadius-14.0)*.17);
+    float az=(st.x*.8+st.y*.6)/max(.01,washer);
+    veneer=mix(veneer,nickel(az)*(.62+.43*glint(washer-13.0,.95)),fillAt(washer-14.6));
+    vec2 z=st+vec2(.6,1.85);
+    vec2 a=abs(z);
+    float hex=max(a.y,.8660254*a.x+.5*a.y);
+    float facet=a.y>.8660254*a.x+.5*a.y ? .38*sign(z.y) : .59*sign(z.x)+.20*sign(z.y);
+    vec3 nut=nickel(facet)*(.72+.38*glint(hex-10.2,.7));
+    nut=mix(nut,vec3(.81,.825,.85)-.18*az,fillAt(hex-8.9));
+    veneer=mix(veneer,nut,fillAt(hex-11.2));
+    veneer=mix(veneer,vec3(.081,.069,.059),fillAt(length(z)-7.7));
+    float stem=boxRound(st+vec2(1.7,7.7),vec2(5.9,8.5),4.4);
+    vec3 post=nickel((st.x+1.7)/6.0);
+    veneer=mix(veneer,post,fillAt(stem));
+    float wind=boxRound(st+vec2(1.65,7.2),vec2(7.1,4.0),2.2);
+    vec3 wire=mix(vec3(.99,.78,.49),vec3(.95,.956,.97),step(h.y,0.0));
+    float coil=.67+.31*cos(3.25*st.y+.33*st.x);
+    veneer=mix(veneer,wire*coil*(.55+.65*post),fillAt(wind));
+  }
+  for(int i=0;i<3;i++){
+    float k=float(i);
+    vec2 start=vec2(0.0,side*(34.0-13.6*k));
+    vec2 end=vec2(-71.6-74.0*k,side*(40.0-1.1*k+step(h.y,0.0)*2.0)-8.0);
+    float radius=h.y>0.0 ? 1.28-.18*k : .55+.11*k;
+    float shadow=capsule(h-vec2(1.0,3.4),start,end,1.35,1.75);
+    veneer*=1.0-.68*fillAt(shadow*.55);
+    float line=capsule(h,start,end,radius,radius);
+    vec3 wire=h.y>0.0 ? vec3(.94,.849,.695) : vec3(.932,.947,.972);
+    veneer=mix(veneer,wire*(.83+.24*glint(line+.8,.51)),fillAt(line));
+  }
+  vec2 cap=(st+vec2(2.1,14.1))*vec2(1.0,1.19);
+  float r=length(cap);
+  vec3 crown=nickel(.12*cap.x+.069*cap.y);
+  crown=mix(crown,vec3(.85,.854,.86)-.037*cap.y,fillAt(r-4.1));
+  crown+=.25*glint(r-4.6,.55);
+  veneer=mix(veneer,crown,fillAt(r-5.94));
+  return mix(c,veneer,fillAt(edge));
+}
+
+// Two elliptical bouts connected by a radiused waist. Distances are
+// measured on the top plate, before the tilt towards the player.
+float outline(vec2 q){
+  float upper=length((q-vec2(1053.0,0.0))*vec2(1.10,.938))-285.0;
+  float lower=length((q-vec2(1550.0,0.0))*vec2(1.075,.96))-399.0;
+  float rim=softMin(upper,lower,135.0);
+  // A rounded cutaway on the treble shoulder leaves the upper frets clear.
+  float scoop=length((q-vec2(795.0,-117.0))*vec2(.69,1.0))-78.0;
+  return -softMin(-rim,scoop,27.0);
+}
+vec3 rosewood(vec2 q,float edge,float rear) {
+  float t=clamp(edge/max(1.0,edge-rear),0.0,1.0);
+  float x=q.x-.11*q.y;
+  float curl=sin(.018*x+4.0*t);
+  float g=figure(vec2(x*.011,t*38.0+curl))+.43*figure(vec2(x*.027,t*105.0));
+  float l=.52+.27*sin(x*.016)+.14*sin(x*.041)+.29*t+.30*g;
+  vec3 wall=vec3(.30,.073,.040)*l+vec3(.023,.011,.014);
+  wall+=vec3(.16,.135,.117)*(.21+.79*t)*glint(x+18.0*t-1484.0,39.0);
+  wall+=.082*glint(x-982.0,64.0)+.038*glint(x-1670.0,51.0);
+  wall*=.64+.36*smoothstep(0.0,.22,t);
+  wall=mix(wall,vec3(.61,.49,.32),fillAt(abs(rear+3.0)-1.4));
+  return wall+.058*glint(edge-1.6,.9);
+}
+vec3 spruceTop(vec2 p,float d){
+  // Quarter-sawn, bookmatched halves. Pores, latewood lines and wider
+  // color changes all follow the same slightly wandering grain.
+  float y=abs(p.y);
+  float w=y+.52*sin(.012*p.x+.063*y)+.55*figure(p*vec2(.007,.026));
+  float drift=figure(vec2(.003*p.x,w*.047));
+  float lines=figure(vec2(.012*p.x,.42*w+drift));
+  float fiber=figure(vec2(.035*p.x,w*1.4));
+  float grain=.052*drift+.056*lines+.042*fiber-.043*smoothstep(.22,.53,lines);
+  vec3 wood=vec3(.902,.658,.337)+vec3(.68,1.0,1.02)*grain;
+  wood+=vec3(.028,.044,.061)*sin(.006*p.x-.003*p.y+.7);
+  wood+=.006*sign(p.y)-.055*glint(y,.5);
+  wood-=vec3(.080,.136,.112)*exp(min(d,0.0)*.023);
+  wood+=vec3(.036,.054,.072)*glint(p.x+.62*p.y-1110.0,262.0);
+  return wood;
+}
+vec3 soundhole(vec3 wood,vec2 v,float r) {
+  vec3 line=vec3(.183,.082,.048);
+  float bands=min(abs(r-106.0),abs(r-133.0));
+  wood=mix(wood,line,fillAt(abs(bands-1.65)-.86));
+  wood=mix(wood,line,fillAt(abs(r-119.5)-7.35));
+  wood=mix(wood,vec3(.975,.875,.693),fillAt(abs(r-119.5)-5.73));
+  wood=mix(wood,line,fillAt(abs(r-119.5)-4.25));
+  if(abs(r-119.5)<3.7) {
+    vec3 inlay=shell(v)+vec3(-.092,.014,.032)*sin(.18*v.x+.4*v.y);
+    wood=mix(wood,inlay,fillAt(abs(r-119.5)-2.94));
+  }
+  wood=mix(wood,vec3(.34,.18,.073),fillAt(r-99.0));
+  if(r<99.0) {
+    vec2 back=v-vec2(-7.0,73.0);
+    float inner=length(back);
+    float light=.18+.82*glint(inner,91.0);
+    vec3 inside=vec3(.28,.124,.063)*light+.018*figure(back*vec2(.023,.32));
+    float seam=abs(back.y);
+    inside=mix(inside,vec3(.61,.375,.182)*light,fillAt(seam-8.0));
+    float brace=abs(back.x+54.0);
+    inside*=1.0-.72*glint(brace-9.0,6.0);
+    inside=mix(inside,vec3(.74,.482,.244)*(.35+.60*smoothstep(-60.0,-57.0,back.x))*light,fillAt(brace-7.5));
+    float nearEdge=length(v-vec2(-1.0,9.0));
+    inside*=.35+.65*smoothstep(0.0,38.0,98.0-nearEdge);
+    vec3 cut=vec3(.43,.227,.089)*(.62+.28*glint(r-95.5,1.5));
+    inside=mix(inside,cut,smoothstep(97.0,98.0,nearEdge));
+    wood=mix(wood,inside,fillAt(r-97.0));
+  }
+  return wood+.19*glint(r-99.5,.84);
+}
+float bridgeEdge(vec2 b){
+  float y=abs(b.y);
+  float front=-b.x-29.0+6.0*smoothstep(48.0,141.0,y);
+  float belly=b.x-49.0+34.0*smoothstep(24.0,113.0,y);
+  return -softMin(-max(front,belly),142.0-y,13.0);
+}
+vec3 bridgeWood(vec3 top,vec2 b,float dy){
+  float edge=bridgeEdge(b);
+  float shadow=bridgeEdge(b-vec2(3.0,11.0));
+  top*=1.0-.48*fillAt(shadow*.13)-.28*glint(max(0.0,edge),4.0);
+  if(edge>1.0) return top;
+  float grain=figure(b*vec2(.72,.023))+.54*figure(b*vec2(.121,.013));
+  float wing=smoothstep(66.0,136.0,abs(b.y));
+  vec3 ebony=vec3(.136,.082,.059)+.046*grain;
+  ebony+=.10*glint(abs(b.y)-102.0,24.0)+.036*glint(b.x+17.0,10.0);
+  ebony+=.15*glint(edge+2.1,1.19)*(.65-.34*sign(b.x))-.048*glint(edge,.85);
+  ebony+=.032*wing;
+  float bone=boxRound(vec2(b.x+10.0-.057*b.y,b.y),vec2(4.5,61.0),3.7);
+  ebony*=1.0-.76*fillAt((bone-2.0)*.39);
+  ebony=mix(ebony,vec3(.96,.887,.718)*(.94+.064*glint(b.x+11.5-.057*b.y,1.7)),fillAt(bone));
+  vec2 stud=vec2(b.x-14.0+.0017*b.y*b.y,dy);
+  float pin=length(stud);
+  ebony*=1.0-.85*fillAt((length(stud-vec2(1.7,2.4))-8.2)*.48);
+  vec3 dome=vec3(.971,.872,.691)*(.60+.39*glint(pin,6.6)-.039*stud.y);
+  dome=mix(dome,vec3(.086,.045,.026),fillAt(pin-3.63));
+  dome=mix(dome,vec3(.734,.678,.582),fillAt(pin-1.9));
+  dome+=.34*glint(length(stud+vec2(2.4,3.8)),1.44);
+  ebony=mix(ebony,dome,fillAt(pin-7.28));
+  return mix(top,ebony,fillAt(edge));
+}
+vec3 soundboard(vec3 bg,vec2 q,float a){
+  float d=outline(q);
+  float back=outline(q-vec2(0.0,97.0));
+  vec3 c=bg;
+  if(d> -1.0 && d<101.0){
+    float closest=q.x<980.0 && q.y< -62.0 ? -193.0 : 0.0;
+    float rim=min(back,outline(vec2(q.x,clamp(closest,q.y-97.0,q.y))));
+    c=mix(c,rosewood(q,d,back),fillAt(rim));
+  }
+  if(d>1.0) return c;
+  vec3 top=spruceTop(q,d);
+  float x=q.x;
+  vec2 v=q-vec2(1201.0,0.0);
+  float r=length(v);
+  // Translucent tortoiseshell pickguard laid just outside the rosette.
+  if(v.y< -62.0 && abs(v.x)<212.0) {
+    vec2 u=v-vec2(19.0,-153.0);
+    float blank=length(vec2(u.x*.56,u.y+.0015*u.x*u.x))-(91.0-.12*u.x);
+    float guard=-softMin(-blank,r-139.0,23.0);
+    if(guard<2.0) {
+      float amber=figure(v*.031)+.58*figure(v*.092)+.23*figure(v*.27);
+      vec3 tortoise=mix(vec3(.091,.030,.023),vec3(.46,.104,.032),smoothstep(.0,.68,amber));
+      tortoise+=.068*glint(guard+1.1,.71)+.048*glint(u.x-55.0,38.0);
+      top=mix(top,tortoise,fillAt(guard));
+    }
+  }
+  if(r<139.0) top=soundhole(top,v,r);
+  // Glossy finish and multi-ply binding. Keep the hole free of reflections.
+  float stripe=q.x+.54*q.y+.00062*sq(q.y)-1096.0;
+  float sheen=.048*glint(stripe,132.0)+.086*glint(stripe-54.0,36.0);
+  sheen+=.051*glint(q.x+.34*q.y-1742.0,76.0)*smoothstep(80.0,318.0,q.y);
+  top+=vec3(.79,.90,1.0)*sheen*smoothstep(99.0,103.0,r);
+  top=mix(top,vec3(.177,.084,.049),fillAt(-d-11.2));
+  top=mix(top,vec3(.96,.816,.602),fillAt(abs(d+8.0)-.89));
+  top=mix(top,vec3(.949,.864,.689)*(.92-.00028*q.y),fillAt(-d-5.0));
+  top+=.16*glint(d+2.15,1.16)-.13*glint(d,.72);
+  // Contact shadow cast by the fretboard extension.
+  float y=q.y/1.09;
+  float dist=length(vec2(max(0.0,a-1087.0),max(0.0,abs(y-15.0)-51.0)));
+  top*=1.0-.47*glint(dist,11.0)-.23*glint(dist,2.8);
+  if(x>980.0 && x<1522.0 && abs(y)<162.0){
+    // Exact continuation of the six board rows, fanning out to the saddle.
+    float spread=13.6+5.12*clamp((x-1112.0)/313.0,0.0,1.0);
+    float row=clamp(floor(y/spread+3.0),0.0,5.0);
+    float dy=y-(row-2.5)*spread;
+    vec2 b=vec2(x-1435.0,y);
+    if(x>1380.0) top=bridgeWood(top,b,dy);
+    if(x<1442.7-.0017*y*y){
+      float gauge=.50+.135*row+.24*smoothstep(2.0,5.0,row);
+      float height=1.0-smoothstep(1398.0,1427.0,x);
+      float below=y-1.8-7.2*height;
+      float nearest=clamp(floor(below/spread+3.0),0.0,5.0);
+      top*=1.0-.41*glint(below-(nearest-2.5)*spread,1.2+1.24*height)*smoothstep(98.0,110.0,r);
+      vec3 steel=mix(vec3(.99,.995,1.0),vec3(1.0,.839,.594),smoothstep(1.0,4.0,row));
+      float winding=.075*cos(4.04*x+.87*dy)*smoothstep(1.0,4.0,row);
+      float l=.49+.55*glint(dy+.34*gauge,.69*gauge)-.16*dy/gauge+winding;
+      top=mix(top,steel*l,fillAt(abs(dy)-gauge));
+    }
+  }
+  return mix(c,top,fillAt(d));
 }
 vec3 guitar(vec3 bg,vec2 p) {
   float v=p.y-174.0;
@@ -146,90 +422,21 @@ vec3 guitar(vec3 bg,vec2 p) {
   float m=exp2((1.0-uNeck.y)/12.0);
   float a=1425.38+(x-1425.38)*m;
   float y=p.y-166.0;
-  float face=1425.38+(p.x-uNeck.x-1425.38)*m-.13*y;
-  vec2 q=vec2(face,y);
+  float face=1425.38+(p.x-uNeck.x-1425.38)*m+.06*y;
+  vec2 q=vec2(face,y*1.09);
   vec3 c=bg;
   // Project the head from the nut, with the same cross-neck direction
   // as the frets. Its tip recedes by about five degrees, away from us.
   float nutX=uNeck.x+1425.38*(1.0-1.0/m);
   float shear=.00095*(nutX-260.0)-.23;
   float dx=(p.x-nutX+8.0*shear-shear*y)*m;
-  if(dx<4.0 && dx> -315.0 && abs(y)<162.0) {
+  if(dx<4.0 && dx> -345.0 && abs(y)<162.0) {
     float u=dx/(.965-.085*shear*m);
     vec2 h=vec2(u,y-.085*u)/(1.0+.00021*u);
-    float ax=abs(h.y);
-    float nearSide=smoothstep(-1.0,1.0,h.y);
-    float width=44.0+25.0*smoothstep(0.0,76.0,-h.x)
-                +4.0*smoothstep(185.0,285.0,-h.x);
-    float edge=boxRound(h+vec2(151.0,0.0),vec2(153.0,width),17.0);
-    float side=boxRound(h+vec2(148.0,-11.0),vec2(151.0,width),17.0);
-    // Behind the plate, three tuning machines on each side.
-    float peg=clamp(floor((-h.x-70.0)/74.0+.5),0.0,2.0);
-    float along=h.x+70.0+74.0*peg;
-    float keyY=abs(h.y-7.5);
-    float shaft=boxRound(vec2(along,keyY-78.0),vec2(5.1,24.0),3.0);
-    vec3 alloy=vec3(1.0,.875,.655);
-    float gleam=.49+.47*exp(-sq((along+1.6)/1.9))+.16*cos(.73*along);
-    c=mix(c,alloy*gleam,fillAt(shaft));
-    vec2 key=vec2(along,keyY-103.0)/( .92+.12*nearSide );
-    float button=boxRound(key,vec2(19.0,10.5),8.0);
-    float light=.67+.16*cos(.13*key.x)+.16*cos(.27*key.y)
-                -.012*(h.y<0.0 ? -key.y : key.y);
-    c=mix(c,alloy*(light+.13*exp(-abs(button+2.0))),fillAt(button));
-    c=mix(c,vec3(.17,.088,.058)+.06*exp(-abs(side+2.0)),fillAt(side));
-    float grain=.014*sin(.068*h.x+.84*h.y+.72*sin(.027*h.x))+.024*cos(.157*h.y);
-    vec3 wood=vec3(.247,.129,.087)+grain+.09*exp(-sq((h.y+48.0)/57.0));
-    wood=mix(wood,vec3(.79,.565,.307),.81*fillAt(abs(edge+4.0)-1.4));
-    c=mix(c,wood,fillAt(edge));
-    float emblem=abs(h.x+263.0)*.62+ax;
-    c=mix(c,vec3(.94,.81,.56),fillAt(abs(emblem-13.0)-2.5));
-    float post=length(vec2(along,ax-40.0));
-    c=mix(c,alloy*(.73+.21*sin(.72*post)-.011*along),fillAt(post-11.2));
-    c=mix(c,vec3(.226,.167,.125),fillAt(post-6.8));
-    for(int i=0;i<3;i++){
-      float k=float(i);
-      float line=capsule(vec2(h.x,ax),vec2(0.0,34.0-13.6*k),
-                         vec2(-70.0-74.0*k,37.0),.7+.35*nearSide,1.18);
-      c=mix(c,vec3(.94,.9,.81),fillAt(line));
-    }
-    c=mix(c,alloy*(.82-.048*along),fillAt(post-4.1));
+    c=headstock(c,h);
   }
-  if(face>869.0 && face<1920.0 && abs(y)<405.0) {
-    float d=bodyEdge(q);
-    float back=bodyEdge(q-vec2(6.0,44.0));
-    vec3 rim=vec3(.28,.136,.083)+.062*cos(.021*a)+.022*sin(.72*back);
-    rim+=.09*exp(-abs(back+5.0)*.43);
-    c=mix(c,rim,fillAt(back));
-    if(d<1.0){
-      float g=y+2.7*sin(.014*a+.049*y)+.73*sin(.054*a+.2*y);
-      float grain=.016*cos(.82*g)+.011*cos(2.4*g)+.022*sin(.29*g)+.013*sin(.071*g);
-      vec3 spruce=mix(vec3(.92,.674,.361),vec3(.58,.278,.102),exp(d*.014));
-      spruce+=grain+.048*cos(.008*a-.006*y)-.00018*y;
-      spruce=mix(spruce,vec3(.224,.105,.065),fillAt(abs(d+10.0)-3.2));
-      spruce=mix(spruce,vec3(.993,.87,.65),fillAt(abs(d+4.0)-3.5));
-      float hole=length(q-vec2(1208.0,0.0));
-      vec3 dark=vec3(.16,.086,.055);
-      if(hole<125.0){
-        spruce=mix(spruce,dark,fillAt(abs(hole-109.0)-8.0));
-        spruce=mix(spruce,vec3(.95,.765,.481),fillAt(abs(hole-109.0)-2.4));
-        spruce=mix(spruce,dark,fillAt(abs(hole-94.0)-2.1));
-        spruce=mix(spruce,vec3(.071,.044,.035)+.067*smoothstep(26.0,89.0,hole),
-                   fillAt(hole-87.0));
-      }
-      vec2 b=q-vec2(1435.0,0.0);
-      float bridge=boxRound(b,vec2(35.0-10.0*smoothstep(46.0,106.0,abs(y)),131.0),10.0);
-      spruce=mix(spruce,dark+.035*cos(.36*y)+.07*exp(-abs(bridge)*.27),fillAt(bridge));
-      spruce=mix(spruce,vec3(.96,.904,.765),fillAt(boxRound(b+vec2(10.0,0.0),vec2(4.0,52.0),3.0)));
-      float row=clamp(floor(y/13.6+3.0),0.0,5.0);
-      float dy=y-(row-2.5)*13.6;
-      float pin=length(vec2(face-1448.0,dy));
-      spruce=mix(spruce,vec3(.93,.85,.66),fillAt(pin-4.9));
-      if(face<=1448.0) {
-        spruce*=1.0-.33*exp(-sq((dy-3.5)/2.0));
-        spruce=mix(spruce,vec3(.88,.856,.82),fillAt(abs(dy)-(1.14+.108*row)));
-      }
-      c=mix(c,spruce,fillAt(d));
-    }
+  if(face>750.0 && face<1975.0 && y> -420.0 && y<520.0) {
+    c=soundboard(c,q,a);
   }
   if(p.y>125.0 && p.y<224.0 && a> -5.0 && a<1089.0){
     c=mix(c,board(c,p),fillAt(max(-a-3.6,a-1084.0)/m));
