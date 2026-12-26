@@ -463,9 +463,14 @@ class _GameScreenState extends State<GameScreen>
         child: LayoutBuilder(
           builder: (context, box) {
             final portrait = box.maxHeight > box.maxWidth;
-            final board = ClipRect(
+
+            final stacked = portrait && box.maxHeight >= 480;
+            final board = ClipRRect(
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
               child: Stack(
+                fit: StackFit.expand,
                 children: [
+                  const RepaintBoundary(child: CustomPaint(painter: TabPaper())),
                   Positioned.fill(
                     child: Semantics(
                       label:
@@ -484,7 +489,6 @@ class _GameScreenState extends State<GameScreen>
                                   .toDouble(),
                           totalTicks: _end,
                           seconds: _seconds,
-                          background: _background,
                           verdicts: _listening ? _judge.verdicts : null,
                           feedback: _feedback,
                           waiting: _waited != null ? _judge.firstOpen : null,
@@ -492,43 +496,39 @@ class _GameScreenState extends State<GameScreen>
                       ),
                     ),
                   ),
-                  if (_waited != null && _playing)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 8,
-                      child: _waitingHint(),
-                    ),
+
+                  Align(alignment: Alignment.topCenter,
+                    child: FractionallySizedBox(heightFactor: .235, child: _header())),
                 ],
               ),
             );
+            final guide = Stack(fit: StackFit.expand, children: [
+              _handGuide(stacked),
+              if (_listening)
+                Align(alignment: Alignment.topCenter,
+                  child: FittedBox(fit: BoxFit.scaleDown,child: _scoreBoard())),
+              if (_waited != null && _playing)
+                Positioned(left: 0, right: 0, top: 32, child: _waitingHint()),
+            ]);
             return Stack(
               children: [
-                Column(
-                  children: [
-                    _header(),
-                    // Portrait: the board above the hand; landscape: side by side.
-                    Expanded(
-                      child: portrait
-                          ? Column(
-                              children: [
-                                Expanded(flex: 5, child: board),
-                                Expanded(flex: 4, child: _handGuide()),
-                              ],
-                            )
-                          : Row(
-                              children: [
-                                Expanded(child: board),
-                                SizedBox(
-                                  width: math.min(260, box.maxWidth * .28),
-                                  child: _handGuide(),
-                                ),
-                              ],
-                            ),
-                    ),
+                if (stacked)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6,4,6,0),
+                    child: Column(children: [
+                      SizedBox(height: box.maxHeight * .30, child: board),
+                      Expanded(child: guide),
+                      _portraitControls(box.maxHeight),
+                    ]),
+                  )
+                else
+                  Column(children: [
+                    Expanded(child: Row(children: [
+                      Expanded(child: board),
+                      SizedBox(width: math.min(320,box.maxWidth*.32), child: guide),
+                    ])),
                     _controls(),
-                  ],
-                ),
+                  ]),
                 if (!_started)
                   Center(child: SingleChildScrollView(child: _startCard()))
                 else if (_countdown > 0)
@@ -557,7 +557,7 @@ class _GameScreenState extends State<GameScreen>
 
   /// The fretting hand with the finger for the current note lit, and what
   /// to play in words.
-  Widget _handGuide() {
+  Widget _handGuide(bool stacked) {
     final i = _currentNote;
     final note = i == null ? null : _notes[i];
     final finger = note?.finger ?? 0;
@@ -573,7 +573,7 @@ class _GameScreenState extends State<GameScreen>
       glow = (glow * 30).round() / 30;
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      padding: stacked ? const EdgeInsets.only(bottom: 8) : const EdgeInsets.fromLTRB(12,6,12,4),
       child: Column(
         children: [
           Expanded(
@@ -603,13 +603,14 @@ class _GameScreenState extends State<GameScreen>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: fingerColors[finger],
+                  color: stacked ? const Color(0xffe6f4ea) : fingerColors[finger],
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ),
-          if (_started) _zoomBar(),
+          if (stacked) const SizedBox(height: 12),
+          if (_started) _zoomBar(stacked),
         ],
       ),
     );
@@ -625,7 +626,7 @@ class _GameScreenState extends State<GameScreen>
     }
   }
 
-  Widget _zoomBar() => SizedBox(
+  Widget _zoomBar(bool stacked) => SizedBox(
     height: 40,
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 350),
@@ -660,8 +661,8 @@ class _GameScreenState extends State<GameScreen>
                   min: PlayerView.minZoom,
                   max: PlayerView.maxZoom,
                   value: _displayZoom,
-                  activeColor: AppTheme.gold,
-                  inactiveColor: const Color(0xff425050),
+                  activeColor: const Color(0xffa0c9b8),
+                  inactiveColor: const Color(0xff345a50),
                   semanticFormatterCallback: (v) => '${(100*v).round()}%',
                   onChanged: _zoomTo,
                 ),
@@ -669,7 +670,7 @@ class _GameScreenState extends State<GameScreen>
             ),
           ),
           step(true),
-          if (box.maxWidth >= 158)
+          if (!stacked && box.maxWidth >= 158)
             Tooltip(
               message: 'استعادة الحجم الأصلي',
               child: SizedBox(
@@ -690,56 +691,130 @@ class _GameScreenState extends State<GameScreen>
     ),
   );
 
-  Widget _header() => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 6, 12, 0),
-    child: Column(
-      children: [
-        Row(
-          children: [
-            IconButton(
-              key: const ValueKey('game-back'),
-              tooltip: 'العودة للأغاني',
-              onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.arrow_back_rounded),
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.song.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Text(
-                    widget.song.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: AppTheme.cream),
-                  ),
-                ],
+
+  static const _ink = Color(0xff173b30);
+
+  Widget _header() => LayoutBuilder(builder: (context, constraints) {
+    final u = math.min(1.2, math.min(constraints.maxWidth/475, constraints.maxHeight/60));
+    return Center(child: SizedBox(height: math.max(42,60*u).toDouble(),
+      child: Padding(padding: EdgeInsets.symmetric(horizontal: 10*u),
+        child: Row(children: [
+          IconButton(
+            key: const ValueKey('game-back'),
+            tooltip: 'العودة للأغاني',
+            onPressed: () => Navigator.pop(context),
+            padding: EdgeInsets.zero,
+            icon: Transform.rotate(angle: -.24,
+              child: Container(width: 26*u, height: 28*u,
+                decoration: const BoxDecoration(color: _ink,
+                  borderRadius: BorderRadius.only(topLeft: Radius.circular(14),
+                    topRight: Radius.circular(14),bottomLeft: Radius.circular(22),
+                    bottomRight: Radius.circular(7))),
+                child: Transform.rotate(angle: .24,
+                  child: Icon(Icons.chevron_left_rounded, color: const Color(0xfff6f0df),size: 22*u)))),
+          ),
+          Flexible(fit: FlexFit.tight, child: Align(alignment: Alignment.centerLeft,
+            child: FittedBox(fit: BoxFit.scaleDown,
+              child: Transform.rotate(angle: -.035, child: Text('Yalla Guitar',
+                style: TextStyle(fontFamily: 'YallaPen', fontSize: 30*u, height: 1.15,
+                  color: _ink, fontWeight: FontWeight.w700,
+                  decoration: TextDecoration.underline, decorationColor: _ink,
+                  decorationThickness: 1.3)))))),
+          Tooltip(message: _metronome ? 'إيقاف المترونوم' : 'تشغيل المترونوم',
+            child: TextButton.icon(
+              key: const ValueKey('game-metronome'),
+              onPressed: () {
+                setState(() => _metronome = !_metronome);
+                _resound();
+              },
+              style: TextButton.styleFrom(foregroundColor: _ink,
+                padding: EdgeInsets.symmetric(horizontal: 6*u)),
+              icon: Icon(_metronome ? Icons.music_note_rounded : Icons.music_off_rounded,
+                size: math.max(16.0,20*u)),
+              label: Text('${(widget.chart.bpm*_speed).round()} BPM',
+                style: TextStyle(fontSize: math.max(11.0,14*u), fontWeight: FontWeight.w700)),
+            )),
+          Container(width: 1,height: 18*u,color: const Color(0x50554f42),
+            margin: EdgeInsets.symmetric(horizontal: 12*u)),
+          Text('${widget.chart.beatsPerBar}/4',style: TextStyle(fontFamily:'YallaPen',
+            fontSize: 21*u,fontWeight: FontWeight.w700,color: _ink)),
+          SizedBox(width: 18*u),
+        ]))));
+  });
+
+  Widget _portraitControls(double height) {
+    final diameter = (height * .084).clamp(54.0,76.0).toDouble();
+    return SizedBox(height: height*.16,
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(children: [
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: LinearProgressIndicator(
+              key: const ValueKey('session-progress'),
+              value: (_currentTick/_end).clamp(0,1).toDouble(),
+              minHeight: 1.5, color: const Color(0xffa0c9b8),backgroundColor: Colors.white12,
+            )),
+          Expanded(child: Padding(padding: EdgeInsets.only(bottom:height*.031),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly,children: [
+              Flexible(child: FittedBox(fit: BoxFit.scaleDown,child: _tempo())),
+              IconButton(
+                key: const ValueKey('game-restart'),
+                tooltip: 'إعادة من البداية',
+                onPressed: _restart,
+                icon: const Icon(Icons.skip_previous_rounded, color: Color(0xffd9eee5)),
               ),
-            ),
-            _listening ? _scoreBoard() : _previewChip(),
+              Container(width:diameter,height:diameter,padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xffffe29d),width: 1.5)),
+                child: IconButton.filled(
+                  key: const ValueKey('game-toggle'),
+                  tooltip: _playing ? 'إيقاف مؤقت' : 'متابعة',
+                  onPressed: _toggle,
+                  padding: EdgeInsets.zero,
+                  style: IconButton.styleFrom(backgroundColor: const Color(0xffffd675),
+                    foregroundColor: _ink),
+                  iconSize: diameter*.49,
+                  icon: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded))),
+              _soundSwitch(
+                key: 'game-backing',
+                on: _backing,
+                icon: Icons.music_note_rounded,
+                label: 'المرافقة الموسيقية',
+                onChanged: (on) => _backing = on,
+              ),
+              IconButton(
+                key: const ValueKey('hand-zoom-reset'),
+                tooltip: 'استعادة الحجم الأصلي',
+                onPressed: () => _zoomTo(1),
+                padding: EdgeInsets.zero,
+                icon: Column(mainAxisSize: MainAxisSize.min,children: [
+                  const Icon(Icons.center_focus_strong_rounded,color: Color(0xffd9eee5)),
+                  Text('${(_displayZoom*100).round()}%',
+                    style: const TextStyle(fontSize: 10, color: Color(0xffd9eee5))),
+                ]),
+              ),
+            ]))),
+        ])));
+  }
+
+  Widget _tempo() => DropdownButton<double>(
+          value: _speed,
+          underline: const SizedBox(),
+          items: [
+            for (final speed in [.5, .75, 1.0, 1.25])
+              DropdownMenuItem(
+                value: speed,
+                child: Text(
+                  '$speed×',
+                  style: const TextStyle(color: AppTheme.cream),
+                ),
+              ),
           ],
-        ),
-        Text(
-          !_listening
-              ? 'اعزف مع حركة النغمات • التقييم غير مفعّل'
-              : _practicing
-              ? 'وضع التدريب • ننتظرك عند كل نغمة'
-              : 'وضع العزف • كل نغمة تُقيَّم',
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: AppTheme.cream, fontSize: 11),
-        ),
-      ],
-    ),
-  );
+          onChanged: (speed) {
+            if (speed == null) return;
+            setState(() => _speed = speed);
+            _resound();
+          },
+        );
 
   Widget _controls() => Padding(
     padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
@@ -783,13 +858,6 @@ class _GameScreenState extends State<GameScreen>
           ),
         ),
         _soundSwitch(
-          key: 'game-metronome',
-          on: _metronome,
-          icon: Icons.av_timer_rounded,
-          label: 'المترونوم',
-          onChanged: (on) => _metronome = on,
-        ),
-        _soundSwitch(
           key: 'game-backing',
           on: _backing,
           icon: Icons.music_note_rounded,
@@ -802,25 +870,7 @@ class _GameScreenState extends State<GameScreen>
           onPressed: _restart,
           icon: const Icon(Icons.replay_rounded),
         ),
-        DropdownButton<double>(
-          value: _speed,
-          underline: const SizedBox(),
-          items: [
-            for (final speed in [.5, .75, 1.0, 1.25])
-              DropdownMenuItem(
-                value: speed,
-                child: Text(
-                  '$speed×',
-                  style: const TextStyle(color: AppTheme.cream),
-                ),
-              ),
-          ],
-          onChanged: (speed) {
-            if (speed == null) return;
-            setState(() => _speed = speed);
-            _resound();
-          },
-        ),
+        _tempo(),
       ],
     ),
   );
@@ -880,18 +930,6 @@ class _GameScreenState extends State<GameScreen>
           child: Text(_finished ? 'إعادة العزف' : 'متابعة'),
         ),
       ],
-    ),
-  );
-
-  Widget _previewChip() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-    decoration: BoxDecoration(
-      color: AppTheme.gold.withValues(alpha: .1),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: const Text(
-      'معاينة العزف',
-      style: TextStyle(color: AppTheme.gold, fontSize: 11),
     ),
   );
 
@@ -982,7 +1020,10 @@ class _GameScreenState extends State<GameScreen>
   );
 
   Widget _startCard() => _card([
-    const Icon(Icons.graphic_eq_rounded, size: 40, color: AppTheme.gold),
+    Text(widget.song.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 18, color: AppTheme.gold)),
+    Text(widget.song.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12, color: AppTheme.cream)),
     const SizedBox(height: 10),
     const Text(
       'اعزف مع الكرة',

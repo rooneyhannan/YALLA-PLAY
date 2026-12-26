@@ -150,6 +150,19 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('previews/${device.$1}-game.png'),
       );
+      if (device.$1 == 'mobile') {
+        await tester.tap(find.byKey(const ValueKey('game-start-preview')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 3100));
+        await tester.pump(const Duration(milliseconds: 900));
+        await tester.pump(const Duration(milliseconds: 200));
+        for (final size in [const Size(390, 844), const Size(486, 878)]) {
+          tester.view.physicalSize = size;
+          await tester.pump();
+          await expectLater(find.byType(MaterialApp),
+              matchesGoldenFile('previews/portrait-${size.width.round()}.png'));
+        }
+      }
       await tester.pumpWidget(const SizedBox());
     });
   }
