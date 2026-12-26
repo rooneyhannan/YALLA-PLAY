@@ -98671,7 +98671,7 @@ A.awH.prototype={
 $0(){return this.a.d=0},
 $S:0}
 A.awP.prototype={
-$0(){return A.a5u(this.a,"\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a \u0648\u0627\u0644\u0625\u0646\u062c\u0627\u0632\u0627\u062a \u0633\u062a\u062a\u0648\u0641\u0631 \u0642\u0631\u064a\u0628\u0627\u064b. \u0627\u0633\u062a\u0643\u0634\u0641 \u0627\u0644\u0623\u063a\u0627\u0646\u064a \u0648\u0627\u0628\u062f\u0623 \u0627\u0644\u0639\u0632\u0641 \u0627\u0644\u0622\u0646.\n\n\u0627\u0644\u0625\u0635\u062f\u0627\u0631 2026-12-26.1852","\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a")},
+$0(){return A.a5u(this.a,"\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a \u0648\u0627\u0644\u0625\u0646\u062c\u0627\u0632\u0627\u062a \u0633\u062a\u062a\u0648\u0641\u0631 \u0642\u0631\u064a\u0628\u0627\u064b. \u0627\u0633\u062a\u0643\u0634\u0641 \u0627\u0644\u0623\u063a\u0627\u0646\u064a \u0648\u0627\u0628\u062f\u0623 \u0627\u0644\u0639\u0632\u0641 \u0627\u0644\u0622\u0646.\n\n\u0627\u0644\u0625\u0635\u062f\u0627\u0631 2026-12-26.1923","\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a")},
 $S:0}
 A.AJ.prototype={
 aq(){return new A.a_2()},
@@ -106502,7 +106502,7 @@ B.ahB=new A.bL("\u062a\u062c\u0631\u0628\u0629 \u0627\u0644\u0639\u0632\u0641",n
 B.ahC=new A.bL("\u0625\u0644\u063a\u0627\u0621",null,null,null,null,null,null,null,null)
 B.adg=new A.l(!0,B.q4,null,null,null,null,12,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null)
 B.ajT=new A.aS("tuner-footer",t.O)
-B.ahD=new A.bL("E \xb7 A \xb7 D \xb7 G \xb7 H \xb7 E   \xb7   v2026-12-26.1852",null,B.adg,null,B.i,null,null,null,B.ajT)
+B.ahD=new A.bL("E \xb7 A \xb7 D \xb7 G \xb7 H \xb7 E   \xb7   v2026-12-26.1923",null,B.adg,null,B.i,null,null,null,B.ajT)
 B.afI=new A.l(!0,B.m,null,null,null,null,11,B.mL,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null)
 B.ahF=new A.bL("NEW",null,B.afI,null,null,null,null,null,null)
 B.afB=new A.l(!0,null,null,null,null,null,11,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null)
