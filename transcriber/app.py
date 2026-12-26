@@ -71,10 +71,11 @@ def batch():
 
 
 class MuScriptor:
-    """The model, loaded on first use (a few hundred MB from Hugging Face)."""
+    """The model, loaded once (1.2 GB for medium, from Hugging Face)."""
 
     def __init__(self):
         self.model = None
+        self.device = None  # "cuda", "mps" or "cpu", once loaded
         self.lock = threading.Lock()
 
     def load(self):
@@ -84,8 +85,18 @@ class MuScriptor:
                 from muscriptor.transcription_model import TranscriptionModel
 
                 torch.set_num_threads(cpus())
-                self.model = TranscriptionModel.load_model(os.environ.get("MUSCRIPTOR_MODEL", "medium"))
+                model = TranscriptionModel.load_model(os.environ.get("MUSCRIPTOR_MODEL", "medium"))
+                self.device = model._device.type
+                self.model = model
         return self.model
+
+    def preload(self):
+        """Loads the model while nobody waits yet; a recording tries again if this fails."""
+        try:
+            self.load()
+            print(f"Das Modell ist bereit ({self.device}).", flush=True)
+        except Exception as error:
+            print(f"Das Modell konnte nicht geladen werden: {error}", flush=True)
 
     def __call__(self, samples, instruments, progress):
         """samples: float32 numpy array at 16 kHz. Returns (notes, grid)."""
@@ -212,7 +223,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path in ("/", "/health"):
-            return self.answer(200, {"ok": True, "model": os.environ.get("MUSCRIPTOR_MODEL", "medium"), "threads": cpus()})
+            return self.answer(200, {"ok": True, "model": os.environ.get("MUSCRIPTOR_MODEL", "medium"), "threads": cpus(),
+                                     "device": getattr(self.jobs and self.jobs.transcribe, "device", None)})
         match = re.fullmatch(r"/jobs/([0-9a-f]{32})", path)
         if not match:
             return self.answer(404, {"error": "Unbekannte Adresse."})
@@ -246,7 +258,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    Handler.jobs = Jobs(MuScriptor())
+    model = MuScriptor()
+    Handler.jobs = Jobs(model)
+    threading.Thread(target=model.preload, daemon=True).start()
     port = int(os.environ.get("PORT", "7860"))
     server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     print(f"Der Server läuft: http://localhost:{port}/health - dieses Fenster offen lassen.", flush=True)
