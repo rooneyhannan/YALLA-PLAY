@@ -88,7 +88,7 @@ void main() {
     }
   });
 
-  test('1-3-4 keeps the first pad until 4 lands, with one marker', () {
+  test('1-3-4 lifts 1 over the third finger note without moving 3', () {
     final p = HandPose.sequence([
       for (final k in [1,3,4]) (position: 1, string: 2, finger: k),
     ]);
@@ -105,18 +105,24 @@ void main() {
     final ring = show(p[1]).fingers[2].pad;
     for (final t in [.0,.25,.5,.75,1.0]) {
       final a = show(HandPose.blend(p.first,p[1],t));
-      final b = show(HandPose.blend(p[1],p.last,t));
+      final b = show(p[1].release(t));
       expect(a.fingers.first.pad,index);
       expect(b.fingers[2].pad,ring);
-      if (b.contact == null) expect(b.fingers.first.pad,index);
+      expect(b.contact!.fret,3);
     }
-    const travel = Duration(milliseconds: 140);
-    final total = p.last.withRelease(travel);
-    final arrival = travel.inMicroseconds / total.inMicroseconds;
-    final landed = HandPose.blend(p[1],p.last,arrival);
-    expect(show(landed).contact!.fret,4);
-    expect(show(landed).fingers.first.pad,index);
-    expect(HandPose.blend(p[1],p.last,.85).contactDepth(1),inExclusiveRange(0,1));
+    expect(p[1].release(.25).contactDepth(1),closeTo(.84375,.001));
+    expect(p[1].release(.5).contactDepth(1),closeTo(.5,.001));
+    expect(p[1].release(.75).contactDepth(1),closeTo(.15625,.001));
+    expect(down(p[1].release(1)),[3]);
+    final partial = p[1].release(.65);
+    var depth = partial.contactDepth(1);
+    for(final t in [.1,.3,.5,.75,1.0]) {
+      final pose = HandPose.blend(partial,p.last,t);
+      expect(pose.contactDepth(1), lessThan(depth));
+      expect(pose.contactDepth(3),1);
+      depth = pose.contactDepth(1);
+    }
+    expect(depth,0);
   });
 
   test('same string must sound freely, different strings can overlap', () {
@@ -323,7 +329,7 @@ void main() {
   });
 
   test('zoom keeps the active fret and its marker visible during shifts', () {
-    for (final zoom in [.4,.51,.65,.82,1.0,1.36,1.7]) {
+    for (final zoom in [.2,.25,.3,.35,.4,.51,.65,.82,1.0,1.36,1.7]) {
       for (var fret=1; fret<=24; fret++) {
         for (final finger in {1, math.min(4,fret)}) {
           final position = fret-finger+1;
@@ -345,6 +351,44 @@ void main() {
               }
             }
           }
+        }
+      }
+    }
+  });
+
+  testWidgets('the bundled player view has the calibrated aspect ratio', (tester) async {
+    final image = (await tester.runAsync(loadGuitarView))!;
+    addTearDown(image.dispose);
+    expect(image.width * 7, image.height * 16);
+  });
+
+  test('six straight string runs meet the saddle and all 24 fret contacts', () {
+    for (final zoom in [.2, .5, 1.0, 1.7]) {
+      for (var fret = 1; fret <= 24; fret++) {
+        final finger = math.min(fret, 4);
+        final position = fret - finger + 1;
+        for (var string = 1; string <= 6; string++) {
+          final pose = HandPose.at((
+            position: position, string: string, finger: finger,
+          ));
+          final scene = PlayerView(pose, position.toDouble(), zoom: zoom);
+          final layout = StringLayout(scene);
+          final row = scene.contactY;
+          final start = layout.board(layout.nut, row);
+          final end = PlayerView.tilt(Offset(
+            layout.world(StringLayout.scaleLength), 166 + (string - 3.5) * 24,
+          ));
+          final hit = layout.marker(scene.contact!.point, row);
+          final fraction = (hit.dx - start.dx) / (end.dx - start.dx);
+          expect(fraction, inExclusiveRange(0, 1));
+          expect(hit.dy, closeTo(start.dy + fraction * (end.dy - start.dy), 1e-6));
+          expect(start.dx, closeTo(layout.nut + .1152 * (row - 166), 1e-6));
+          expect(start.dy - .091 * (start.dx - 260),
+              closeTo(166 + (string - 3.5) * 14.94, 1e-6));
+          final index = finger - 1;
+          final pad = layout.finger(scene.fingers[index], string.toDouble(), index);
+          expect((PlayerView.tilt(pad.pad) - hit).distance, lessThan(pad.radius));
+          expect(scene.viewport.contains(hit), isTrue);
         }
       }
     }

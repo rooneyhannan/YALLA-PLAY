@@ -17,7 +17,9 @@ void main() {
       (tester) async {
     final program = await tester.runAsync(() =>
         ui.FragmentProgram.fromAsset('shaders/fretting_hand.frag'));
-    final skin = program!.fragmentShader();
+    final instrument = (await tester.runAsync(loadGuitarView))!;
+    addTearDown(instrument.dispose);
+    final skin = program!.fragmentShader()..setImageSampler(0, instrument);
     addTearDown(skin.dispose);
     final poses = HandPose.sequence([
       for (final k in [1, 3, 1]) (position: 1, finger: k, string: 2),
@@ -36,7 +38,7 @@ void main() {
       ('hold-34', 1.0, overlap.last),
       ('hold-cross', 1.0, cross.last),
       ('hold-down', 1.0, poses.last),
-      ('hold-up', 1.0, HandPose.blend(overlap[1], overlap.last, .45)),
+      ('hold-up', 1.0, overlap[1].release(.5)),
       ('1-1-1', 1.0, poses.first),
       for (var fret = 1; fret <= 5; fret++)
         for (var string = 1; string <= 6; string++)
@@ -59,6 +61,7 @@ void main() {
         key: key,
         child: CustomPaint(size: const Size(780,540),
           painter: HandPainter(pose, 1, camera, name == 'vector' ? null : skin,
+              instrument: instrument,
               zoom: name == 'zoom-in' ? PlayerView.maxZoom
                   : name.startsWith('zoom-') ? PlayerView.minZoom : 1)),
       )));

@@ -66,6 +66,7 @@ flutter:
   shaders:
     - shaders/fretting_hand.frag
   assets:
+    - assets/guitar/player.webp
     - assets/design/
     - assets/songs/
   fonts:
