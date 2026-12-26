@@ -44,91 +44,22 @@ List<HandStop> handStops(Iterable<({int fret, int string, int finger})> tab) {
   return result;
 }
 
-/// Each pad has its own string and physical contact. The four weights
-/// select the fret the relaxed hand fans out from, even during a camera pan.
-typedef _Pad = ({double string, double down, List<double> anchors});
-
+/// Each note has a single settled grip. The fingers and the wrist move
+/// together during the approach, with no second movement after landing.
 class HandPose {
-  final double position;
-  final double string;
-  final List<double> focus;
-  // Only the sounding finger drives the colour, glow and contact marker.
-  final List<double> pressure;
-  final List<_Pad> _pads;
-  final HandPose? _rest;
-  const HandPose._(this.position, this.string, this.focus, this.pressure,
-      this._pads, this._rest);
+  final double position, string;
+  final List<double> focus, pressure;
+  const HandPose._(this.position, this.string, this.focus, this.pressure);
 
-  double contactDepth(int finger) => _pads[finger - 1].down;
+  double contactDepth(int finger) => pressure[finger - 1];
 
-  static List<double> _weights(int finger) =>
-      [for (var k = 1; k <= 4; k++) k == finger ? 1.0 : 0.0];
-
-  factory HandPose.at(HandStop stop) => _grip(stop, null);
-
-  static HandPose _grip(HandStop stop, HandStop? held) {
-    final active = stop.finger;
-    final weights = _weights(active);
-    final first = active == 0 ? held?.finger ?? 0 : active;
-    final other = held?.finger ?? first;
-    _Pad pad(int k) {
-      // Fingers between two planted pads spread across the intervening
-      // frets. Outside the pair, retain the usual relaxed spacing.
-      final pivot = k.clamp(math.min(first, other), math.max(first, other)).toInt();
-      return (
-        string: (held != null && k == held.finger ? held.string : stop.string).toDouble(),
-        down: k == active || k == held?.finger ? 1.0 : 0.0,
-        anchors: pivot == active ? weights : _weights(pivot),
-      );
-    }
-    return HandPose._(stop.position.toDouble(), stop.string.toDouble(),
-        weights, weights, [for (var k = 1; k <= 4; k++) pad(k)],
-        held == null ? null : HandPose.at(stop));
+  factory HandPose.at(HandStop stop) {
+    final weights = [for (var k = 1; k <= 4; k++) k == stop.finger ? 1.0 : 0.0];
+    return HandPose._(stop.position.toDouble(), stop.string.toDouble(), weights, weights);
   }
 
-  static bool _canHold(HandStop a, HandStop b) {
-    if (a.finger == 0 || a.finger == b.finger || a.position != b.position) {
-      return false;
-    }
-    // A higher fret would mute a lower fret or an open note on this string.
-    if (a.string == b.string) return a.finger < b.finger;
-    if (b.finger == 0) return true;
-    final across = (a.string - b.string).abs();
-    final span = (a.finger - b.finger).abs();
-    // Conservative reach limit for this rig, not a rule for scoring.
-    return across < 5 && !(across == 4 && span == 3);
-  }
-
-  static List<HandPose> sequence(Iterable<HandStop> stops) {
-    final poses = <HandPose>[];
-    HandStop? previous;
-    for (final stop in stops) {
-      final keep = previous != null && _canHold(previous, stop) ? previous : null;
-      poses.add(_grip(stop, keep));
-      previous = stop;
-    }
-    return poses;
-  }
-
-  // The sounding stop and its marker stay fixed. Only the previous contact
-  // relaxes, with the surrounding fingers returning to their natural spacing.
-  HandPose release(double progress) {
-    final rest = _rest;
-    if (rest == null || progress <= 0) return this;
-    if (progress >= 1) return rest;
-    final t = progress*progress*(3 - 2*progress);
-    double mix(double a, double b) => a + (b-a)*t;
-    _Pad pad(int i) {
-      final a = _pads[i], b = rest._pads[i];
-      return (
-        string: mix(a.string, b.string),
-        down: mix(a.down, b.down),
-        anchors: [for (var j=0; j<4; j++) mix(a.anchors[j], b.anchors[j])],
-      );
-    }
-    return HandPose._(position,string,focus,pressure,
-        [for (var i=0; i<4; i++) pad(i)],null);
-  }
+  static List<HandPose> sequence(Iterable<HandStop> stops) =>
+      stops.map(HandPose.at).toList();
 
   static HandPose blend(HandPose a, HandPose b, double t) {
     if (t <= 0) return a;
@@ -141,26 +72,10 @@ class HandPose {
           old == 1 && next == 1) return 1;
       return old * math.max(0.0, 1 - 2*u) + next * math.max(0.0, 2*u - 1);
     }
-    _Pad pad(int i) {
-      final from = a._pads[i], to = b._pads[i];
-      final v = u;
-      double lerp(double x, double y) => x + (y - x) * v;
-      final same = a.position == b.position && from.string == to.string;
-      final depth = (from.down < 1 && to.down == 0) ||
-          (same && from.down == 1 && to.down == 1)
-          ? lerp(from.down, to.down)
-          : from.down * math.max(0.0, 1 - 2*v) + to.down * math.max(0.0, 2*v - 1);
-      return (
-        string: lerp(from.string, to.string),
-        down: depth,
-        anchors: [for (var k=0; k<4; k++) lerp(from.anchors[k], to.anchors[k])],
-      );
-    }
     return HandPose._(
       mix(a.position, b.position), mix(a.string, b.string),
       [for (var i = 0; i < 4; i++) mix(a.focus[i], b.focus[i])],
       [for (var i = 0; i < 4; i++) contact(i)],
-      [for (var i = 0; i < 4; i++) pad(i)], null,
     );
   }
 }
@@ -172,8 +87,6 @@ class FrettingHand extends StatefulWidget {
   final bool showHand;
   final double glow;
   final Duration duration;
-  final double releaseProgress;
-  final (HandPose, double)? previous;
   final double zoom;
   const FrettingHand({
     super.key,
@@ -181,8 +94,6 @@ class FrettingHand extends StatefulWidget {
     this.showHand = true,
     required this.glow,
     required this.duration,
-    this.releaseProgress = 0,
-    this.previous,
     this.zoom = 1,
   });
 
@@ -194,26 +105,15 @@ class _FrettingHandState extends State<FrettingHand> with SingleTickerProviderSt
   late final AnimationController _attack;
   late HandPose _from;
 
-  double _releaseFloor = 0;
-
-  HandPose _display(FrettingHand frame) {
-    final target = frame.target.release(frame.releaseProgress);
-    if (_attack.isCompleted) return target;
-    final previous = frame.previous;
-    final progress = previous != null && previous.$1 == _from
-        ? math.max(previous.$2, _releaseFloor) : _releaseFloor;
-    return HandPose.blend(_from.release(progress),target,_attack.value);
-  }
+  HandPose _display(FrettingHand frame) =>
+      HandPose.blend(_from, frame.target, _attack.value);
 
   @override
   void didUpdateWidget(FrettingHand oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.target == widget.target) return;
-    // Keep an uninterrupted release on its own clock. On a seek or an
-    // interrupted attack, resume instead from the displayed joint positions.
-    final continuous = _attack.isCompleted && widget.previous?.$1 == oldWidget.target;
-    _from = continuous ? oldWidget.target : _display(oldWidget);
-    _releaseFloor = continuous ? oldWidget.releaseProgress : 0;
+    // A new note can interrupt a fast shift. Start at the visible pose.
+    _from = _display(oldWidget);
     _attack.duration = widget.duration;
     if (widget.duration == Duration.zero || MediaQuery.disableAnimationsOf(context)) {
       _attack.value = 1;
@@ -460,8 +360,7 @@ class PlayerView {
   const PlayerView._(this.view, this.origin, this.palmX, this.string,
       this.contactY, this.fingers, this.zoom, this.eye);
 
-  // Measure from the little finger's own knuckle so a held bass note
-  // stays extended even when another finger takes over the melody.
+  // Measure the visible extension from the little finger’s own knuckle.
   Offset get pinkyBase => baseOfPinky(fingers[3].pip);
   static Offset baseOfPinky(Offset joint) {
     // Reveal the base from string 4, tapering the extra reach to zero
@@ -552,17 +451,16 @@ class PlayerView {
     final digits = <PlayerDigit>[];
 
     for (var i=0; i<4; i++) {
-      final target = pose._pads[i];
-      final padY = row(target.string);
-      final reach = target.string - 1;
+      final padY = y;
+      final reach = pose.string - 1;
       final chain = rig.fingers[i];
       final r = const [23.3,23.5,22.0,17.1][i];
       final clearance = 16 + 9*pose.focus[3]*(61-HandRig._posture(pose.string).tip)/51;
       final relaxed = ((chain.pad.z-.79*chain.radius)/clearance).clamp(0.0,1.0).toDouble();
-      final lift = math.min(relaxed, 1 - target.down);
+      final lift = math.min(relaxed, 1 - pose.pressure[i]);
       final hover = const [-5.0,0.0,-12.0,-46.0][i]-3-3.1*reach;
       final py = padY - .48*r + lift*hover;
-      final px = screenX(center(target.anchors)-spacing[i],padY,perspective(zoom)) - padInset[i];
+      final px = screenX(x-spacing[i],padY,perspective(zoom)) - padInset[i];
       // Keep the projected links independent of the string and the zoom.
       // Retain the middle and little finger as the two length references.
       final scale = const [.94,1.0,.95,.74][i];
@@ -619,13 +517,40 @@ class StringLayout {
   Offset marker(Offset point, double row) =>
       point.translate(0, shift(point.dx, row));
 
-  // Translate each digit as one unit. Held and sounding fingertips may
-  // be on different strings, even while the next finger approaches.
+  // Move all three joints of each digit together with the string plane.
   PlayerDigit finger(PlayerDigit digit, double string, int index) {
     final x = digit.pad.dx + PlayerView.padInset[index];
     final delta = Offset(0, shift(x, PlayerView.row(string)));
     return (pad: digit.pad + delta, pip: digit.pip + delta,
         dip: digit.dip + delta, radius: digit.radius, pressure: digit.pressure);
+  }
+}
+
+/// Transform the entire rig once, including both shader passes, the
+/// acoustic model and the contact dot. The baked neck already slopes .091.
+class GuitarCamera {
+  final double angle, scale;
+  final Offset eye;
+  const GuitarCamera._(this.angle, this.scale, this.eye);
+
+  factory GuitarCamera(PlayerView scene, Size size) {
+    final t = (-math.log(scene.zoom) / math.log(5)).clamp(0.0,1.0).toDouble();
+    final turn = t*t*(3-2*t);
+    final angle = turn * (math.pi/4 - math.atan(.091));
+    final unit = math.min(size.width/520, size.height/360);
+    // Bounds of the visible wood and hardware after rotation, in rig units.
+    final fit = .94 * math.min(size.width/1800, size.height/1905);
+    final wide = ((t-.55)/.45).clamp(0.0,1.0).toDouble();
+    final ease = wide*wide*(3-2*wide);
+    final eye = Offset.lerp(scene.eye, const Offset(889,285), ease)!;
+    final scale = scene.zoom * (unit + (fit / PlayerView.minZoom - unit)*ease);
+    return GuitarCamera._(angle, scale, eye);
+  }
+
+  Offset project(Offset point,Size size) {
+    final p=(point-eye)*scale;
+    final c=math.cos(angle), s=math.sin(angle);
+    return size.center(Offset.zero)+Offset(c*p.dx-s*p.dy,s*p.dx+c*p.dy);
   }
 }
 
@@ -642,7 +567,7 @@ class HandPainter extends CustomPainter {
       {this.zoom=1, this.instrument, this.rear, this.showHand=true});
 
   // The model has 20 physical frets. Keep any higher notes playable,
-  // including the previous finger while a two-note hold is released.
+  // including a finger travelling back from the highest positions.
   bool get _extended {
     for (var i = 0; i < 4; i++) {
       if (pose.position + i > 20 &&
@@ -651,29 +576,29 @@ class HandPainter extends CustomPainter {
     return false;
   }
 
-  static const _frame = Rect.fromLTWH(0, 0, 520, 360);
   // Longitudinal rig coordinates, before turning to the player's side.
   static double stringY(double s) => 173 - (s - 1) * 21;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final scale = math.min(size.width / _frame.width, size.height / _frame.height);
-    canvas.save();
-    canvas.translate((size.width-_frame.width*scale)/2,
-        (size.height-_frame.height*scale)/2);
-    canvas.scale(scale);
-    canvas.clipRRect(RRect.fromRectAndRadius(_frame,const Radius.circular(16)));
     final scene = PlayerView(pose,follow,zoom:zoom);
+    final camera = GuitarCamera(scene,size);
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.drawRect(Offset.zero & size,Paint()..shader=ui.Gradient.radial(
+        Offset(size.width*.45,size.height*.43),size.longestSide*.76,
+        const [Color(0xff1b4a3c),Color(0xff0e342b),Color(0xff092920)]));
     final layout = StringLayout(scene);
     final fingers = [
       for (var i = 0; i < 4; i++)
-        layout.finger(scene.fingers[i], pose._pads[i].string, i),
+        layout.finger(scene.fingers[i], pose.string, i),
     ];
     final lens = scene.zoom;
-    canvas.translate(260,180);
-    canvas.scale(lens);
-    canvas.translate(-scene.eye.dx,-scene.eye.dy);
+    canvas.translate(size.width/2,size.height/2);
+    canvas.rotate(camera.angle);
+    canvas.scale(camera.scale);
+    canvas.translate(-camera.eye.dx,-camera.eye.dy);
     final active = pose.pressure.indexWhere((p)=>p>0);
     final tint = fingerColors[active+1];
     final skin = shader;
@@ -681,7 +606,6 @@ class HandPainter extends CustomPainter {
     final image = instrument;
     if (image == null) {
       // Never show a detached fingerboard while the asset is decoding.
-      canvas.drawRect(scene.viewport, Paint()..color=const Color(0xff202d3b));
       canvas.restore();
       return;
     }
@@ -699,7 +623,7 @@ class HandPainter extends CustomPainter {
           ..setFloat(k+18,f.dip.dx)..setFloat(k+19,f.dip.dy);
       }
       skin..setFloat(41, _extended ? 1.0 : 0.0)
-        ..setFloat(42, 1.0 / (scale * lens))
+        ..setFloat(42, 1.0 / camera.scale)
         ..setFloat(43, layer)
         ..setFloat(44, layout.depth);
     }
@@ -707,8 +631,6 @@ class HandPainter extends CustomPainter {
     if (skin == null || back == null) {
       _vector(canvas,scene,tint,layout,fingers,image);
     } else {
-      canvas.drawRect(scene.viewport, Paint()..shader=ui.Gradient.radial(
-        const Offset(233,148), 405, const [Color(0xff313e4a),Color(0xff171e28)]));
       final x = scene.palmX;
       // Limit shader work to the hand and the narrow strip of strings.
       Rect tiltedBounds(double left, double top, double right, double bottom) =>
@@ -733,8 +655,12 @@ class HandPainter extends CustomPainter {
     final hit = showHand ? scene.contact : null;
     for (final label in scene.labels) {
       if (label.fret > 20 && !_extended) continue;
-      _number(canvas, layout.marker(label.center, 223), label.fret,
-          label.fret == hit?.fret, lens);
+      final center = layout.marker(label.center, 223);
+      canvas.save();
+      canvas.translate(center.dx,center.dy);
+      canvas.rotate(-camera.angle);
+      _number(canvas, Offset.zero, label.fret, label.fret == hit?.fret, lens);
+      canvas.restore();
     }
     if (hit != null) {
       final mark = math.max(1.0, .8/lens);
@@ -815,7 +741,6 @@ class HandPainter extends CustomPainter {
     final world = layout.world;
     final left = layout.nut;
     final right = world(_extended ? 1084.0 : 985.0);
-    c.drawRect(scene.viewport,Paint()..color=const Color(0xff202d3b));
     void link(Offset a,Offset b,double r,Color color) {
       final v = b-a;
       final normal = Offset(-v.dy,v.dx)*(r/math.max(.1,v.distance));
