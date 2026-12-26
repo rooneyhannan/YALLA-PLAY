@@ -16,10 +16,12 @@ void main() {
   testWidgets('Export the hand during a position shift', skip: !capture,
       (tester) async {
     final program = await tester.runAsync(() =>
-        ui.FragmentProgram.fromAsset('shaders/fretting_hand.frag'));
+        ui.FragmentProgram.fromAsset('shaders/guitar_layers.frag'));
     final instrument = (await tester.runAsync(loadGuitarView))!;
     addTearDown(instrument.dispose);
-    final skin = program!.fragmentShader()..setImageSampler(0, instrument);
+    final skin = program!.fragmentShader();
+    final rear = program.fragmentShader();
+    addTearDown(rear.dispose);
     addTearDown(skin.dispose);
     final poses = HandPose.sequence([
       for (final k in [1, 3, 1]) (position: 1, finger: k, string: 2),
@@ -61,7 +63,7 @@ void main() {
         key: key,
         child: CustomPaint(size: const Size(780,540),
           painter: HandPainter(pose, 1, camera, name == 'vector' ? null : skin,
-              instrument: instrument,
+              instrument: instrument, rear: rear,
               zoom: name == 'zoom-in' ? PlayerView.maxZoom
                   : name.startsWith('zoom-') ? PlayerView.minZoom : 1)),
       )));

@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/core/models/song.dart';
@@ -28,6 +30,7 @@ void main() {
     await tester.pump();
     HandPainter hand() => tester.widget<CustomPaint>(
         find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter;
+    final mountedHand = tester.state(find.byType(FrettingHand));
     expect(hand().zoom, PlayerView.minZoom);
     await tester.pump(const Duration(milliseconds: 3100));
     expect(hand().zoom,1);
@@ -45,6 +48,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 120));
     expect(hand().pose.string,2);
     expect(hand().zoom,lessThan(1));
+    tester.widget<Slider>(find.byKey(const ValueKey('hand-zoom')))
+        .onChanged!(PlayerView.minZoom);
+    await tester.pump();
+    expect(hand().zoom, PlayerView.minZoom);
+    expect(tester.state(find.byType(FrettingHand)), same(mountedHand));
     await tester.tap(find.byKey(const ValueKey('hand-zoom-reset')));
     await tester.pump();
     expect(hand().zoom,1);
@@ -64,7 +72,55 @@ void main() {
     await tester.pump(const Duration(milliseconds: 130));
     expect(hand().pose.contactDepth(1),0);
     expect(hand().pose.contactDepth(2),1);
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.state(find.byType(FrettingHand)), same(mountedHand));
+    expect(hand().showHand, isFalse);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('head and body survive returning to overview during playback',
+      (tester) async {
+    final instrument = (await tester.runAsync(loadGuitarView))!;
+    addTearDown(instrument.dispose);
+    final program = (await tester.runAsync(() =>
+        ui.FragmentProgram.fromAsset('shaders/guitar_layers.frag')))!;
+    final rear = program.fragmentShader(), front = program.fragmentShader();
+    addTearDown(rear.dispose);
+    addTearDown(front.dispose);
+    // Render a close-up and reuse both shaders after a position shift.
+    for (final (zoom, fret, vector) in [
+      (1.0, 3, false), (.2, 12, false), (.2, 19, true),
+    ]) {
+      final pose = HandPose.at((position: fret, string: 4, finger: 1));
+      final recorder = ui.PictureRecorder();
+      HandPainter(pose, 1, fret.toDouble(), vector ? null : front,
+          rear: rear, instrument: instrument, zoom: zoom)
+          .paint(Canvas(recorder), const Size(390, 270));
+      final picture = recorder.endRecording();
+      final pixels = (await tester.runAsync(() async {
+        final image = await picture.toImage(390, 270);
+        try {
+          return await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        } finally {
+          image.dispose();
+        }
+      }))!;
+      picture.dispose();
+      if (zoom == 1) continue;
+      // The stage is blue-grey. Count warm wood outside the playable neck.
+      int wood(int x0, int y0, int w, int h) {
+        var count = 0;
+        for (var y = y0; y < y0 + h; y++) {
+          for (var x = x0; x < x0 + w; x++) {
+            final offset = (y * 390 + x) * 4;
+            if (pixels.getUint8(offset) > pixels.getUint8(offset + 2) + 35) count++;
+          }
+        }
+        return count;
+      }
+      expect(wood(28,110,46,22), greaterThan(150), reason: 'headstock');
+      expect(wood(310,125,35,48), greaterThan(900), reason: 'body');
+    }
   });
 
   testWidgets('the hand settles before the beat and keeps fast notes visible',

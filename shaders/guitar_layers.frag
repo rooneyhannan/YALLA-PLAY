@@ -14,7 +14,7 @@ uniform vec4 uJ2;
 uniform vec4 uJ3;
 uniform float uExtraFrets;
 uniform float uPixel; // player units covered by one logical pixel
-uniform sampler2D uInstrument;
+uniform float uRear; // 1 for the palm behind the image, 0 for strings and fingertips
 out vec4 fragColor;
 
 float sq(float a) { return a*a; }
@@ -37,7 +37,7 @@ float palmDist(vec2 q) {
   float thenar=length(vec2(.653*w.x,w.y-.22*w.x))-38.5;
   return softMin(softMin(wrist,heel,33.0),thenar,23.0);
 }
-vec3 handBehind(vec3 bg,vec2 p) {
+vec4 handBehind(vec4 bg,vec2 p) {
   vec2 q=p-vec2(uPalm.x,1.8*(uPalm.y-3.0));
   if(q.y<115.0) return bg;
   float d=palmDist(q);
@@ -66,9 +66,9 @@ vec3 handBehind(vec3 bg,vec2 p) {
   l+=smoothstep(281.0,341.0,q.y)*(.053*exp(-sq((arm-24.0)/18.0))
        -.034*exp(-sq((arm+5.0)/11.0)));
   vec3 skin=vec3(.95,.982,1.048)*l+vec3(.126)*exp(-abs(d)*.53);
-  return mix(bg,skin,fillAt(d)*(1.0-smoothstep(359.0,530.0,q.y)));
+  return mix(bg,vec4(skin,1.0),fillAt(d)*(1.0-smoothstep(359.0,530.0,q.y)));
 }
-vec3 root(vec3 bg, vec2 p,vec4 f,vec4 j) {
+vec4 root(vec4 bg, vec2 p,vec4 f,vec4 j) {
   vec2 a=j.xy, b=vec2(mix(f.x-19.0,uPalm.x,.035),156.0);
   float d=capsule(p,a,b,f.z*.975,f.z*1.16);
   float t=clamp((p.y-a.y)/max(1.0,b.y-a.y),0.0,1.0);
@@ -76,7 +76,7 @@ vec3 root(vec3 bg, vec2 p,vec4 f,vec4 j) {
   float l=.441+.068*t-.078*x+.066*sq(x)-.129*exp(-abs(p.y-126.0)/11.0);
   l+=.085*exp(-sq((t-.58-.12*x)/.125)-sq((x+.25)/.66));
   vec3 c=vec3(.98,.98,1.05)*l+.08*exp(-abs(d)*.55);
-  return mix(bg,c,fillAt(d));
+  return mix(bg,vec4(c,1.0),fillAt(d));
 }
 
 // Orthographic player view of the supplied OBJ, rendered with its five
@@ -115,7 +115,7 @@ float wireCoverage(float d,float radius) {
 
 // Keep the playable rosewood face and fret markers. The sides, heel and
 // shoulder behind it come from the same render as the head and the body.
-vec3 board(vec3 bg,vec2 p,float m,float a,float rowY) {
+vec4 board(vec4 bg,vec2 p,float m,float a,float rowY) {
   float y=rowY;
   float x=a/m;
   float f=-12.0*log2(max(.01,1.0-a/scaleLength));
@@ -147,29 +147,18 @@ vec3 board(vec3 bg,vec2 p,float m,float a,float rowY) {
   float edge=abs(p.y-167.45-.00205*a)-halfWidth;
   float boardEnd=mix(985.0-.001*sq(p.y-166.0),1084.0,uExtraFrets);
   float face=fillAt(max(edge,max(-a-3.6,a-boardEnd)/m));
-  return mix(bg,wood,face);
+  return mix(bg,vec4(wood,1.0),face);
 }
-vec3 guitar(vec3 bg,vec2 p) {
+// Premultiplied black over a translucent layer darkens the canvas below.
+vec4 darkenLayer(vec4 color,float amount) {
+  return mix(vec4(0.0,0.0,0.0,1.0),color,clamp(amount,0.0,1.0));
+}
+vec4 guitar(vec4 bg,vec2 p) {
   float m=exp2((1.0-uNeck.y)/12.0);
   float rowY=nutRow(p,m);
   float axis=(p.x-nutPosition(m))*m;
   float a=axis-slope*(rowY-166.0)*m;
-  // 164 by 71.75 model units. Anchor the nut and counter the small
-  // difference in height between the nut and saddle along the scale.
-  vec2 uv=vec2((axis+492.8344)/2540.9468,
-               (p.y-166.0+556.4384-2.918*clamp(axis/scaleLength,0.0,1.0))/1164.8273);
-  if(uv.x<0.0 || uv.y<0.0 || uv.x>1.0 || uv.y>1.0) return bg;
-  vec4 sampleColor;
-  if(uPixel>1.25) {
-    // Filter the small details of the winding posts and string ends too.
-    vec2 h=.25*uPixel*vec2(m/2540.9468,1.0/1164.8273);
-    vec2 j=vec2(h.x,-h.y);
-    sampleColor=.25*(texture(uInstrument,uv-h)+texture(uInstrument,uv+h)
-                   +texture(uInstrument,uv-j)+texture(uInstrument,uv+j));
-  } else {
-    sampleColor=texture(uInstrument,uv);
-  }
-  vec3 c=sampleColor.rgb+bg*(1.0-sampleColor.a);
+  vec4 c=bg;
   if(a< -5.0 || axis>1436.0 || abs(p.y-166.0)>84.0) return c;
   if(a<1086.0) c=board(c,p,m,a,rowY);
   float k=clamp(floor((rowY-132.0)/13.6+.5),0.0,5.0);
@@ -177,22 +166,22 @@ vec3 guitar(vec3 bg,vec2 p) {
   float dy=p.y-166.0-z*mix(nutRatio,saddleRatio,runAt(p.x,z,m));
   float gauge=.36+.12*k+.36*smoothstep(2.0,5.0,k);
   float height=2.0+4.0*smoothstep(980.0,1040.0,a)*(1.0-smoothstep(1380.0,1425.0,axis));
-  vec3 base=c;
-  c*=1.0-.46*exp(-sq((dy-height)/(1.1+gauge)));
+  vec4 base=c;
+  c=darkenLayer(c,1.0-.46*exp(-sq((dy-height)/(1.1+gauge))));
   float silver=.48+.39*exp(-sq((dy+.35*gauge)/(.66*gauge)))-.15*dy/gauge;
   silver+=.08*sin(4.05*a+.91*dy)*smoothstep(2.0,4.0,k);
   float lit=(.67+.33*uNeck.w)*exp(-sq((rowY-uNeck.z)/3.3))
     *(1.0-smoothstep(960.0+100.0*uExtraFrets,990.0+100.0*uExtraFrets,a));
-  c+=uColor*.31*lit;
+  c.rgb+=uColor*.31*lit;
   vec3 alloy=mix(vec3(1.0,.99,.96),vec3(1.0,.88,.71),smoothstep(2.0,5.0,k));
   float wide=smoothstep(.95,2.7,uPixel);
   silver=mix(silver,.85,wide);
   float mask=wireCoverage(dy,max(gauge,.225*uPixel));
-  c=mix(c,mix(alloy*silver,uColor*1.17,.84*lit),mask);
+  c=mix(c,vec4(mix(alloy*silver,uColor*1.17,.84*lit),1.0),mask);
   return mix(base,c,fillAt(max(-a-3.7,axis-1427.9-.16*z)));
 }
 
-vec3 thumb(vec3 bg,vec2 p) {
+vec4 thumb(vec4 bg,vec2 p) {
   vec2 q=p-vec2(uPalm.x-92.0,230.0+1.6*(uPalm.y-3.0));
   // Shallow slope at the pad, steeper at the joint. The narrow end
   // projects beyond the thenar mound without changing the palm outline.
@@ -210,7 +199,7 @@ vec3 thumb(vec3 bg,vec2 p) {
   float crease=t.x+.018*sq(t.y-3.0)-9.0;
   bright+=.035*sin(.73*crease)*exp(-sq(crease/5.2)-sq((t.y-6.0)/9.0));
   bright+=.158*exp(-abs(d)*.31)+.063*exp(-sq((t.x-25.0)/6.7));
-  return mix(bg,vec3(.975,.983,1.055)*bright,mask);
+  return mix(bg,vec4(vec3(.975,.983,1.055)*bright,1.0),mask);
 }
 // Tangent frame of a curved finger. The bend is distributed over a soft
 // arc around the distal joint. Profile and lighting use the same local
@@ -242,12 +231,12 @@ float shade(vec2 p,vec4 f,vec4 j) {
   float nearPad=length((p-f.xy-vec2(-1.0,6.0))/vec2(f.z,.8*f.z));
   return 1.0-.44*exp(-max(0.0,d)*.11)-.39*f.w*exp(-sq(nearPad*.98));
 }
-vec3 finger(vec3 bg,vec2 p,vec4 f,vec4 j) {
+vec4 finger(vec4 bg,vec2 p,vec4 f,vec4 j) {
   float r=f.z;
   if(p.y<j.y-r-19.0 || p.y>f.y+r+16.0 || abs(p.x-f.x)>r+62.0) return bg;
   vec3 form=profile(p,f,j);
   float d=form.x;
-  if(d>.6) return bg+uColor*.165*f.w*exp(-.225*d);
+  if(d>.6) return mix(bg,vec4(uColor,1.0),.165*f.w*exp(-.225*d));
   float x=clamp(form.y,-1.0,1.0), h=form.z;
   vec2 a=normalize(j.zw-j.xy), b=normalize(f.xy-j.zw);
   float joint=dot(p-j.xy,normalize(a+b))/r;
@@ -293,7 +282,7 @@ vec3 finger(vec3 bg,vec2 p,vec4 f,vec4 j) {
   float fade=f.w*(.031+.865*smoothstep(-2.11,.20,h));
   skin=mix(skin,skin*.595+uColor*.598,fade);
   skin+=uColor*.30*exp(-abs(d)*.57)*f.w;
-  return mix(bg,skin,fillAt(d));
+  return mix(bg,vec4(skin,1.0),fillAt(d));
 }
 // Only the little finger rolls its proximal link over the far edge.
 // Track its own PIP, including while held on a previous bass note.
@@ -302,7 +291,7 @@ vec2 pinkyBase() {
   float extra=.25*max(0.0,149.0-uJ3.y);
   return uJ3.xy - vec2(.42,1.36)*max(0.0,uJ3.y-123.0+extra);
 }
-vec3 pinkyReach(vec3 bg,vec2 p) {
+vec4 pinkyReach(vec4 bg,vec2 p) {
   vec2 a=pinkyBase(), b=uJ3.xy;
   if (b.y<=a.y || p.y>b.y+1.0) return bg;
   float r=uF3.z;
@@ -315,34 +304,37 @@ vec3 pinkyReach(vec3 bg,vec2 p) {
   vec3 skin=vec3(.964,.983,1.04)*l;
   float shadow=1.0-.33*exp(-max(0.0,d)*.13)*smoothstep(125.0,132.0,p.y)
                     *smoothstep(0.0,8.0,b.y-p.y);
-  return mix(bg*shadow,skin,fillAt(d));
+  return mix(darkenLayer(bg,shadow),vec4(skin,1.0),fillAt(d));
 }
 void main() {
   vec2 pos=FlutterFragCoord().xy;
   vec2 p=vec2(pos.x,pos.y-.091*(pos.x-260.0));
-  vec2 uv=(pos-vec2(233.0,148.0))/vec2(309.0,252.0);
-  vec3 col=mix(vec3(.092,.119,.155),vec3(.192,.245,.292),exp(-dot(uv,uv)*1.48));
-  vec3 emptyScene=col;
-  col=handBehind(col,p);
-  if(p.y<127.0){
-    // The metacarpals join the four proximal links behind the neck.
-    float bridge=capsule(p,vec2(uF0.x-9.0,145.0),vec2(uF3.x-12.0,149.0),31.0,32.0);
-    float rear=.42+.05*cos((p.x-uPalm.x)*.12)-.08*smoothstep(104.0,126.0,p.y);
-    col=mix(col,vec3(.98,.995,1.08)*(rear+.19*exp(-abs(bridge)*.67)),fillAt(bridge));
-    col=root(col,p,uF3,vec4(pinkyBase(),uJ3.zw));
-    col=root(col,p,uF2,uJ2);
-    col=root(col,p,uF1,uJ1);
-    col=root(col,p,uF0,uJ0);
+  // Flutter draws the instrument between these two transparent passes.
+  vec4 col=vec4(0.0);
+  if(uRear>.5) {
+    col=handBehind(col,p);
+    if(p.y<127.0){
+      // The metacarpals join the four proximal links behind the neck.
+      float bridge=capsule(p,vec2(uF0.x-9.0,145.0),vec2(uF3.x-12.0,149.0),31.0,32.0);
+      float rear=.42+.05*cos((p.x-uPalm.x)*.12)-.08*smoothstep(104.0,126.0,p.y);
+      col=mix(col,vec4(vec3(.98,.995,1.08)*(rear+.19*exp(-abs(bridge)*.67)),1.0),fillAt(bridge));
+      col=root(col,p,uF3,vec4(pinkyBase(),uJ3.zw));
+      col=root(col,p,uF2,uJ2);
+      col=root(col,p,uF1,uJ1);
+      col=root(col,p,uF0,uJ0);
+    }
+    fragColor=col*.85;
+    return;
   }
-  vec3 clean=guitar(emptyScene,p);
-  // Behind the neck the palm is occluded. In front, blend the completed
-  // skin once, so overlapping fingers do not accumulate opacity.
-  vec3 rear=col;
+  vec4 clean=guitar(col,p);
   col=clean;
-  if (distance(clean,emptyScene)<.00001) col=rear;
+  if(uPalm.y<0.0 || abs(p.x-uPalm.x)>310.0 || p.y< -130.0 || p.y>385.0) {
+    fragColor=vec4(clamp(clean.rgb,vec3(0.0),vec3(clean.a)),clean.a);
+    return;
+  }
   float rowY=nutRow(p,exp2((1.0-uNeck.y)/12.0));
   if(rowY>125.0 && rowY<224.0) {
-    col*=shade(p,uF0,uJ0)*shade(p,uF1,uJ1)*shade(p,uF2,uJ2)*shade(p,uF3,uJ3);
+    col=darkenLayer(col,shade(p,uF0,uJ0)*shade(p,uF1,uJ1)*shade(p,uF2,uJ2)*shade(p,uF3,uJ3));
   }
   if(rowY>190.0) col=thumb(col,vec2(p.x,rowY));
   col=pinkyReach(col,p);
@@ -355,5 +347,5 @@ void main() {
   col=finger(col,p,uF1,uJ1);
   col=finger(col,p,uF0,uJ0);
   col=mix(col,clean,.15);
-  fragColor=vec4(clamp(col,0.0,1.0),1.0);
+  fragColor=vec4(clamp(col.rgb,vec3(0.0),vec3(col.a)),col.a);
 }

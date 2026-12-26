@@ -64,7 +64,7 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   shaders:
-    - shaders/fretting_hand.frag
+    - shaders/guitar_layers.frag
   assets:
     - assets/guitar/player.webp
     - assets/design/
