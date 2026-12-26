@@ -12,32 +12,31 @@ const SPAN = 4;
 const HIGHEST = 19;
 const positions = (midi) => anywhere(midi, HIGHEST);
 
-/** The least {rise} of a string struck again, in dB. */
-const STRUCK_AGAIN = 2;
+/** A pitch rising less than this, in dB, was not struck; a clear stroke rises by [CLEAR]. */
+const STRUCK_AGAIN = 2, CLEAR = 5;
 
 /**
- * Without the strings that only ring on beside a stroke, heard as struck with
- * it: their note before lasts on instead. A stroke in which nothing rises
+ * Without what only rings while another string is struck: a pitch that does
+ * not rise beside a stroke, or within 0.17 s of a clear one, and the octave
+ * below a note, stirred by it, that rises far less. The same pitch before it
+ * lasts on instead. A stroke in which nothing rises, far from any other,
  * stays: it is mostly the same grip struck again softly.
  */
 function withoutRinging(notes) {
   const before = (n) => notes.filter((o) => o.midi === n.midi && o.start < n.start && n.start < o.start + o.duration + 0.3).at(-1);
-  const rings = new Map(notes.filter((n) => n.rise < STRUCK_AGAIN && before(n)).map((n) => [n, before(n)]));
-  const lasts = new Map();
-  const kept = [];
-  for (let i = 0; i < notes.length;) {
-    let j = i + 1;
-    while (j < notes.length && notes[j].start - notes[i].start < 0.05) j++;
-    const stroke = notes.slice(i, j), fresh = stroke.filter((n) => !rings.has(n));
-    i = j;
-    kept.push(...(fresh.length ? fresh : stroke));
-    if (!fresh.length) continue;
-    for (const n of stroke.filter((m) => rings.has(m))) {
-      let first = rings.get(n);
-      while (lasts.has(first) && lasts.get(first).into) first = lasts.get(first).into;
-      lasts.set(n, { into: first });
-      lasts.set(first, { end: Math.max(lasts.get(first)?.end ?? 0, n.start + n.duration) });
-    }
+  const near = (n, o, within) => o !== n && Math.abs(o.start - n.start) < within;
+  const still = (n) => n.rise < STRUCK_AGAIN;
+  const lasts = new Map(), kept = [];
+  for (const n of notes) {
+    const first = before(n);
+    const rings = (still(n) && notes.some((o) => (near(n, o, 0.17) && o.rise >= CLEAR) || (first && near(n, o, 0.05) && !(still(o) && before(o))))) ||
+      notes.some((o) => o.midi - n.midi === 12 && near(n, o, 0.06) && n.rise < 0.35 * o.rise);
+    if (!rings) { kept.push(n); continue; }
+    if (!first) continue;
+    // The note it belongs to may itself be one ringing on.
+    const own = lasts.get(first)?.into ?? first;
+    lasts.set(n, { into: own });
+    lasts.set(own, { end: Math.max(lasts.get(own)?.end ?? 0, n.start + n.duration) });
   }
   return kept.map((n) => {
     const end = lasts.get(n)?.end;
@@ -193,6 +192,20 @@ export function gripTab(grid) {
 /** Whether notes [{t}] have two struck at once. */
 export function severalAtOnce(notes) {
   return new Set(notes.map((n) => n.t)).size < notes.length;
+}
+
+/**
+ * How loud each note [{t, s, f}] plays, 0 … 1: with several strings at once
+ * the tune on top stands out, and the further a note lies under the highest
+ * one within a beat, the softer it is. The app does the same
+ * (lib/features/game/data/arrangement.dart).
+ */
+export function loudnessOf(notes, ticksPerBeat = 4) {
+  if (!severalAtOnce(notes)) return notes.map(() => 1);
+  return notes.map((n) => {
+    const top = Math.max(...notes.filter((o) => Math.abs(o.t - n.t) <= ticksPerBeat).map((o) => midiOf(o.s, o.f)));
+    return Math.max(0.3, 1 - 0.04 * (top - midiOf(n.s, n.f)));
+  });
 }
 
 /**

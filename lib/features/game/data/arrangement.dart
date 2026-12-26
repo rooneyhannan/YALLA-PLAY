@@ -33,6 +33,34 @@ int pitchClass(double frequency) =>
 double _midiFrequency(int midi) =>
     440 * math.pow(2, (midi - 69) / 12).toDouble();
 
+/// How loud each note plays, 0 … 1. With several strings at once the tune on
+/// top stands out: the further a note lies under the highest one within a
+/// beat, the softer it is. Notes one after another are all as loud. Yalla
+/// Studio does the same (`loudnessOf` in `studio/fingerstyle.js`).
+List<double> melodyLoudness(List<MelodyNote> melody, double beatTicks) {
+  if ({for (final n in melody) n.start}.length == melody.length) {
+    return List.filled(melody.length, 1);
+  }
+  return [
+    for (final n in melody)
+      math.max(
+        .3,
+        1 -
+            .48 *
+                math.log(
+                  melody
+                          .where(
+                            (o) => (o.start - n.start).abs() <= beatTicks + 1e-6,
+                          )
+                          .map((o) => o.frequency)
+                          .reduce(math.max) /
+                      n.frequency,
+                ) /
+                math.ln2,
+      ),
+  ];
+}
+
 /// A chord of the song's backing: when it starts and how long it lasts, in
 /// ticks.
 typedef ChordSpan = ({double start, double length, ChordSymbol chord});
@@ -385,8 +413,17 @@ class Arrangement {
       }
     }
 
-    for (final n in melody) {
-      events.add(SoundEvent(n.start, Voice.guitar, n.frequency, n.length, .5));
+    final loudness = melodyLoudness(melody, beatTicks);
+    for (final (i, n) in melody.indexed) {
+      events.add(
+        SoundEvent(
+          n.start,
+          Voice.guitar,
+          n.frequency,
+          n.length,
+          .5 * loudness[i],
+        ),
+      );
     }
     events.sort((a, b) => a.tick.compareTo(b.tick));
     return Arrangement._(events, spans);

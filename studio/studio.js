@@ -8,7 +8,7 @@ import {
 import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
-import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce } from './fingerstyle.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, loudnessOf, severalAtOnce } from './fingerstyle.js';
 import { leadLine, writeSung } from './sung.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
@@ -1974,13 +1974,14 @@ function togglePlay() {
     }
   }
   if ($('hear-notes').checked) {
-    for (const n of state.notes) {
+    const loud = loudnessOf(state.notes, state.meta.ticksPerBeat);
+    for (const [i, n] of state.notes.entries()) {
       if (n.t + n.d <= state.playhead) continue;
       const when = start + (n.t - state.playhead) * tickSeconds() / speed;
       const src = c.createBufferSource();
       src.buffer = pluck(midiOf(n.s, n.f));
       const gain = c.createGain();
-      gain.gain.setValueAtTime(0.9, Math.max(start, when));
+      gain.gain.setValueAtTime(0.9 * loud[i], Math.max(start, when));
       gain.gain.setTargetAtTime(0, Math.max(start, when) + n.d * tickSeconds() / speed, 0.04);
       src.connect(gain).connect(c.destination);
       src.start(Math.max(start, when), Math.max(0, start - when));
