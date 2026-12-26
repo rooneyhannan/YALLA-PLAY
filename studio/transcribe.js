@@ -127,11 +127,13 @@ const OVERTONES = [12, 19, 24, 28, 31, 34, 36];
  * The line one instrument plucks, from detected notes ({start, duration,
  * midi, amplitude}): what is struck counts, not what sounds, since strings
  * ring on under and over the next notes. Overtones clearly quieter than their
- * note go; then the best path through the strokes, at most one per
+ * note go, and a note again right away, much quieter: the string ringing on; then the best path through the strokes, at most one per
  * [together] seconds: loud and high notes gain, leaps over a tone cost.
  */
 export function pluckedLine(notes, { together = 0.09, minAmp = 0.35 } = {}) {
-  const ok = notes.filter((n) => n.amplitude >= minAmp && n.duration >= 0.05 &&
+  const ok = notes.filter((n) => !notes.some((o) => o.midi === n.midi && o.start < n.start &&
+    n.start < o.start + o.duration + 0.05 && n.amplitude < 0.75 * o.amplitude) &&
+    n.amplitude >= minAmp && n.duration >= 0.05 &&
     n.midi >= OPEN_STRINGS[5] && n.midi <= OPEN_STRINGS[0] + MAX_FRET);
   // A pitch sounding on, heard anew just as another about as loud is struck:
   // the other is the stroke.
@@ -302,7 +304,7 @@ function mergeGlitches(notes) {
   for (let i = 0; i < sorted.length; i++) {
     const n = sorted[i];
     const next = sorted.slice(i + 1).find((m) => m.start > n.start + 0.03 && m.start - n.start < 0.25 &&
-      Math.abs(m.midi - n.midi) <= 2 && m.duration > n.duration && n.amplitude < 0.8 * m.amplitude);
+      Math.abs(m.midi - n.midi) <= 1 && m.duration > n.duration && n.amplitude < 0.8 * m.amplitude);
     if (n.duration < 0.2 && next) {
       next.duration += next.start - n.start;
       next.start = n.start;
@@ -603,15 +605,13 @@ export function pickMelody(detected, mode = 'single') {
   if (mode === 'song') return melodyTrack(detected);
   if (mode === 'all') return [...detected].sort((a, b) => a.start - b.start);
   // A path through the strokes; quiet recordings, too faint for it, the older way.
-  // The same note again right away, much quieter, is the string ringing on …
-  const notes = mergeGlitches(withoutNoise(detected));
-  const line = pluckedLine(notes.filter((n) => !notes.some((o) => o.midi === n.midi && o.start < n.start &&
-    n.start < o.start + o.duration + 0.05 && n.amplitude < 0.75 * o.amplitude)));
-  // … and so it is without a pluck to be heard, where the notes around it
-  // have one. In dense music no pluck stands out: there it says nothing.
+  const line = pluckedLine(mergeGlitches(withoutNoise(detected)));
+  // The same note again without a pluck to be heard is the string ringing on,
+  // where the notes around it have one (five of the six nearest). In dense
+  // music no pluck stands out: there it says nothing.
   const changes = line.filter((n, i) => n.attack != null && line[i - 1]?.midi !== n.midi);
-  const plucksHeard = (n) => median([...changes].sort((a, b) => Math.abs(a.start - n.start) - Math.abs(b.start - n.start))
-    .slice(0, 6).map((o) => o.attack)) >= PLUCK_DB;
+  const plucksHeard = (n) => [...changes].sort((a, b) => Math.abs(a.start - n.start) - Math.abs(b.start - n.start))
+    .slice(0, 6).filter((o) => o.attack < PLUCK_DB).length <= 1;
   const struck = [];
   for (const n of line) {
     const last = struck[struck.length - 1];
@@ -620,7 +620,7 @@ export function pickMelody(detected, mode = 'single') {
     } else struck.push({ ...n });
   }
   const older = melodyOf(detected);
-  return struck.length >= 0.5 * older.length ? withoutBoom(struck) : older;
+  return struck.length >= 0.5 * older.length ? struck : older;
 }
 
 /**
