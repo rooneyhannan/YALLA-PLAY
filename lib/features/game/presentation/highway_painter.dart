@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../data/ball_path.dart';
 import '../data/note_judge.dart';
 import '../data/song_data.dart';
