@@ -473,8 +473,17 @@ class PlayerView {
 
   static const padInset = [3.0, 3.0, 2.0, 0.0];
   static double row(double string) => 132 + 13.6*(string-1);
-  static double screenX(double x, double y) =>
-      x + .1152 * (y - 166);
+  // Blend the model's full view into the original player's perspective.
+  // A wire leans left near the nut and right beyond the camera centre.
+  static double perspective(double zoom) {
+    final t = ((zoom - minZoom) / .3).clamp(0.0, 1.0).toDouble();
+    return t * t * (3 - 2 * t);
+  }
+
+  static double wireSlope(double x, double depth) =>
+      .1152 + depth * (.00095 * (x - 260) - .23 - .1152);
+  static double screenX(double x, double y, [double depth = 1]) =>
+      x + wireSlope(x, depth) * (y - 166);
   static Offset tilt(Offset p) => p.translate(0, .091*(p.dx-260));
 
   // A contact belongs to the actual string plane, not the projected nail.
@@ -483,14 +492,14 @@ class PlayerView {
     final i = fingers.indexWhere((f) => f.pressure >= .99999);
     if (i < 0) return null;
     final fret = view.position.round() + i;
-    final targetX = screenX(origin + 510 - view.contactX(i),contactY);
+    final targetX = screenX(origin + 510 - view.contactX(i),contactY,perspective(zoom));
     return (fret:fret,point:tilt(Offset(targetX,contactY)));
   }
 
   // Project the midpoints of the actual lower wire ends. Keep the text
   // upright as the unrounded camera position moves past the fingerboard.
   Iterable<({int fret, Offset center})> get labels sync* {
-    double edge(int n) => screenX(origin + 510 - view.wire(n.toDouble()), 223);
+    double edge(int n) => screenX(origin + 510 - view.wire(n.toDouble()), 223, perspective(zoom));
     final active = contact?.fret;
     final bounds = viewport;
     double mid(int n) => (edge(n-1) + edge(n)) / 2;
@@ -553,7 +562,7 @@ class PlayerView {
       final lift = math.min(relaxed, 1 - target.down);
       final hover = const [-5.0,0.0,-12.0,-46.0][i]-3-3.1*reach;
       final py = padY - .48*r + lift*hover;
-      final px = screenX(center(target.anchors)-spacing[i],padY) - padInset[i];
+      final px = screenX(center(target.anchors)-spacing[i],padY,perspective(zoom)) - padInset[i];
       // Keep the projected links independent of the string and the zoom.
       // Retain the middle and little finger as the two length references.
       final scale = const [.94,1.0,.95,.74][i];
@@ -578,29 +587,32 @@ class StringLayout {
   static const scaleLength = 1425.3723;
   static const bridgePitch = 24.0;
   static const nutPitch = 14.94;
-  final double stretch, nut;
+  final double stretch, nut, depth;
+  double get heightScale => 1 - .20 * depth;
+  double get centerY => 166 + 5 * depth;
+  double get nutSlope => PlayerView.wireSlope(nut, depth);
 
   factory StringLayout(PlayerView scene) {
     final stretch = math.pow(2.0, (scene.view.camera - 1) / 12).toDouble();
     final nut = scene.origin + scaleLength * (1 - stretch);
-    return StringLayout._(stretch, nut);
+    return StringLayout._(stretch, nut, PlayerView.perspective(scene.zoom));
   }
 
-  const StringLayout._(this.stretch, this.nut);
+  const StringLayout._(this.stretch, this.nut, this.depth);
 
   double world(double distance) => nut + distance * stretch;
 
   // Beyond the outer strings keep the binding and the label margin fixed.
   double shift(double x, double row) {
     final z = (row - 166).clamp(-34.0, 34.0).toDouble();
-    final start = PlayerView.screenX(nut, 166 + z);
+    final start = PlayerView.screenX(nut, 166 + z, depth);
     final run = ((x - start) / (world(scaleLength) - start)).clamp(0.0, 1.0);
     final pitch = nutPitch + (bridgePitch - nutPitch) * run;
-    return z * (pitch / 13.6 - 1);
+    return centerY - 166 + z * (heightScale * pitch / 13.6 - 1);
   }
 
   Offset board(double x, double row) {
-    final px = PlayerView.screenX(x, row);
+    final px = PlayerView.screenX(x, row, depth);
     return PlayerView.tilt(Offset(px, row + shift(px, row)));
   }
 
@@ -688,7 +700,8 @@ class HandPainter extends CustomPainter {
       }
       skin..setFloat(41, _extended ? 1.0 : 0.0)
         ..setFloat(42, 1.0 / (scale * lens))
-        ..setFloat(43, layer);
+        ..setFloat(43, layer)
+        ..setFloat(44, layout.depth);
     }
 
     if (skin == null || back == null) {
@@ -708,10 +721,11 @@ class HandPainter extends CustomPainter {
       }
       _drawInstrument(canvas,layout,image);
       uniforms(skin,0);
+      final start = layout.nut - 60 * layout.nutSlope.abs() - 8;
       final overlay = Path()..addPolygon([
-        for (final corner in [Offset(layout.nut-24,80),
+        for (final corner in [Offset(start,80),
             Offset(layout.world(1438),80), Offset(layout.world(1438),252),
-            Offset(layout.nut-24,252)]) PlayerView.tilt(corner),
+            Offset(start,252)]) PlayerView.tilt(corner),
       ], true);
       if (showHand) overlay.addRect(tiltedBounds(x-312,-135,x+312,390));
       canvas.drawPath(overlay,Paint()..shader=skin);
@@ -755,18 +769,39 @@ class HandPainter extends CustomPainter {
   void _drawInstrument(Canvas c, StringLayout layout, ui.Image image) {
     final stretch = layout.stretch;
     final left = layout.nut;
-    // The slight vertical correction follows the height of the saddle.
+    // Keep the baked saddle fixed. Match the tuning strings to the new
+    // nut line with a local shear, joining under the opaque rosewood.
+    final h = layout.heightScale;
+    final shear = (layout.nutSlope - .1152 * stretch) * 13.6 / StringLayout.nutPitch;
+    final source = Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
+    const model = Rect.fromLTWH(-492.8344, -556.4384, 2540.9468, 1164.8273);
+    final paint = Paint()..filterQuality = FilterQuality.medium;
     c.save();
     c.transform(Matrix4.fromList([
-      stretch, .091*stretch + 2.918/StringLayout.scaleLength, 0, 0,
+      1, .091, 0, 0,
       0, 1, 0, 0,
       0, 0, 1, 0,
-      left, 166+.091*(left-260), 0, 1,
+      left, layout.centerY+.091*(left-260), 0, 1,
     ]).storage);
-    c.drawImageRect(image,
-        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-        const Rect.fromLTWH(-492.8344, -556.4384, 2540.9468, 1164.8273),
-        Paint()..filterQuality = FilterQuality.medium);
+    void draw(double skew, Rect? clip) {
+      c.save();
+      if (clip != null) c.clipRect(clip, doAntiAlias: false);
+      c.transform(Matrix4.fromList([
+        stretch, h*2.918/StringLayout.scaleLength, 0, 0,
+        skew, h, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1,
+      ]).storage);
+      c.drawImageRect(image, source, model, paint);
+      c.restore();
+    }
+    if (shear.abs() < .0001) {
+      draw(0, null);
+    } else {
+      final split = 330 * stretch;
+      draw(shear, Rect.fromLTRB(-900*stretch, -650, split+1, 650));
+      draw(0, Rect.fromLTRB(split, -650, model.right*stretch, 650));
+    }
     c.restore();
   }
 
@@ -819,7 +854,7 @@ class HandPainter extends CustomPainter {
     for(var i=1;i<=6;i++){
       final y=PlayerView.row(i.toDouble());
       final pinY = (i - 3.5) * StringLayout.bridgePitch;
-      final saddle = pt(world(1427.9 + .16 * (y - 166)), 166 + pinY);
+      final saddle = pt(world(1427.9 + .16 * (y - 166)), layout.centerY + layout.heightScale * pinY);
       c.drawLine(board(left,y),saddle,Paint()
         ..color=const Color(0xffc7bfb4)..strokeWidth=.5+.3*i);
     }

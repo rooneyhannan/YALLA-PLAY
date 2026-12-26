@@ -15,6 +15,7 @@ uniform vec4 uJ3;
 uniform float uExtraFrets;
 uniform float uPixel; // player units covered by one logical pixel
 uniform float uRear; // 1 for the palm behind the image, 0 for strings and fingertips
+uniform float uDepth; // 0 at full overview, 1 in the player's close view
 out vec4 fragColor;
 
 float sq(float a) { return a*a; }
@@ -84,22 +85,27 @@ vec4 root(vec4 bg, vec2 p,vec4 f,vec4 j) {
 // The rig runs in its original 13.6-unit rows. Map those rows to the
 // measured string centres on the model, as in StringLayout in Dart.
 const float scaleLength=1425.3723;
-const float slope=.1152;
+float wireSlope(float x) {
+  return mix(.1152,.00095*(x-260.0)-.23,uDepth);
+}
+float heightScale() { return 1.0-.20*uDepth; }
+float centerY() { return 166.0+5.0*uDepth; }
 const float nutRatio=14.94/13.6;
 const float saddleRatio=24.0/13.6;
 float nutPosition(float m) {
   return uNeck.x+scaleLength*(1.0-1.0/m);
 }
 float runAt(float px,float z,float m) {
-  return clamp((px-nutPosition(m)-slope*z)*m/(scaleLength-slope*m*z),0.0,1.0);
+  float start=wireSlope(nutPosition(m))*z;
+  return clamp((px-nutPosition(m)-start)*m/(scaleLength-start*m),0.0,1.0);
 }
 float nutRow(vec2 p,float m) {
-  float a=slope*m;
+  float a=wireSlope(nutPosition(m))*m;
   float x=(p.x-nutPosition(m))*m;
-  float y=p.y-166.0;
+  float y=(p.y-centerY())/heightScale();
   float edge=y<0.0 ? -34.0 : 34.0;
-  float shift=edge*(mix(nutRatio,saddleRatio,runAt(p.x,edge,m))-1.0);
-  if(abs(y)>=34.0+abs(shift)) return p.y-shift;
+  float outer=edge*mix(nutRatio,saddleRatio,runAt(p.x,edge,m));
+  if(abs(y)>=abs(outer)) return 166.0+edge+(y-outer)*heightScale();
   if(x<=a*y/nutRatio) return 166.0+y/nutRatio;
   if(x>=scaleLength) return 166.0+y/saddleRatio;
   float b=scaleLength*nutRatio+(saddleRatio-nutRatio)*x+a*y;
@@ -126,11 +132,12 @@ vec4 board(vec4 bg,vec2 p,float m,float a,float rowY) {
   float w=y+.73*sin(.021*along+.044*y)+.23*sin(.055*along+.22*y);
   float grain=.017*sin(1.25*w)+.011*sin(3.21*w+.027*along)
     +.009*cos(5.41*w+.018*along)+.006*sin(9.71*w-.023*along);
-  vec3 wood=vec3(.282,.198,.155)+grain+.032*cos(.117*w)
-    +.055*exp(-sq((x-255.0)/140.0))-.054*smoothstep(183.0,223.0,y);
+  vec3 wood=vec3(.327,.250,.218)+grain+.035*cos(.117*w)
+    +.06*exp(-sq((x-255.0)/140.0))-.074*smoothstep(183.0,223.0,y);
   float dotF=mod(ceil(f),12.0);
   float dotX=abs(fract(f)-.5)*pitch;
-  if(f>0.0 && f<=24.0 && (dotF==3.0 || dotF==5.0 || dotF==7.0 || dotF==9.0 || dotF==0.0)) {
+  bool dotted=f>0.0 && f<=24.0 && (dotF==3.0 || dotF==5.0 || dotF==7.0 || dotF==9.0 || dotF==0.0);
+  if(dotted) {
     float my=dotF==0.0 ? abs(y-166.0)-22.5 : y-166.0;
     wood=mix(wood,vec3(.75,.74,.70),fillAt(length(vec2(dotX,my*1.26))-6.0));
   }
@@ -143,10 +150,25 @@ vec4 board(vec4 bg,vec2 p,float m,float a,float rowY) {
     if(n>0.0) metal=mix(metal,vec3(.69,.7,.69),farView);
     wood=mix(wood,metal,wireCoverage(dx,n==0.0?3.5:1.88));
   }
-  float halfWidth=49.6+.0181*a;
-  float edge=abs(p.y-167.45-.00205*a)-halfWidth;
-  float boardEnd=mix(985.0-.001*sq(p.y-166.0),1084.0,uExtraFrets);
+  float axis=(p.x-nutPosition(m))*m;
+  float v=p.y-centerY();
+  float halfWidth=(49.6+.0181*axis)*heightScale();
+  float side=v-(1.45+.00205*axis)*heightScale();
+  float edge=abs(side)-halfWidth;
+  // Hide the baked fingerboard tip under its projected end at the soundhole.
+  float tip=985.0+55.0*abs(m*wireSlope(nutPosition(m)+985.0/m)-.1152);
+  float boardEnd=mix(tip-.001*sq(v),1084.0,uExtraFrets);
   float face=fillAt(max(edge,max(-a-3.6,a-boardEnd)/m));
+  if(side>0.0 && edge> -1.0 && a<boardEnd) {
+    float depth=mix(4.0,10.5,uDepth)*(1.0-smoothstep(710.0,810.0,a));
+    vec3 rim=mix(vec3(.122,.091,.080),vec3(.55,.41,.29),smoothstep(4.0,6.0,edge));
+    rim+=.15*exp(-sq((edge-5.0)/1.2))+.4*grain;
+    if(dotted) {
+      float d=dotF==0.0 ? abs(dotX-4.0) : dotX;
+      rim=mix(rim,vec3(.8),fillAt(length(vec2(d,(edge-2.7)*1.6))-1.9));
+    }
+    bg=mix(bg,vec4(rim,1.0),fillAt(max(-a-3.6,edge-depth)));
+  }
   return mix(bg,vec4(wood,1.0),face);
 }
 // Premultiplied black over a translucent layer darkens the canvas below.
@@ -157,13 +179,15 @@ vec4 guitar(vec4 bg,vec2 p) {
   float m=exp2((1.0-uNeck.y)/12.0);
   float rowY=nutRow(p,m);
   float axis=(p.x-nutPosition(m))*m;
-  float a=axis-slope*(rowY-166.0)*m;
+  // Invert PlayerView.screenX before looking up the physical fret.
+  float zRow=rowY-166.0;
+  float a=(axis-wireSlope(nutPosition(m))*zRow*m)/(1.0+.00095*uDepth*zRow);
   vec4 c=bg;
   if(a< -5.0 || axis>1436.0 || abs(p.y-166.0)>84.0) return c;
   if(a<1086.0) c=board(c,p,m,a,rowY);
   float k=clamp(floor((rowY-132.0)/13.6+.5),0.0,5.0);
   float z=13.6*k-34.0;
-  float dy=p.y-166.0-z*mix(nutRatio,saddleRatio,runAt(p.x,z,m));
+  float dy=p.y-centerY()-z*heightScale()*mix(nutRatio,saddleRatio,runAt(p.x,z,m));
   float gauge=.36+.12*k+.36*smoothstep(2.0,5.0,k);
   float height=2.0+4.0*smoothstep(980.0,1040.0,a)*(1.0-smoothstep(1380.0,1425.0,axis));
   vec4 base=c;
@@ -313,7 +337,7 @@ void main() {
   vec4 col=vec4(0.0);
   if(uRear>.5) {
     col=handBehind(col,p);
-    if(p.y<127.0){
+    if(p.y<127.0+8.0*uDepth){
       // The metacarpals join the four proximal links behind the neck.
       float bridge=capsule(p,vec2(uF0.x-9.0,145.0),vec2(uF3.x-12.0,149.0),31.0,32.0);
       float rear=.42+.05*cos((p.x-uPalm.x)*.12)-.08*smoothstep(104.0,126.0,p.y);

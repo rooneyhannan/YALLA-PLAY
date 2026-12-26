@@ -345,7 +345,7 @@ void main() {
               for (final n in [0.0,24.0]) {
                 final x=scene.origin+510-scene.view.wire(n);
                 for (final y in [126.0,223.0]) {
-                  final wire=PlayerView.tilt(Offset(PlayerView.screenX(x,y),y));
+                  final wire=PlayerView.tilt(Offset(PlayerView.screenX(x,y,PlayerView.perspective(zoom)),y));
                   expect(scene.viewport.contains(wire),isTrue);
                 }
               }
@@ -362,6 +362,20 @@ void main() {
     expect(image.width * 7, image.height * 16);
   });
 
+  test('wire inclination changes across the player view and blends at overview', () {
+    double lean(double x, double zoom) {
+      final depth = PlayerView.perspective(zoom);
+      return PlayerView.screenX(x, 200, depth) - PlayerView.screenX(x, 132, depth);
+    }
+    for (final zoom in [.5, 1.0, 1.7]) {
+      expect(lean(90, zoom), lessThan(-25));
+      expect(lean(502, zoom), closeTo(0, .02));
+      expect(lean(900, zoom), greaterThan(25));
+    }
+    expect(lean(90, .2), closeTo(lean(900, .2), 1e-6));
+    expect(lean(90, .35), closeTo((lean(90, .2) + lean(90, .5)) / 2, 1e-6));
+  });
+
   test('six straight string runs meet the saddle and all 24 fret contacts', () {
     for (final zoom in [.2, .5, 1.0, 1.7]) {
       for (var fret = 1; fret <= 24; fret++) {
@@ -376,15 +390,15 @@ void main() {
           final row = scene.contactY;
           final start = layout.board(layout.nut, row);
           final end = PlayerView.tilt(Offset(
-            layout.world(StringLayout.scaleLength), 166 + (string - 3.5) * 24,
+            layout.world(StringLayout.scaleLength), layout.centerY + layout.heightScale * (string - 3.5) * 24,
           ));
           final hit = layout.marker(scene.contact!.point, row);
           final fraction = (hit.dx - start.dx) / (end.dx - start.dx);
           expect(fraction, inExclusiveRange(0, 1));
           expect(hit.dy, closeTo(start.dy + fraction * (end.dy - start.dy), 1e-6));
-          expect(start.dx, closeTo(layout.nut + .1152 * (row - 166), 1e-6));
+          expect(start.dx, closeTo(layout.nut + layout.nutSlope * (row - 166), 1e-6));
           expect(start.dy - .091 * (start.dx - 260),
-              closeTo(166 + (string - 3.5) * 14.94, 1e-6));
+              closeTo(layout.centerY + layout.heightScale * (string - 3.5) * 14.94, 1e-6));
           final index = finger - 1;
           final pad = layout.finger(scene.fingers[index], string.toDouble(), index);
           expect((PlayerView.tilt(pad.pad) - hit).distance, lessThan(pad.radius));
