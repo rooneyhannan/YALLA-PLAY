@@ -43,6 +43,24 @@ def allowed_origins():
     return {o.strip().rstrip("/") for o in value.split(",") if o.strip()}
 
 
+def cpus():
+    """The processors this container may use: its CPU quota (cgroup), not the machine's count.
+
+    A Space sees every processor of the machine under it; more threads than
+    the quota allows make the model much slower, not faster.
+    """
+    if os.environ.get("THREADS", "").isdigit():
+        return max(1, int(os.environ["THREADS"]))
+    count = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    try:
+        quota, period = open("/sys/fs/cgroup/cpu.max").read().split()[:2]
+        if quota != "max":
+            count = min(count, max(1, round(int(quota) / int(period))))
+    except (OSError, ValueError):
+        pass
+    return max(1, count)
+
+
 class MuScriptor:
     """The model, loaded on first use (a few hundred MB from Hugging Face)."""
 
@@ -56,7 +74,7 @@ class MuScriptor:
                 import torch
                 from muscriptor.transcription_model import TranscriptionModel
 
-                torch.set_num_threads(max(1, os.cpu_count() or 1))
+                torch.set_num_threads(cpus())
                 self.model = TranscriptionModel.load_model(os.environ.get("MUSCRIPTOR_MODEL", "medium"))
         return self.model
 
@@ -181,7 +199,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path in ("/", "/health"):
-            return self.answer(200, {"ok": True, "model": os.environ.get("MUSCRIPTOR_MODEL", "medium")})
+            return self.answer(200, {"ok": True, "model": os.environ.get("MUSCRIPTOR_MODEL", "medium"), "threads": cpus()})
         match = re.fullmatch(r"/jobs/([0-9a-f]{32})", path)
         if not match:
             return self.answer(404, {"error": "Unbekannte Adresse."})
