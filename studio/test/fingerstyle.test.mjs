@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce, strokes, thinned } from '../fingerstyle.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce, strokes, thinned, withRises } from '../fingerstyle.js';
 import { gp5 } from '../guitarpro.js';
 import { fromJson, midiOf, toJson } from '../transcribe.js';
 
@@ -53,4 +53,27 @@ test('made easier and moved, and kept by the song file and Guitar Pro', () => {
   const meta = { id: 'x', title: 'X', artist: '', bpm: 120, ticksPerBeat: 4, beatsPerBar: 3 };
   assert.equal(fromJson(toJson(meta, tab)).notes.length, tab.length);
   assert.ok(gp5(meta, tab, []).length > 500);
+});
+
+test('a string ringing on beside a stroke is not struck again', () => {
+  // E2 struck once and ringing, B4 over it, then both struck.
+  const rate = 22050, samples = new Float32Array(rate * 3);
+  for (const [at, midi] of [[0.5, 40], [1, 71], [1.8, 40], [1.8, 71]]) {
+    for (let i = Math.round(at * rate); i < samples.length; i++) {
+      const t = i / rate - at;
+      for (let h = 1; h <= 4; h++) samples[i] += (0.1 / h) * Math.exp(-0.8 * t) * Math.sin(2 * Math.PI * h * 440 * 2 ** ((midi - 69) / 12) * t);
+    }
+  }
+  const heard = withRises([n(0.5, 40, 0.7, 0.5), n(1, 40, 0.7, 0.8), n(1, 71, 0.7, 0.8), n(1.8, 40), n(1.8, 71)], samples, rate);
+  assert.ok(heard[1].rise < 2 && heard[2].rise > 10);
+  const kept = strokes(heard);
+  assert.deepEqual(kept.map((x) => [x.start, x.midi]), [[0.5, 40], [1, 71], [1.8, 40], [1.8, 71]]);
+  // The bass lasts on instead.
+  assert.ok(Math.abs(kept[0].duration - 1.3) < 1e-9);
+  // Without the sound measured, nothing is taken away.
+  assert.equal(strokes(heard.map(({ rise, ...x }) => x)).length, 5);
+});
+
+test('a tune above the fifteenth fret stays', () => {
+  assert.deepEqual(gripTab(fingerstyle([n(0, 81)], beats)).map((x) => [x.s, x.f]), [[1, 17]]);
 });

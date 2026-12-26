@@ -443,12 +443,12 @@ export function quantize(melody, { bpm, offset, ticksPerBeat = 4 }) {
   return out;
 }
 
-/** Every string and fret that plays [midi]. */
-export function positions(midi) {
+/** Every string and fret, up to [highest], that plays [midi]. */
+export function positions(midi, highest = MAX_FRET) {
   const out = [];
   for (let s = 1; s <= 6; s++) {
     const f = midi - OPEN_STRINGS[s - 1];
-    if (f >= 0 && f <= MAX_FRET) out.push({ s, f });
+    if (f >= 0 && f <= highest) out.push({ s, f });
   }
   return out;
 }

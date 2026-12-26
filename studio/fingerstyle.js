@@ -1,25 +1,98 @@
 // Several strings at once: a guitar playing its bass, chords and tune
 // together. Every note heard stays, on the beat grid, on strings one hand can
 // reach.
-import { MAX_FRET, midiOf, positions } from './transcribe.js';
+import { midiOf, positions as anywhere } from './transcribe.js';
 import { beatAt } from './sung.js';
 
 /** Semitones from a string's note to its overtones. */
 const OVERTONES = [12, 19, 24, 28, 31, 34, 36];
 /** What a hand spans, in frets, first to last. */
 const SPAN = 4;
+/** Such pieces play their tune higher than a melody alone is written. */
+const HIGHEST = 19;
+const positions = (midi) => anywhere(midi, HIGHEST);
+
+/** How loud [hz] sounds in [count] samples from [from]. */
+function loudness(samples, from, count, hz, rate) {
+  const w = (2 * Math.PI * hz) / rate, c = 2 * Math.cos(w);
+  let a = 0, b = 0;
+  for (let i = 0; i < count; i++) {
+    const v = (samples[from + i] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / count));
+    const next = v + c * a - b;
+    b = a;
+    a = next;
+  }
+  return Math.sqrt(Math.max(0, a * a + b * b - c * a * b)) / count;
+}
+
+/**
+ * The notes with their {rise}: by how many dB the pitch itself gets louder
+ * where the note starts, over its first four overtones. A string struck
+ * again rises; one ringing on under another string's stroke does not.
+ */
+export function withRises(notes, samples, rate) {
+  const count = Math.round(0.08 * rate), gap = 0.02;
+  const middle = (a) => (a.length ? (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2 : 0);
+  return notes.map((n) => {
+    const pitch = 440 * 2 ** ((n.midi - 69) / 12);
+    // The detector may place a start some 50 ms off.
+    const rises = [-0.05, -0.025, 0, 0.025, 0.05].map((off) => {
+      const start = n.start + off, all = [];
+      for (let h = 1; h <= 4 && pitch * h < 5000; h++) {
+        const after = loudness(samples, Math.round((start + gap) * rate), count, pitch * h, rate);
+        const before = loudness(samples, Math.round((start - gap) * rate) - count, count, pitch * h, rate);
+        all.push(20 * Math.log10((after + 2e-5) / (before + 2e-5)));
+      }
+      return middle(all.sort((a, b) => a - b));
+    });
+    return { ...n, rise: Math.max(...rises) };
+  });
+}
+
+/** The least {rise} of a string struck again, in dB. */
+const STRUCK_AGAIN = 2;
+
+/**
+ * Without the strings that only ring on beside a stroke, heard as struck with
+ * it: their note before lasts on instead. A stroke in which nothing rises
+ * stays: it is mostly the same grip struck again softly.
+ */
+function withoutRinging(notes) {
+  const before = (n) => notes.filter((o) => o.midi === n.midi && o.start < n.start && n.start < o.start + o.duration + 0.3).at(-1);
+  const rings = new Map(notes.filter((n) => n.rise < STRUCK_AGAIN && before(n)).map((n) => [n, before(n)]));
+  const lasts = new Map();
+  const kept = [];
+  for (let i = 0; i < notes.length;) {
+    let j = i + 1;
+    while (j < notes.length && notes[j].start - notes[i].start < 0.05) j++;
+    const stroke = notes.slice(i, j), fresh = stroke.filter((n) => !rings.has(n));
+    i = j;
+    kept.push(...(fresh.length ? fresh : stroke));
+    if (!fresh.length) continue;
+    for (const n of stroke.filter((m) => rings.has(m))) {
+      let first = rings.get(n);
+      while (lasts.has(first) && lasts.get(first).into) first = lasts.get(first).into;
+      lasts.set(n, { into: first });
+      lasts.set(first, { end: Math.max(lasts.get(first)?.end ?? 0, n.start + n.duration) });
+    }
+  }
+  return kept.map((n) => {
+    const end = lasts.get(n)?.end;
+    return end ? { ...n, duration: Math.max(n.duration, end - n.start) } : n;
+  });
+}
 
 /**
  * The strokes in Basic Pitch's notes [{start, duration, midi, amplitude}] (s):
  * without the quiet, the overtones far under their note's loudness, and a
- * string ringing on, heard anew and quieter.
+ * string ringing on, heard anew: quieter, or not rising (withRises).
  */
 export function strokes(notes, { minAmp = 0.35 } = {}) {
   const ok = notes.filter((n) => n.amplitude >= minAmp && n.duration >= 0.08 && positions(n.midi).length)
     .sort((a, b) => a.start - b.start || a.midi - b.midi);
-  return ok.filter((n) => !ok.some((o) => o !== n && (
+  return withoutRinging(ok.filter((n) => !ok.some((o) => o !== n && (
     (o.midi === n.midi && o.start < n.start && n.start < o.start + o.duration + 0.05 && n.amplitude < 0.75 * o.amplitude) ||
-    (OVERTONES.includes(n.midi - o.midi) && o.start <= n.start + 0.05 && o.start + o.duration > n.start && n.amplitude < 0.6 * o.amplitude))));
+    (OVERTONES.includes(n.midi - o.midi) && o.start <= n.start + 0.05 && o.start + o.duration > n.start && n.amplitude < 0.6 * o.amplitude)))));
 }
 
 /**
@@ -192,7 +265,7 @@ export function gripFingers(notes) {
 export function gripChart(grid, { simplify = 0, transpose = 0 } = {}) {
   const inReach = (midi) => {
     while (midi < midiOf(6, 0)) midi += 12;
-    while (midi > midiOf(1, MAX_FRET)) midi -= 12;
+    while (midi > midiOf(1, HIGHEST)) midi -= 12;
     return midi;
   };
   const moved = [];

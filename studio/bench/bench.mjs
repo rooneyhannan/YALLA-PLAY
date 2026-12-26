@@ -1,8 +1,8 @@
 // Measures the melody recognition on recordings whose right notes are known:
 //   node studio/bench/bench.mjs <folder> [--misses] [--save file] [--against file]
 // Each <folder>/*.json is one piece: {id, backing, beats, first, beatsPerBar,
-// normal, slow: [[start, duration, midi, amplitude, attack]] as Basic Pitch
-// heard them, ref: [[start or null, midi]], from?, to?}, with polyphonic: true
+// normal, slow: [[start, duration, midi, amplitude, attack, rise?]] as Basic Pitch
+// heard them (rise: withRises, for several strings), ref: [[start or null, midi]], from?, to?}, with polyphonic: true
 // for several strings at once (every start known then). The pieces are not in
 // this repository: the recordings belong to others.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { agreeing, midiOf, noteName, pickMelody } from '../transcribe.js';
 import { leadLine } from '../sung.js';
 import { fingerstyle, gripTab } from '../fingerstyle.js';
 
-const notesOf = (rows) => rows.map(([start, duration, midi, amplitude, attack]) => ({ start, duration, midi, amplitude, attack }));
+const notesOf = (rows) => rows.map(([start, duration, midi, amplitude, attack, rise]) => ({ start, duration, midi, amplitude, attack, rise }));
 
 /** The melody the Studio writes in a mode, as [{start, midi}]. */
 export function written(piece, mode) {

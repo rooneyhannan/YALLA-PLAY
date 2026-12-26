@@ -120,10 +120,11 @@ the phone with the mode chosen. With a cookies file of an Instagram account (Net
 secret file named `cookies.txt` (or one named by the environment variable `COOKIES_FILE`), yt-dlp sends it along.
 
 **Several strings at once** (*Fingerstyle / Akkorde*, `fingerstyle.js`) is for a guitar playing bass, chords and
-tune together. `strokes` keeps what Basic Pitch heard but for faint notes, overtones and strings ringing on,
+tune together. `strokes` keeps what Basic Pitch heard but for faint notes, overtones and strings ringing on (`withRises`: beside another
+string's stroke, a pitch that does not get louder was not struck again, and its note before lasts on),
 `fingerstyle` puts notes struck within 50 ms on one step of the recording's own beats, and `gripTab` finds the
 strings: every pitch of a stroke on its own string, within four frets, the hand moving little, open strings and
-low frets preferred. A pitch no hand reaches goes, inner notes first. *Vereinfachen* keeps three notes of a stroke,
+low frets preferred, up to fret 19. A pitch no hand reaches goes, inner notes first. *Vereinfachen* keeps three notes of a stroke,
 then the bass and the top only. The app shows such songs; its microphone still judges one note at a time.
 On five GuitarSet accompaniments 60 to 89 % of the notes are found and 75 to 96 % of those written are right.
 

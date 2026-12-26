@@ -8,7 +8,7 @@ import {
 import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
-import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce } from './fingerstyle.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce, withRises } from './fingerstyle.js';
 import { leadLine, writeSung } from './sung.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
@@ -170,6 +170,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
         }
       } else {
         detected = await recognize(samples, 0, decoded.duration, null, { slow: 2 });
+        if (mode === 'fingerstyle') detected = withRises(detected, samples, RATE);
       }
       const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
       // A bar before the first downbeat, for notes leading into it.
