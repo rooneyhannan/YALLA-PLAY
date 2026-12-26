@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/forest.dart';
 import '../data/ball_path.dart';
 import '../data/note_judge.dart';
 import '../data/song_data.dart';
@@ -469,13 +469,13 @@ class SongOverviewPainter extends CustomPainter {
     canvas
       ..drawRect(
         Rect.fromLTRB(0, 0, at, size.height),
-        Paint()..color = AppTheme.gold.withValues(alpha: .12),
+        Paint()..color = Forest.paper.withValues(alpha: .12),
       )
       ..drawLine(
         Offset(at, 0),
         Offset(at, size.height),
         Paint()
-          ..color = AppTheme.gold
+          ..color = Forest.paper
           ..strokeWidth = 2,
       )
       ..restore();

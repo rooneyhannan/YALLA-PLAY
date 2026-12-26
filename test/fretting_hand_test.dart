@@ -88,7 +88,7 @@ void main() {
     }
   });
 
-  test('1-3-4 lifts 1 over the third finger note without moving 3', () {
+  test('1-3-4 keeps 1 for the whole second grip, then lifts it without moving 3', () {
     final p = HandPose.sequence([
       for (final k in [1,3,4]) (position: 1, string: 2, finger: k),
     ]);
@@ -105,24 +105,23 @@ void main() {
     final ring = show(p[1]).fingers[2].pad;
     for (final t in [.0,.25,.5,.75,1.0]) {
       final a = show(HandPose.blend(p.first,p[1],t));
-      final b = show(p[1].release(t));
-      expect(a.fingers.first.pad,index);
-      expect(b.fingers[2].pad,ring);
-      expect(b.contact!.fret,3);
+      expect(a.fingers.first.pad, index);
+      final b = HandPose.blend(p[1], p.last, t, release: math.min(1.0, 2*t));
+      expect(show(b).fingers[2].pad, ring);
+      expect(b.contactDepth(3), 1);
     }
-    expect(p[1].release(.25).contactDepth(1),closeTo(.84375,.001));
-    expect(p[1].release(.5).contactDepth(1),closeTo(.5,.001));
-    expect(p[1].release(.75).contactDepth(1),closeTo(.15625,.001));
-    expect(down(p[1].release(1)),[3]);
-    final partial = p[1].release(.65);
+    final partial = HandPose.blend(p[1], p.last, .15, release: .30);
+    expect(partial.contactDepth(1), inExclusiveRange(0, 1));
+    expect(HandPose.blend(p[1], p.last, .30, release: .60).contactDepth(1), 0);
+    // An interrupted lift continues smoothly from its displayed depth.
     var depth = partial.contactDepth(1);
-    for(final t in [.1,.3,.5,.75,1.0]) {
-      final pose = HandPose.blend(partial,p.last,t);
+    for (final t in [.1, .3, .5, .75, 1.0]) {
+      final pose = HandPose.blend(partial, p.last, t);
       expect(pose.contactDepth(1), lessThan(depth));
-      expect(pose.contactDepth(3),1);
+      expect(pose.contactDepth(3), 1);
       depth = pose.contactDepth(1);
     }
-    expect(depth,0);
+    expect(depth, 0);
   });
 
   test('same string must sound freely, different strings can overlap', () {
@@ -180,6 +179,11 @@ void main() {
     ]);
     expect(poses[1].pressure,[0,0,1,0]);
     expect(poses[2].pressure,[1,0,0,0]);
+    for (final t in [0.0, .25, .5, .75, 1.0]) {
+      final pose = HandPose.blend(poses[1], poses[2], t, release: 1);
+      expect(pose.contactDepth(1), 1);
+      if (t >= .5) expect(pose.contactDepth(3), closeTo(0, .001));
+    }
     for (final p in poses) {
       check(p,1);
     }

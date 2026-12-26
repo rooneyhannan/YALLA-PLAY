@@ -4,13 +4,15 @@ import '../../../core/theme/forest.dart';
 
 /// The four outlines of the supplied azef wordmark, in its 116 × 40 view box.
 class AzefMark extends CustomPainter {
-  const AzefMark();
+  const AzefMark({this.color = Forest.paper});
+
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(size.width / 116, size.height / 40);
-    final ink = Paint()..color = Forest.paper;
+    final ink = Paint()..color = color;
     canvas.drawPath(
       Path()
         ..moveTo(19.8, 28.5)
@@ -94,5 +96,5 @@ class AzefMark extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(AzefMark oldDelegate) => false;
+  bool shouldRepaint(AzefMark oldDelegate) => color != oldDelegate.color;
 }

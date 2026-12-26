@@ -80,9 +80,8 @@ class HandPose {
   // Only the sounding finger drives the colour, glow and contact marker.
   final List<double> pressure;
   final List<_Pad> _pads;
-  final HandPose? _rest;
   const HandPose._(this.position, this.string, this.focus, this.pressure,
-      this._pads, this._rest);
+      this._pads);
 
   double contactDepth(int finger) => _pads[finger - 1].down;
 
@@ -107,8 +106,7 @@ class HandPose {
       );
     }
     return HandPose._(stop.position.toDouble(), stop.string.toDouble(),
-        weights, weights, [for (var k = 1; k <= 4; k++) pad(k)],
-        held == null ? null : HandPose.at(stop));
+        weights, weights, [for (var k = 1; k <= 4; k++) pad(k)]);
   }
 
   static bool _canHold(HandStop a, HandStop b) {
@@ -135,27 +133,9 @@ class HandPose {
     return poses;
   }
 
-  // The sounding stop and its marker stay fixed. Only the previous contact
-  // relaxes, with the surrounding fingers returning to their natural spacing.
-  HandPose release(double progress) {
-    final rest = _rest;
-    if (rest == null || progress <= 0) return this;
-    if (progress >= 1) return rest;
-    final t = progress*progress*(3 - 2*progress);
-    double mix(double a, double b) => a + (b-a)*t;
-    _Pad pad(int i) {
-      final a = _pads[i], b = rest._pads[i];
-      return (
-        string: mix(a.string, b.string),
-        down: mix(a.down, b.down),
-        anchors: [for (var j=0; j<4; j++) mix(a.anchors[j], b.anchors[j])],
-      );
-    }
-    return HandPose._(position,string,focus,pressure,
-        [for (var i=0; i<4; i++) pad(i)],null);
-  }
-
-  static HandPose blend(HandPose a, HandPose b, double t) {
+  // The previous pad stays planted until the next grip actually starts.
+  // Only an outgoing, inactive pad may return faster than the attack.
+  static HandPose blend(HandPose a, HandPose b, double t, {double? release}) {
     if (t <= 0) return a;
     if (t >= 1) return b;
     final u = Curves.easeInOut.transform(t);
@@ -168,7 +148,10 @@ class HandPose {
     }
     _Pad pad(int i) {
       final from = a._pads[i], to = b._pads[i];
-      final v = u;
+      final retiring = from.down > 0 && a.pressure[i] == 0 && to.down == 0;
+      final v = retiring && release != null
+          ? Curves.easeInOut.transform(release)
+          : u;
       double lerp(double x, double y) => x + (y - x) * v;
       final same = a.position == b.position && from.string == to.string;
       final depth = (from.down < 1 && to.down == 0) ||
@@ -185,7 +168,7 @@ class HandPose {
       mix(a.position, b.position), mix(a.string, b.string),
       [for (var i = 0; i < 4; i++) mix(a.focus[i], b.focus[i])],
       [for (var i = 0; i < 4; i++) contact(i)],
-      [for (var i = 0; i < 4; i++) pad(i)], null,
+      [for (var i = 0; i < 4; i++) pad(i)],
     );
   }
 }
@@ -197,8 +180,6 @@ class FrettingHand extends StatefulWidget {
   final bool showHand;
   final double glow;
   final Duration duration;
-  final double releaseProgress;
-  final (HandPose, double)? previous;
   final double zoom;
   const FrettingHand({
     super.key,
@@ -206,8 +187,6 @@ class FrettingHand extends StatefulWidget {
     this.showHand = true,
     required this.glow,
     required this.duration,
-    this.releaseProgress = 0,
-    this.previous,
     this.zoom = 1,
   });
 
@@ -220,26 +199,24 @@ class _FrettingHandState extends State<FrettingHand> with SingleTickerProviderSt
   late final AnimationController _attack;
   late HandPose _from;
 
-  double _releaseFloor = 0;
+  static const _returnTime = Duration(milliseconds: 85);
 
   HandPose _display(FrettingHand frame) {
-    final target = frame.target.release(frame.releaseProgress);
-    if (_attack.isCompleted) return target;
-    final previous = frame.previous;
-    final progress = previous != null && previous.$1 == _from
-        ? math.max(previous.$2, _releaseFloor) : _releaseFloor;
-    return HandPose.blend(_from.release(progress),target,_attack.value);
+    if (_attack.isCompleted) return frame.target;
+    // Use the duration fixed at the start of this transition. The remaining
+    // time passed by the player shrinks every frame and can change on zoom.
+    final span = _attack.duration!.inMicroseconds;
+    final t = _attack.value;
+    final release = math.min(1.0, t * math.max(1.0, span / _returnTime.inMicroseconds));
+    return HandPose.blend(_from, frame.target, t, release: release);
   }
 
   @override
   void didUpdateWidget(FrettingHand oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.target == widget.target) return;
-    // Keep an uninterrupted release on its own clock. On a seek or an
-    // interrupted attack, resume instead from the displayed joint positions.
-    final continuous = _attack.isCompleted && widget.previous?.$1 == oldWidget.target;
-    _from = continuous ? oldWidget.target : _display(oldWidget);
-    _releaseFloor = continuous ? oldWidget.releaseProgress : 0;
+    // Interrupt a shift at the displayed joints, never at the old endpoint.
+    _from = _display(oldWidget);
     _attack.duration = widget.duration;
     if (widget.duration == Duration.zero || MediaQuery.disableAnimationsOf(context)) {
       _attack.value = 1;
