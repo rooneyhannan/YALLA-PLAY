@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import {
   appSongIds, backingOf,
   CHORD_QUALITIES, assignFingers, assignTab, fingerTab, chartNotes, chordName, chordTones, detectTempo, fromJson, melodyOf,
-  findKey, findMaqam, melodyTrack, midiOf, onsetEnergy, parseChord, positions, quantize, simplify, slug, suggestChords, toJson, transpose,
+  findKey, findMaqam, hasBacking, melodyTrack, midiOf, onsetEnergy, parseChord, pickMelody, pluckedLine, positions, quantize, simplify, slug, suggestChords, toJson, transpose,
   transposeChord, withAttacks,
 } from '../transcribe.js';
+import { leadLine } from '../sung.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)));
 const detected = read('./basic_pitch_badak.json').notes
@@ -65,8 +66,8 @@ test('a whole song: the melody is heard out of chords and bass', () => {
   assert.ok(Math.abs(song.tempo.bpm - 90) <= 0.3, `tempo ${song.tempo.bpm}`);
   assert.ok(song.right >= 46, `${song.right} of ${truth.length} notes right`);
   assert.ok(song.count <= 66, `${song.count} notes`);
-  // One voice mode takes the accompaniment for the tune.
-  assert.ok(score('single').right < 30);
+  // One voice mode takes some of the accompaniment for the tune.
+  assert.ok(score('single').right < song.right);
 });
 
 test('a microphone: the guitar body booming is no note', () => {
@@ -446,4 +447,26 @@ test('the app\'s songs are read from the web build\'s asset manifest', () => {
   // Paths stand in the binary manifest after a length byte.
   const binary = '\r\x01\x17assets/songs/badak.json\x0c\x01\x16assets/songs/my-2.json\x19assets/design/s1_1.png';
   assert.deepEqual(appSongIds(JSON.stringify(btoa(binary))), ['badak', 'my-2']);
+});
+
+test('a guitar alone whose strings ring on: what is plucked is the line, whatever sounds over it', () => {
+  // A riff leaping up and down in eighths, every note ringing for three.
+  const riff = [69, 78, 69, 62, 74, 69], line = Array.from({ length: 48 }, (_, i) => riff[i % 6]);
+  const heard = line.map((midi, i) => ({ start: 0.3 * i, duration: 0.8, midi, amplitude: 0.7 }));
+  // A quieter overtone of each low note.
+  heard.push(...heard.filter((n) => n.midi === 62).map((n) => ({ ...n, midi: 81, amplitude: 0.4 })));
+  assert.deepEqual(pluckedLine(heard).map((n) => n.midi), line);
+  assert.deepEqual(pickMelody(heard).map((n) => n.midi), line);
+  assert.equal(hasBacking(heard, pluckedLine(heard)), false);
+  const beats = Array.from({ length: 40 }, (_, i) => 0.6 * i);
+  const lead = leadLine(heard, beats, { solo: true });
+  assert.deepEqual(lead.map((n) => n.midi), line);
+  assert.deepEqual(lead.slice(0, 4).map((n) => n.tick), [0, 2, 4, 6]);
+});
+
+test('a tune with bass and chords under it is told from a guitar alone', () => {
+  const tune = Array.from({ length: 32 }, (_, i) => ({ start: 0.3 * i, duration: 0.3, midi: 72 + (i % 4), amplitude: 0.7 }));
+  const backing = tune.flatMap((n) => [45, 57].map((midi) => ({ ...n, midi, amplitude: 0.6 })));
+  assert.equal(hasBacking([...tune, ...backing], pluckedLine([...tune, ...backing])), true);
+  assert.equal(hasBacking(tune, pluckedLine(tune)), false);
 });

@@ -3,6 +3,7 @@
 // highest voice where a choir sings in two, sung legato, simplified, in the
 // maqam, and read over again for its structure: phrases and rhythms that
 // come again are written the same (structure.js).
+import { hasBacking, pluckedLine } from './transcribe.js';
 import { simplify, inMaqam, polish, rhythms, structure } from './structure.js';
 
 /** The highest voice of polyphonic notes [{start, duration, midi, amplitude}] (s):
@@ -114,17 +115,21 @@ export function writeSung(sung, { heard = [], beats, key = null, bars, beatsPerB
  * (a fifth under where the upper fifth of the notes lies) go, then at each
  * moment the highest note sounds (skyline). Onsets go to the nearest eighth,
  * and to a sixteenth only where two notes would share an eighth.
+ * With [solo], where no backing is heard, the line is what the one instrument
+ * plucks (pluckedLine), however far it leaps, on sixteenths.
  */
-export function leadLine(notes, beats, { origin = 0, ticksPerBeat = 4, minAmp = 0.35 } = {}) {
+export function leadLine(notes, beats, { origin = 0, ticksPerBeat = 4, minAmp = 0.35, solo = false } = {}) {
+  const plucked = solo ? pluckedLine(notes, { minAmp }) : [];
+  const alone = plucked.length > 0 && !hasBacking(notes, plucked, { minAmp });
   const loud = notes.filter((n) => n.amplitude >= minAmp && n.duration >= 0.08).map((n) => n.midi).sort((a, b) => a - b);
   if (!loud.length) return [];
   const floor = loud[Math.floor(loud.length * 0.8)] - 7;
-  const line = skyline(notes.filter((n) => n.midi >= floor), { minAmp, merge: 0.03 });
+  const line = alone ? plucked : skyline(notes.filter((n) => n.midi >= floor), { minAmp, merge: 0.03 });
   const eighth = ticksPerBeat / 2, sixteenth = ticksPerBeat / 4;
   const out = [];
   for (const n of line) {
     const p = beatAt(beats, n.start) - origin;
-    let tick = Math.round(p * 2) * eighth || 0;
+    let tick = (alone ? Math.round(p * 4) * sixteenth : Math.round(p * 2) * eighth) || 0;
     const last = out[out.length - 1];
     if (last && tick <= last.tick) {
       tick = Math.round(p * 4) * sixteenth;

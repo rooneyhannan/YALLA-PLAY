@@ -16,18 +16,7 @@ export const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
  * starting together keeps the highest, which carries the tune.
  */
 export function melodyOf(notes, { together = 0.06 } = {}) {
-  const lowest = OPEN_STRINGS[5], highest = OPEN_STRINGS[0] + MAX_FRET + 5;
-  const playable = notes.filter((n) => n.midi >= lowest && n.midi <= highest && n.duration > 0.04);
-  // The body booming after each pluck goes first: it can be louder than
-  // the notes and would make them look like noise.
-  const body = bodyPitch(playable);
-  const voiced = playable.filter((n) => !boom(n, playable) &&
-    !(body != null && Math.abs(n.midi - body) <= 1 && withPluck(n, playable, 0.35)));
-  // Room noise, hum and sympathetic strings come out much quieter than
-  // the notes played.
-  const typical = median(voiced.map((n) => n.amplitude));
-  const sorted = mergeGlitches(voiced.filter((n) => n.amplitude >= 0.68 * typical))
-    .sort((a, b) => a.start - b.start);
+  const sorted = mergeGlitches(withoutNoise(notes)).sort((a, b) => a.start - b.start);
   const clusters = [];
   for (const n of sorted) {
     const last = clusters[clusters.length - 1];
@@ -114,6 +103,70 @@ export function agreeing(slow, normal, { sure = 0.35, clear = 0.6 } = {}) {
     ...slow.filter((n) => n.amplitude >= clear || loud.some((m) => together(n, m))),
     ...loud.filter((m) => !slow.some((n) => together(n, m))),
   ].sort((a, b) => a.start - b.start || b.midi - a.midi);
+}
+
+/** Detected notes without what a guitar cannot play, its body booming, noise and hum. */
+function withoutNoise(notes) {
+  const lowest = OPEN_STRINGS[5], highest = OPEN_STRINGS[0] + MAX_FRET + 5;
+  const playable = notes.filter((n) => n.midi >= lowest && n.midi <= highest && n.duration > 0.04);
+  // The body booming after each pluck goes first: it can be louder than
+  // the notes and would make them look like noise.
+  const body = bodyPitch(playable);
+  const voiced = playable.filter((n) => !boom(n, playable) &&
+    !(body != null && Math.abs(n.midi - body) <= 1 && withPluck(n, playable, 0.35)));
+  // Room noise, hum and sympathetic strings come out much quieter than
+  // the notes played.
+  const typical = median(voiced.map((n) => n.amplitude));
+  return voiced.filter((n) => n.amplitude >= 0.68 * typical);
+}
+
+/** Overtones by semitones over the note they belong to. */
+const OVERTONES = [12, 19, 24, 28, 31, 34, 36];
+
+/**
+ * The line one instrument plucks, from detected notes ({start, duration,
+ * midi, amplitude}): what is struck counts, not what sounds, since strings
+ * ring on under and over the next notes. Overtones clearly quieter than their
+ * note go; then the best path through the strokes, at most one per
+ * [together] seconds: loud and high notes gain, leaps over a tone cost.
+ */
+export function pluckedLine(notes, { together = 0.09, minAmp = 0.35 } = {}) {
+  const ok = notes.filter((n) => n.amplitude >= minAmp && n.duration >= 0.05 &&
+    n.midi >= OPEN_STRINGS[5] && n.midi <= OPEN_STRINGS[0] + MAX_FRET);
+  const struck = ok.filter((n) => !ok.some((o) => OVERTONES.includes(n.midi - o.midi) &&
+    o.start <= n.start + 0.05 && o.start + o.duration > n.start && n.amplitude < o.amplitude - 0.15))
+    .sort((a, b) => a.start - b.start);
+  // Per note: the best path ending there, and the note before on it.
+  const paths = [];
+  let end = -1;
+  struck.forEach((n, i) => {
+    const gain = n.amplitude - 0.3 + 0.02 * (n.midi - 60);
+    paths[i] = { value: gain, before: -1 };
+    for (let j = i - 1; j >= 0 && n.start - struck[j].start < 4; j--) {
+      if (n.start - struck[j].start < together) continue;
+      const value = paths[j].value + gain - 0.01 * Math.max(0, Math.abs(n.midi - struck[j].midi) - 2);
+      if (value > paths[i].value) paths[i] = { value, before: j };
+    }
+    if (end < 0 || paths[i].value > paths[end].value) end = i;
+  });
+  const line = [];
+  for (let i = end; i >= 0; i = paths[i].before) line.unshift(struck[i]);
+  return line;
+}
+
+/**
+ * Whether a backing (bass, chords) plays under [line]: then many loud notes
+ * lie a sixth or more under it. Measured per note of the line: 1.2 in a reel
+ * with backing, under 0.1 with one guitar alone.
+ */
+export function hasBacking(notes, line, { minAmp = 0.35 } = {}) {
+  const own = new Set(line);
+  let k = 0, under = 0;
+  for (const n of notes.filter((x) => x.amplitude >= minAmp && x.duration >= 0.08 && !own.has(x)).sort((a, b) => a.start - b.start)) {
+    while (k + 1 < line.length && line[k + 1].start <= n.start + 0.1) k++;
+    if (line[k] && line[k].midi - n.midi >= 9) under++;
+  }
+  return under > 0.5 * line.length;
 }
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
@@ -235,7 +288,8 @@ export function melodyTrack(notes, { gap = 0.08, window = 4 } = {}) {
 /**
  * A pluck often starts a little off pitch and settles a moment later; the
  * detector then hears a short note and the real one right after. Those
- * become one note, starting with the pluck.
+ * become one note, starting with the pluck. The first is quieter: two notes
+ * about as loud are two notes, played fast.
  */
 function mergeGlitches(notes) {
   const sorted = notes.map((n) => ({ ...n })).sort((a, b) => a.start - b.start);
@@ -243,7 +297,7 @@ function mergeGlitches(notes) {
   for (let i = 0; i < sorted.length; i++) {
     const n = sorted[i];
     const next = sorted.slice(i + 1).find((m) => m.start > n.start + 0.03 && m.start - n.start < 0.25 &&
-      Math.abs(m.midi - n.midi) <= 2 && m.duration > n.duration);
+      Math.abs(m.midi - n.midi) <= 2 && m.duration > n.duration && n.amplitude < 0.8 * m.amplitude);
     if (n.duration < 0.2 && next) {
       next.duration += next.start - n.start;
       next.start = n.start;
@@ -543,7 +597,21 @@ export function fingerTab(notes) {
 export function pickMelody(detected, mode = 'single') {
   if (mode === 'song') return melodyTrack(detected);
   if (mode === 'all') return [...detected].sort((a, b) => a.start - b.start);
-  return melodyOf(detected);
+  // A path through the strokes; quiet recordings, too faint for it, the older way.
+  // The same note again right away, much quieter, is the string ringing on …
+  const notes = mergeGlitches(withoutNoise(detected));
+  const line = pluckedLine(notes.filter((n) => !notes.some((o) => o.midi === n.midi && o.start < n.start &&
+    n.start < o.start + o.duration + 0.05 && n.amplitude < 0.75 * o.amplitude)));
+  // … and so it is without a pluck to be heard.
+  const struck = [];
+  for (const n of line) {
+    const last = struck[struck.length - 1];
+    if (last?.midi === n.midi && n.attack != null && n.attack < PLUCK_DB) {
+      last.duration = Math.max(last.duration, n.start + n.duration - last.start);
+    } else struck.push({ ...n });
+  }
+  const older = melodyOf(detected);
+  return struck.length >= 0.5 * older.length ? withoutBoom(struck) : older;
 }
 
 /**

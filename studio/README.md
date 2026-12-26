@@ -121,7 +121,13 @@ secret file named `cookies.txt` (or one named by the environment variable `COOKI
 the length at the same pitch (`slow.js`, a phase vocoder). The slow hearing times notes better but takes notes of
 the backing for the tune; `agreeing` (`transcribe.js`) keeps its notes only where the normal hearing has them too.
 On the first 20 s of that reel, against DeepFret's 63 notes: normal 54 right and 7 wrong, slow alone 48 and 27,
-both together 57 and 7. One reel only, so more recordings with known notes are needed to be sure.
+both together 57 and 7. That is one reel.
+
+Where a guitar plays alone, its strings ring on over the next notes: the highest note sounding is then not the one
+plucked. `pluckedLine` (`transcribe.js`) therefore reads the strokes instead, as the best path through them, and
+`hasBacking` tells whether there is a backing, by the loud notes a sixth or more under the line. *Melodie mit
+Begleitung* uses it without a backing, on sixteenths; *Ein Instrument* always. On a 51 s reel with its tab in the
+picture (146 notes, Basic Pitch hears all of them) *Melodie mit Begleitung* went from 82 right notes to 144.
 
 **🎼 Guitar Pro öffnen** (or dropping a file) reads a Guitar Pro 7/8 file (`.gp`: a ZIP archive with
 `Content/score.gpif`, XML) with `gpread.js`. A file with several guitar tracks asks which one.
