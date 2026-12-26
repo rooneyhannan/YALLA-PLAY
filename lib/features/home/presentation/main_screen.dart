@@ -36,6 +36,7 @@ class _MainScreenState extends State<MainScreen> {
 
   /// The ids of the songs played, the latest first.
   final List<String> _recent = [];
+
   /// Plays [song] and remembers it as played last.
   void _openSong(Song song) {
     setState(() {
@@ -72,12 +73,21 @@ class _MainScreenState extends State<MainScreen> {
             minimumSize: Size(wide ? 100 : 48, 64),
             padding: const EdgeInsets.symmetric(horizontal: 6),
           ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(tab.icon, size: 21),
-            const SizedBox(height: 4),
-            Text(tab.label, style: const TextStyle(fontSize: 11,
-                height: 1.4, fontWeight: FontWeight.w600)),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(tab.icon, size: 21),
+              const SizedBox(height: 4),
+              Text(
+                tab.label,
+                style: const TextStyle(
+                  fontSize: 11,
+                  height: 1.4,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       );
       return wide ? button : Expanded(child: button);
@@ -91,44 +101,71 @@ class _MainScreenState extends State<MainScreen> {
       border: Border(bottom: BorderSide(color: Forest.line)),
     ),
     padding: EdgeInsets.symmetric(horizontal: wide ? 32 : 16),
-    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-      Row(children: [
-        Tooltip(message: 'ملفك الشخصي', child: InkWell(
-          onTap: () => showPreviewInfo(
-            context, title: 'ملفك الشخصي',
-            message: 'ملفك الشخصي والإنجازات ستتوفر قريباً. استكشف الأغاني وابدأ العزف الآن.\n\nالإصدار $appBuild',
-          ),
-          customBorder: const CircleBorder(),
-          child: const SizedBox.square(dimension: 36,
-            child: ClipOval(child: DesignImage('s1_1.png'))),
-        )),
-        const SizedBox(width: 8),
-        Tooltip(
-          message: 'معاينة النقاط من التصميم',
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: Forest.panel(24, color: Forest.raised),
-            child: const Row(children: [
-              Icon(Icons.star_rounded, color: Forest.paper, size: 15),
-              SizedBox(width: 5),
-              Text('1200', style: TextStyle(fontSize: 12, height: 1.4,
-                color: Forest.paper, fontWeight: FontWeight.bold)),
-            ]),
-          ),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Row(
+          children: [
+            Tooltip(
+              message: 'ملفك الشخصي',
+              child: InkWell(
+                onTap: () => showPreviewInfo(
+                  context,
+                  title: 'ملفك الشخصي',
+                  message:
+                      'ملفك الشخصي والإنجازات ستتوفر قريباً. استكشف الأغاني وابدأ العزف الآن.\n\nالإصدار $appBuild',
+                ),
+                customBorder: const CircleBorder(),
+                child: const SizedBox.square(
+                  dimension: 36,
+                  child: ClipOval(child: DesignImage('s1_1.png')),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Tooltip(
+              message: 'معاينة النقاط من التصميم',
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: Forest.panel(24, color: Forest.raised),
+                child: const Row(
+                  children: [
+                    Icon(Icons.star_rounded, color: Forest.paper, size: 15),
+                    SizedBox(width: 5),
+                    Text(
+                      '1200',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: Forest.paper,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
-      ]),
-      if (wide) _nav(wide: true),
-      const Flexible(child: _Wordmark()),
-      IconButton(
-        key: const ValueKey('quick-import'),
-        tooltip: 'استيراد أغنية',
-        style: IconButton.styleFrom(backgroundColor: Forest.raised,
-          side: const BorderSide(color: Forest.line),
-          foregroundColor: Forest.paper, minimumSize: const Size.square(36)),
-        icon: const Icon(Icons.add, size: 19),
-        onPressed: () => showAddSong(context),
-      ),
-    ]),
+        if (wide) _nav(wide: true),
+        const Flexible(child: _Wordmark()),
+        IconButton(
+          key: const ValueKey('quick-import'),
+          tooltip: 'استيراد أغنية',
+          style: IconButton.styleFrom(
+            backgroundColor: Forest.raised,
+            side: const BorderSide(color: Forest.line),
+            foregroundColor: Forest.paper,
+            minimumSize: const Size.square(36),
+          ),
+          icon: const Icon(Icons.add, size: 19),
+          onPressed: () => showAddSong(context),
+        ),
+      ],
+    ),
   );
 
   @override
@@ -140,64 +177,101 @@ class _MainScreenState extends State<MainScreen> {
         backgroundColor: Forest.base,
         body: SafeArea(
           bottom: false,
-          child: Column(children: [
-            if (_selected != _Tab.tuner || wide)
-              Theme(data: theme, child: Builder(builder: (context) => _header(context, wide))),
-            Expanded(
-              child: DecoratedBox(
-                decoration: const BoxDecoration(gradient: LinearGradient(
-                  begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                  colors: [Forest.base, Forest.bar, Color(0xFF02120E)],
-                )),
+          child: Column(
+            children: [
+              if (_selected != _Tab.tuner || wide)
+                Theme(
+                  data: theme,
+                  child: Builder(builder: (context) => _header(context, wide)),
+                ),
+              Expanded(
                 child: DecoratedBox(
-                  decoration: const BoxDecoration(gradient: RadialGradient(
-                    center: Alignment(0, -1.25), radius: .88,
-                    colors: [Color(0xEB0A3629), Color(0x000A3629)],
-                  )),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Forest.base, Forest.bar, Color(0xFF02120E)],
+                    ),
+                  ),
                   child: DecoratedBox(
-                    decoration: const BoxDecoration(gradient: RadialGradient(
-                      center: Alignment(-.7, 1.1), radius: .8,
-                      colors: [Color(0xA60A3629), Color(0x000A3629)],
-                    )),
-                    child: IndexedStack(index: _selected.index, children: [
-                      Theme(data: theme, child: DashboardScreen(
-                        onSongs: () => _select(_Tab.songs),
-                        onTuner: () => _select(_Tab.tuner),
-                        onSong: _openSong, recent: _recent,
-                      )),
-                      Theme(data: theme, child: SongsScreen(
-                        onSong: _openSong, favorites: _favorites,
-                        onFavorite: _toggleFavorite, recent: _recent,
-                      )),
-                      TunerScreen(
-                        active: _selected == _Tab.tuner,
-                        onBack: () => _select(_Tab.home),
+                    decoration: const BoxDecoration(
+                      gradient: RadialGradient(
+                        center: Alignment(0, -1.25),
+                        radius: .88,
+                        colors: [Color(0xEB0A3629), Color(0x000A3629)],
                       ),
-                    ]),
+                    ),
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(
+                        gradient: RadialGradient(
+                          center: Alignment(-.7, 1.1),
+                          radius: .8,
+                          colors: [Color(0xA60A3629), Color(0x000A3629)],
+                        ),
+                      ),
+                      child: IndexedStack(
+                        index: _selected.index,
+                        children: [
+                          Theme(
+                            data: theme,
+                            child: DashboardScreen(
+                              onSongs: () => _select(_Tab.songs),
+                              onTuner: () => _select(_Tab.tuner),
+                              onSong: _openSong,
+                              recent: _recent,
+                            ),
+                          ),
+                          Theme(
+                            data: theme,
+                            child: SongsScreen(
+                              onSong: _openSong,
+                              favorites: _favorites,
+                              onFavorite: _toggleFavorite,
+                              recent: _recent,
+                            ),
+                          ),
+                          TunerScreen(
+                            active: _selected == _Tab.tuner,
+                            onBack: () => _select(_Tab.home),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ]),
+            ],
+          ),
         ),
-        bottomNavigationBar: wide ? null : Container(
-          decoration: const BoxDecoration(color: Forest.bar,
-            border: Border(top: BorderSide(color: Forest.line))),
-          child: SafeArea(top: false, child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: _nav(wide: false),
-          )),
-        ),
+        bottomNavigationBar: wide
+            ? null
+            : Container(
+                decoration: const BoxDecoration(
+                  color: Forest.bar,
+                  border: Border(top: BorderSide(color: Forest.line)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 4,
+                    ),
+                    child: _nav(wide: false),
+                  ),
+                ),
+              ),
       );
     },
   );
 }
 
 class _Wordmark extends StatelessWidget {
-  const _Wordmark({super.key});
+  const _Wordmark();
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'azef', image: true,
+    label: 'azef',
+    image: true,
     child: const CustomPaint(size: Size(81.2, 28), painter: AzefMark()),
   );
 }

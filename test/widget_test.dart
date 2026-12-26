@@ -26,7 +26,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadDesignFonts);
   testWidgets('Every main tab fits mobile and desktop sizes', (tester) async {
-    for (final size in [const Size(320, 568), const Size(390, 844), const Size(1440, 900)]) {
+    for (final size in [
+      const Size(320, 568),
+      const Size(390, 844),
+      const Size(1440, 900),
+    ]) {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       await tester.pumpWidget(const YallaGuitarApp());
@@ -121,26 +125,37 @@ void main() {
     },
   );
 
-  testWidgets('Paper layout leaves tempo and the playback clock coupled', (tester) async {
+  testWidgets('Paper layout leaves tempo and the playback clock coupled', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(486, 878);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(MaterialApp(
-      home: GameScreen(song: songs.first, chart: demoChart),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(song: songs.first, chart: demoChart),
+      ),
+    );
     await tester.tap(find.byKey(const ValueKey('game-start-preview')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 3100));
     final board = tester.getRect(find.byKey(const ValueKey('guitar-board')));
     expect(board.top, lessThan(10));
     expect(board.bottom, closeTo(260, 10));
-    expect(tester.getCenter(find.byKey(const ValueKey('game-toggle'))).dx,
-        closeTo(243, .1));
-    expect(tester.getCenter(find.byKey(const ValueKey('hand-zoom'))).dy,
-        closeTo(708, 16));
-    double progress() => tester.widget<LinearProgressIndicator>(
-        find.byKey(const ValueKey('session-progress'))).value!;
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('game-toggle'))).dx,
+      closeTo(243, .1),
+    );
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('hand-zoom'))).dy,
+      closeTo(708, 16),
+    );
+    double progress() => tester
+        .widget<LinearProgressIndicator>(
+          find.byKey(const ValueKey('session-progress')),
+        )
+        .value!;
     await tester.pump(const Duration(milliseconds: 300));
     final normal = progress();
     expect(normal, greaterThan(0));
@@ -153,7 +168,7 @@ void main() {
     expect(find.text('${(demoChart.bpm * .5).round()} BPM'), findsOneWidget);
     final start = progress();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(progress()-start, closeTo(normal * .5, .000001));
+    expect(progress() - start, closeTo(normal * .5, .000001));
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -174,7 +189,9 @@ void main() {
           home: GameScreen(song: songs.first, chart: demoChart),
         ),
       );
-      await tester.ensureVisible(find.byKey(const ValueKey('game-start-preview')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('game-start-preview')),
+      );
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('game-start-preview')));
       await tester.pump();

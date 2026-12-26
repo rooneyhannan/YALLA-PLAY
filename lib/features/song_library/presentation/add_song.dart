@@ -44,69 +44,68 @@ const _ways = {
 
 /// The ways to add a song, each opening Yalla Studio at its step; those
 /// the Studio cannot do yet are shown greyed out as coming soon.
-  void showAddSong(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            key: const ValueKey('add-song-sheet'),
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('أضف أغنية', style: Theme.of(context).textTheme.titleLarge),
-              const Padding(
-                padding: EdgeInsets.only(top: 2, bottom: 8),
-                child: Text(
-                  'يحوّلها استوديو يلا إلى تاب، ثم تجدها هنا في «أغانيّ».',
-                  style: TextStyle(fontSize: 13, color: Forest.muted),
-                ),
+void showAddSong(BuildContext context) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          key: const ValueKey('add-song-sheet'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('أضف أغنية', style: Theme.of(context).textTheme.titleLarge),
+            const Padding(
+              padding: EdgeInsets.only(top: 2, bottom: 8),
+              child: Text(
+                'يحوّلها استوديو يلا إلى تاب، ثم تجدها هنا في «أغانيّ».',
+                style: TextStyle(fontSize: 13, color: Forest.muted),
               ),
-              for (final MapEntry(key: way, value: (icon, name, hint))
-                  in _ways.entries)
-                ListTile(
-                  key: ValueKey('add-${way.name}'),
-                  enabled: way.available,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  leading: CircleAvatar(
-                    backgroundColor: way.available
-                        ? Forest.paper.withValues(alpha: .15)
-                        : Forest.raised,
-                    child: Icon(
-                      icon,
-                      color: way.available ? Forest.paper : Colors.white38,
-                    ),
+            ),
+            for (final MapEntry(key: way, value: (icon, name, hint))
+                in _ways.entries)
+              ListTile(
+                key: ValueKey('add-${way.name}'),
+                enabled: way.available,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: CircleAvatar(
+                  backgroundColor: way.available
+                      ? Forest.paper.withValues(alpha: .15)
+                      : Forest.raised,
+                  child: Icon(
+                    icon,
+                    color: way.available ? Forest.paper : Colors.white38,
                   ),
-                  title: Text(name),
-                  subtitle: Text(hint),
-                  trailing: way.available
-                      ? const Icon(Icons.chevron_left)
-                      : Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: Forest.line),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            'قريباً',
-                            style: TextStyle(fontSize: 11),
-                          ),
-                        ),
-                  onTap: () {
-                    Navigator.pop(context);
-                    StudioLink.start(way);
-                  },
                 ),
-            ],
-          ),
+                title: Text(name),
+                subtitle: Text(hint),
+                trailing: way.available
+                    ? const Icon(Icons.chevron_left)
+                    : Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: Forest.line),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Text(
+                          'قريباً',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                      ),
+                onTap: () {
+                  Navigator.pop(context);
+                  StudioLink.start(way);
+                },
+              ),
+          ],
         ),
       ),
-    );
-  }
-
+    ),
+  );
+}

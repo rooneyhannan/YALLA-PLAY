@@ -14,13 +14,18 @@ abstract final class Forest {
 
   static ThemeData menu(ThemeData parent) => parent.copyWith(
     colorScheme: parent.colorScheme.copyWith(
-      primary: paper, onPrimary: base, surface: sheet,
-      onSurface: paper, onSurfaceVariant: muted,
-      surfaceContainerLow: sheet, surfaceContainerHigh: sheet,
+      primary: paper,
+      onPrimary: base,
+      surface: sheet,
+      onSurface: paper,
+      onSurfaceVariant: muted,
+      surfaceContainerLow: sheet,
+      surfaceContainerHigh: sheet,
     ),
     textTheme: parent.textTheme.apply(bodyColor: paper, displayColor: paper),
     bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: sheet, modalBackgroundColor: sheet,
+      backgroundColor: sheet,
+      modalBackgroundColor: sheet,
       dragHandleColor: muted,
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -32,6 +37,9 @@ abstract final class Forest {
   );
 
   static BoxDecoration panel(double radius, {Color color = surface}) =>
-      BoxDecoration(color: color, border: Border.all(color: line),
-        borderRadius: BorderRadius.circular(radius));
+      BoxDecoration(
+        color: color,
+        border: Border.all(color: line),
+        borderRadius: BorderRadius.circular(radius),
+      );
 }
