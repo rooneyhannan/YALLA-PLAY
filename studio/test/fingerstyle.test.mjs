@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce, strokes, thinned } from '../fingerstyle.js';
+import { gp5 } from '../guitarpro.js';
+import { fromJson, midiOf, toJson } from '../transcribe.js';
+
+const n = (start, midi, amplitude = 0.7, duration = 0.4) => ({ start, duration, midi, amplitude });
+const beats = Array.from({ length: 12 }, (_, k) => k * 0.5);
+const pitches = (tab, t) => tab.filter((x) => x.t === t).map((x) => midiOf(x.s, x.f)).sort((a, b) => a - b);
+
+test('notes struck together stay together, each on its own string', () => {
+  // Bass and tune, then a broken E minor, then an open chord.
+  const heard = [n(0.01, 40), n(0.03, 76), n(0.26, 55), n(0.5, 59), n(0.76, 64), n(1.0, 40), n(1.01, 47), n(1.02, 52), n(1.03, 55), n(1.03, 59), n(1.04, 64)];
+  const tab = gripTab(fingerstyle(heard, beats));
+  assert.deepEqual(pitches(tab, 0), [40, 76]);
+  assert.deepEqual([2, 4, 6].map((t) => pitches(tab, t)), [[55], [59], [64]]);
+  assert.deepEqual(pitches(tab, 8), [40, 47, 52, 55, 59, 64]);
+  assert.deepEqual(tab.filter((x) => x.t === 8).map((x) => [x.s, x.f]), [[1, 0], [2, 0], [3, 0], [4, 2], [5, 2], [6, 0]]);
+  for (const t of new Set(tab.map((x) => x.t))) {
+    const at = tab.filter((x) => x.t === t);
+    assert.equal(new Set(at.map((x) => x.s)).size, at.length);
+    const frets = at.filter((x) => x.f).map((x) => x.f);
+    if (frets.length) assert.ok(Math.max(...frets) - Math.min(...frets) < 4);
+  }
+  assert.equal(severalAtOnce(tab), true);
+});
+
+test('overtones, faint notes and a string ringing on are no strokes', () => {
+  const heard = [n(0, 40, 0.9, 1.5), n(0.01, 52, 0.4), n(0.5, 40, 0.5), n(0.5, 64, 0.7), n(0.7, 60, 0.2)];
+  assert.deepEqual(strokes(heard).map((x) => x.midi), [40, 64]);
+});
+
+test('what no hand can hold loses an inner note, not the bass or the top', () => {
+  // Three pitches that only the lowest string has within reach of each other.
+  const tab = gripTab([{ tick: 0, midi: 41, length: 4, amplitude: 0.8 }, { tick: 0, midi: 42, length: 4, amplitude: 0.5 }, { tick: 0, midi: 60, length: 4, amplitude: 0.8 }]);
+  assert.deepEqual(pitches(tab, 0), [41, 60]);
+});
+
+test('one finger per note, the index alone may lie across a fret', () => {
+  // E major, then an F barre.
+  const open = [[1, 0], [2, 0], [3, 1], [4, 2], [5, 2], [6, 0]].map(([s, f]) => ({ t: 0, s, f }));
+  assert.deepEqual(gripFingers(open), [0, 0, 1, 3, 2, 0]);
+  const barre = [[1, 1], [2, 1], [3, 2], [4, 3], [5, 3], [6, 1]].map(([s, f]) => ({ t: 0, s, f }));
+  assert.deepEqual(gripFingers(barre), [1, 1, 2, 4, 3, 1]);
+});
+
+test('made easier and moved, and kept by the song file and Guitar Pro', () => {
+  const grid = fingerstyle([n(0, 40), n(0, 52, 0.6), n(0, 55, 0.8), n(0, 64), n(0.5, 59)], beats);
+  assert.deepEqual(thinned(grid, 1).map((x) => x.midi), [40, 55, 64, 59]);
+  assert.deepEqual(thinned(grid, 2).map((x) => x.midi), [40, 64, 59]);
+  const tab = gripChart(grid, { transpose: 2 });
+  assert.deepEqual(pitches(tab, 0), [42, 54, 57, 66]);
+  const meta = { id: 'x', title: 'X', artist: '', bpm: 120, ticksPerBeat: 4, beatsPerBar: 3 };
+  assert.equal(fromJson(toJson(meta, tab)).notes.length, tab.length);
+  assert.ok(gp5(meta, tab, []).length > 500);
+});
