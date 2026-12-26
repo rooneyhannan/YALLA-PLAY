@@ -2,13 +2,13 @@
 // into a guitar tab, correct it by hand and save it as a yalla-song/1 file.
 import {
   BACKING_GUITARS, BACKING_RHYTHMS, CHORD_QUALITIES, DEFAULT_BACKING, ROOT_NAMES, appSongIds, backingOf, assignFingers, chartNotes, fingerTab, chordName, chordTones, detectTempo, findMaqam, fromJson,
-  hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks,
+  hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks, withoutEchoes, withRises,
   SONG_PAGE, agreeing, audioUrl, awake, soundFrom, pcm16, songOfVideo, startOf, transcribedNotes, TRANSCRIBER, transcriberUrl, videoOf, withSong,
 } from './transcribe.js';
 import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
-import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce, withRises } from './fingerstyle.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce } from './fingerstyle.js';
 import { leadLine, writeSung } from './sung.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
@@ -170,7 +170,8 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
         }
       } else {
         detected = await recognize(samples, 0, decoded.duration, null, { slow: 2 });
-        if (mode === 'fingerstyle') detected = withRises(detected, samples, RATE);
+        detected = withRises(detected, samples, RATE);
+        if (mode === 'lead') detected = withoutEchoes(detected);
       }
       const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
       // A bar before the first downbeat, for notes leading into it.
@@ -178,7 +179,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
       const bar = beats[down] - beats[Math.max(0, down - beatsPerBar)] || beatsPerBar * 60 / analysis.bpm;
       const upbeat = !strings || detected.some((n) => n.amplitude >= 0.35 && n.start < beats[down] - 0.08 * bar);
       const origin = down - (upbeat ? beatsPerBar : 0);
-      const melody = leadLine(detected, beats, { origin, ticksPerBeat: 4, ...(exact ? { minAmp: 0 } : { solo: true }) });
+      const melody = leadLine(withoutEchoes(detected), beats, { origin, ticksPerBeat: 4, ...(exact ? { minAmp: 0 } : { solo: true }) });
       // The tempo of the whole recording, not of its first beat, so that it stays under the notes.
       const beat = (beats[beats.length - 1] - beats[down]) / (beats.length - 1 - down) || 60 / analysis.bpm;
       tempo = { bpm: Math.round(600 / beat) / 10, offset: beats[down] - (down - origin) * beat };
@@ -258,7 +259,8 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
       if (read) diagnose(false, `Melodie gelesen: ${read.notes.length} Noten`);
       state.song = { analysis: chosen, choice: choice.hook ?? 'all', file: file.name, grid: tempo, melody: read?.notes ?? null, raw };
     } else {
-      detected = exact ? (await transcribeOnServer(samples)).notes : await recognize(samples, 0, decoded.duration, null, { slow: 2 });
+      detected = exact ? (await transcribeOnServer(samples)).notes
+        : withoutEchoes(withRises(await recognize(samples, 0, decoded.duration, null, { slow: 2 }), samples, RATE));
     }
     diagnose(false, `${detected.length} Töne gehört`);
     state.detected = detected;

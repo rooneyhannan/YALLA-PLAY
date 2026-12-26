@@ -2,12 +2,12 @@
 //   node studio/bench/bench.mjs <folder> [--misses] [--save file] [--against file]
 // Each <folder>/*.json is one piece: {id, backing, beats, first, beatsPerBar,
 // normal, slow: [[start, duration, midi, amplitude, attack, rise?]] as Basic Pitch
-// heard them (rise: withRises, for several strings), ref: [[start or null, midi]], from?, to?}, with polyphonic: true
+// heard them (rise: withRises), ref: [[start or null, midi]], from?, to?}, with polyphonic: true
 // for several strings at once (every start known then). The pieces are not in
 // this repository: the recordings belong to others.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { agreeing, midiOf, noteName, pickMelody } from '../transcribe.js';
+import { agreeing, midiOf, noteName, pickMelody, withoutEchoes } from '../transcribe.js';
 import { leadLine } from '../sung.js';
 import { fingerstyle, gripTab } from '../fingerstyle.js';
 
@@ -16,7 +16,7 @@ const notesOf = (rows) => rows.map(([start, duration, midi, amplitude, attack, r
 /** The melody the Studio writes in a mode, as [{start, midi}]. */
 export function written(piece, mode) {
   const heard = agreeing(notesOf(piece.slow), notesOf(piece.normal));
-  if (mode === 'single') return pickMelody(heard);
+  if (mode === 'single') return pickMelody(withoutEchoes(heard));
   const { beats, beatsPerBar } = piece;
   const origin = Math.max(0, beats.findIndex((b) => b >= piece.first - 0.05)) - beatsPerBar;
   const beat = beats[1] - beats[0];
@@ -25,7 +25,7 @@ export function written(piece, mode) {
   if (mode === 'fingerstyle') {
     return gripTab(fingerstyle(heard, beats, { origin })).map((n) => ({ start: at(origin + n.t / 4), midi: midiOf(n.s, n.f) }));
   }
-  return leadLine(heard, beats, { origin, solo: true }).map((n) => ({ start: at(origin + n.tick / 4), midi: n.midi }));
+  return leadLine(withoutEchoes(heard), beats, { origin, solo: true }).map((n) => ({ start: at(origin + n.tick / 4), midi: n.midi }));
 }
 
 /**

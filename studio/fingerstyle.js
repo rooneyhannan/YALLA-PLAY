@@ -12,43 +12,6 @@ const SPAN = 4;
 const HIGHEST = 19;
 const positions = (midi) => anywhere(midi, HIGHEST);
 
-/** How loud [hz] sounds in [count] samples from [from]. */
-function loudness(samples, from, count, hz, rate) {
-  const w = (2 * Math.PI * hz) / rate, c = 2 * Math.cos(w);
-  let a = 0, b = 0;
-  for (let i = 0; i < count; i++) {
-    const v = (samples[from + i] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / count));
-    const next = v + c * a - b;
-    b = a;
-    a = next;
-  }
-  return Math.sqrt(Math.max(0, a * a + b * b - c * a * b)) / count;
-}
-
-/**
- * The notes with their {rise}: by how many dB the pitch itself gets louder
- * where the note starts, over its first four overtones. A string struck
- * again rises; one ringing on under another string's stroke does not.
- */
-export function withRises(notes, samples, rate) {
-  const count = Math.round(0.08 * rate), gap = 0.02;
-  const middle = (a) => (a.length ? (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2 : 0);
-  return notes.map((n) => {
-    const pitch = 440 * 2 ** ((n.midi - 69) / 12);
-    // The detector may place a start some 50 ms off.
-    const rises = [-0.05, -0.025, 0, 0.025, 0.05].map((off) => {
-      const start = n.start + off, all = [];
-      for (let h = 1; h <= 4 && pitch * h < 5000; h++) {
-        const after = loudness(samples, Math.round((start + gap) * rate), count, pitch * h, rate);
-        const before = loudness(samples, Math.round((start - gap) * rate) - count, count, pitch * h, rate);
-        all.push(20 * Math.log10((after + 2e-5) / (before + 2e-5)));
-      }
-      return middle(all.sort((a, b) => a - b));
-    });
-    return { ...n, rise: Math.max(...rises) };
-  });
-}
-
 /** The least {rise} of a string struck again, in dB. */
 const STRUCK_AGAIN = 2;
 

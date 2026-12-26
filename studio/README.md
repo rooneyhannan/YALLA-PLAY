@@ -118,6 +118,8 @@ allein* found 70 %). Instagram often refuses servers (a login asked, or HTTP 429
 the helper says so, and *📁 Stattdessen Video-/Audiodatei öffnen* reads the reel saved or screen-recorded on
 the phone with the mode chosen. With a cookies file of an Instagram account (Netscape format) as a Render
 secret file named `cookies.txt` (or one named by the environment variable `COOKIES_FILE`), yt-dlp sends it along.
+Before it, and before *Ein Instrument*, `withoutEchoes` drops notes that neither get louder where they start
+(`withRises`) nor are plucked there (`withAttacks`): strings and backing ringing on.
 
 **Several strings at once** (*Fingerstyle / Akkorde*, `fingerstyle.js`) is for a guitar playing bass, chords and
 tune together. `strokes` keeps what Basic Pitch heard but for faint notes, overtones and strings ringing on (`withRises`: beside another

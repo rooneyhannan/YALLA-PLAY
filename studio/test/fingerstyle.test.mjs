@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce, strokes, thinned, withRises } from '../fingerstyle.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, severalAtOnce, strokes, thinned } from '../fingerstyle.js';
 import { gp5 } from '../guitarpro.js';
-import { fromJson, midiOf, toJson } from '../transcribe.js';
+import { fromJson, midiOf, toJson, withoutEchoes, withRises } from '../transcribe.js';
 
 const n = (start, midi, amplitude = 0.7, duration = 0.4) => ({ start, duration, midi, amplitude });
 const beats = Array.from({ length: 12 }, (_, k) => k * 0.5);
@@ -76,4 +76,9 @@ test('a string ringing on beside a stroke is not struck again', () => {
 
 test('a tune above the fifteenth fret stays', () => {
   assert.deepEqual(gripTab(fingerstyle([n(0, 81)], beats)).map((x) => [x.s, x.f]), [[1, 17]]);
+});
+
+test('a melody goes without what neither gets louder nor is plucked', () => {
+  const notes = [{ rise: 0, attack: 2 }, { rise: 0, attack: 9 }, { rise: 6, attack: 2 }, { attack: 2 }, {}];
+  assert.deepEqual(withoutEchoes(notes), notes.slice(1));
 });
