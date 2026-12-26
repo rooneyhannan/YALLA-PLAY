@@ -681,7 +681,7 @@ class HandPainter extends CustomPainter {
     final image = instrument;
     if (image == null) {
       // Never show a detached fingerboard while the asset is decoding.
-      canvas.drawRect(scene.viewport, Paint()..color=const Color(0xff202d3b));
+      canvas.drawRect(scene.viewport, Paint()..color=const Color(0xff0e342b));
       canvas.restore();
       return;
     }
@@ -708,7 +708,7 @@ class HandPainter extends CustomPainter {
       _vector(canvas,scene,tint,layout,fingers,image);
     } else {
       canvas.drawRect(scene.viewport, Paint()..shader=ui.Gradient.radial(
-        const Offset(233,148), 405, const [Color(0xff313e4a),Color(0xff171e28)]));
+        const Offset(233,148), 405, const [Color(0xff1b4a3c),Color(0xff092920)]));
       final x = scene.palmX;
       // Limit shader work to the hand and the narrow strip of strings.
       Rect tiltedBounds(double left, double top, double right, double bottom) =>
@@ -815,7 +815,7 @@ class HandPainter extends CustomPainter {
     final world = layout.world;
     final left = layout.nut;
     final right = world(_extended ? 1084.0 : 985.0);
-    c.drawRect(scene.viewport,Paint()..color=const Color(0xff202d3b));
+    c.drawRect(scene.viewport,Paint()..color=const Color(0xff0e342b));
     void link(Offset a,Offset b,double r,Color color) {
       final v = b-a;
       final normal = Offset(-v.dy,v.dx)*(r/math.max(.1,v.distance));
