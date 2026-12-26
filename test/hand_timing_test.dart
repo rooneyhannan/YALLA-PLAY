@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/core/models/song.dart';
+import 'package:yalla_play/core/theme/app_theme.dart';
+import 'package:yalla_play/core/theme/forest.dart';
 import 'package:yalla_play/features/game/data/song_chart.dart';
 import 'package:yalla_play/features/game/data/song_data.dart';
 import 'package:yalla_play/features/game/presentation/game_screen.dart';
@@ -27,6 +29,27 @@ void main() {
     expect(window.firstAt(9950.25), 9950);
     expect(window.firstAt(10001), notes.length);
     expect(window.firstAt(-1), 0);
+  });
+
+  testWidgets('azef and cream controls in both player layouts', (tester) async {
+    const chart = SongChart(id: 'ui', title: 'UI', artist: '', bpm: 120,
+        notes: [ChartNote(0, Note(1, 1, 4))]);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    for (final size in [const Size(390, 844), const Size(1280, 720)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(MaterialApp(theme: AppTheme.darkTheme,
+        home: GameScreen(song: songs.first, chart: chart)));
+      expect(find.bySemanticsLabel('azef'), findsOneWidget);
+      expect(find.text('Yalla Guitar'), findsNothing);
+      final start = tester.element(find.byKey(const ValueKey('game-start')));
+      expect(Theme.of(start).colorScheme.primary, Forest.paper);
+      expect(Theme.of(start).filledButtonTheme.style!.backgroundColor!.resolve({}), Forest.paper);
+      final play = tester.widget<IconButton>(find.byKey(const ValueKey('game-toggle')));
+      expect(play.style!.backgroundColor!.resolve({}), Forest.paper);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('120 display ticks advance the tab without rebuilding the controls',
@@ -107,20 +130,25 @@ void main() {
     expect(hand().zoom,1);
     expect(hand().pose.contactDepth(1), greaterThan(.99));
     await tester.pump(const Duration(milliseconds: 210));
-    // 200 ms into the 445 ms window. The return now takes 70% of it.
-    expect(hand().pose.contactDepth(1), closeTo(.293,.005));
-    expect(hand().pose.contactDepth(3),1);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(hand().pose.contactDepth(1),lessThan(.01));
-    expect(hand().pose.contactDepth(3),1);
-    // At 1570 ms the old finger is free, even though the next one
-    // is still travelling. Its original 1695 ms landing is unchanged.
+    // At 1450 ms (well into the second note) the index is still planted.
+    expect(hand().pose.contactDepth(1), 1);
+    expect(hand().pose.contactDepth(3), 1);
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(hand().pose.contactDepth(1), 1);
+    // At 1550 ms the third grip starts. The old finger returns quickly,
+    // with no jump, while the new finger keeps its 1695 ms landing.
     await tester.pump(const Duration(milliseconds: 20));
-    expect(hand().pose.contactDepth(1),0);
-    expect(hand().pose.contactDepth(2),lessThan(1));
-    await tester.pump(const Duration(milliseconds: 130));
-    expect(hand().pose.contactDepth(1),0);
-    expect(hand().pose.contactDepth(2),1);
+    expect(hand().pose.contactDepth(1), 1);
+    await tester.pump(const Duration(milliseconds: 25));
+    expect(hand().pose.contactDepth(1), inExclusiveRange(0, 1));
+    expect(hand().pose.contactDepth(3), 1);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(hand().pose.contactDepth(1), 0);
+    expect(hand().pose.contactDepth(3), 1);
+    expect(hand().pose.contactDepth(2), lessThan(1));
+    await tester.pump(const Duration(milliseconds: 65));
+    expect(hand().pose.contactDepth(1), 0);
+    expect(hand().pose.contactDepth(2), 1);
     await tester.pump(const Duration(seconds: 5));
     expect(tester.state(find.byType(FrettingHand)), same(mountedHand));
     expect(hand().showHand, isFalse);

@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/core/models/song.dart';
 import 'package:yalla_play/features/game/data/note_judge.dart';
 import 'package:yalla_play/features/game/data/song_data.dart';
+import 'package:yalla_play/features/game/data/song_chart.dart';
+import 'package:yalla_play/features/game/presentation/hand_painter.dart';
 import 'package:yalla_play/features/game/presentation/game_screen.dart';
 import 'package:yalla_play/features/tuner/data/tuner_engine.dart';
 import 'package:yalla_play/features/tuner/data/tuning.dart';
@@ -221,6 +223,44 @@ void main() {
       tester.widget<Text>(find.byKey(const ValueKey('game-multiplier'))).data,
       '×1',
     );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('waiting for the middle note keeps the previous pad still', (
+    tester,
+  ) async {
+    const chart = SongChart(
+      id: 'hold',
+      title: 'Hold',
+      artist: '',
+      bpm: 120,
+      notes: [
+        ChartNote(0, Note(2, 1, 4), finger: 1),
+        ChartNote(4, Note(2, 3, 4), finger: 3),
+        ChartNote(8, Note(2, 4, 4), finger: 4),
+      ],
+    );
+    final engine = FakeTunerEngine();
+    await tester.pumpWidget(MaterialApp(
+      home: GameScreen(song: songs.first, chart: chart, engineFactory: () => engine),
+    ));
+    HandPose read() => (tester.widget<CustomPaint>(
+      find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter).pose;
+    await tester.tap(find.byKey(const ValueKey('game-start-practice')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 3100));
+    await tester.pump(const Duration(seconds: 1));
+    engine.onPitch!(null, .001);
+    engine.onPitch!(noteFrequency(chart.notes.first.note), .05);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(seconds: 1));
+    final held = read();
+    expect(held.contactDepth(1), 1);
+    expect(held.contactDepth(3), 1);
+    expect(held.pressure, [0, 0, 1, 0]);
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byKey(const ValueKey('game-waiting')), findsOneWidget);
+    expect(read(), same(held));
     await tester.pumpWidget(const SizedBox());
   });
 

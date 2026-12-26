@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/models/song.dart';
-import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/forest.dart';
 import '../../song_library/data/my_songs.dart';
 import '../data/song_chart.dart';
 import 'game_screen.dart';
@@ -43,10 +43,10 @@ class _SongLoaderState extends State<SongLoader> {
                     'تعذّر تحميل نوتة الأغنية.\n${snapshot.error}',
                     key: const ValueKey('song-load-error'),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: AppTheme.cream),
+                    style: const TextStyle(color: Forest.paper),
                   ),
                 )
-              : const CircularProgressIndicator(),
+              : const CircularProgressIndicator(color: Forest.paper),
         ),
       );
     },

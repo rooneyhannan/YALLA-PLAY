@@ -5,6 +5,8 @@ import 'package:flutter/scheduler.dart';
 
 import '../../../core/models/song.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/forest.dart';
+import '../../home/presentation/azef_mark.dart';
 import '../../tuner/data/tuner_engine.dart';
 import '../../tuner/data/tuning.dart';
 import '../data/arrangement.dart';
@@ -478,7 +480,28 @@ class _GameScreenState extends State<GameScreen>
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    // Scope the primary colour to this route, including the default Material
+    // buttons, focus states and progress bars.
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
+          primary: Forest.paper,
+          onPrimary: Forest.base,
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: (theme.filledButtonTheme.style ?? const ButtonStyle()).copyWith(
+            backgroundColor: const WidgetStatePropertyAll(Forest.paper),
+            foregroundColor: const WidgetStatePropertyAll(Forest.base),
+          ),
+        ),
+      ),
+      child: _player(),
+    );
+  }
+
+  Widget _player() => Scaffold(
     backgroundColor: playerGreen,
     body: SafeArea(
       child: Directionality(
@@ -576,16 +599,6 @@ class _GameScreenState extends State<GameScreen>
     ),
   );
 
-  // Continue the return on song time while the next finger approaches.
-  // Time spent waiting in practice belongs only to the current stop.
-  double _releaseAt(int i, {double waited = 0}) {
-    final span = i+1 < _notes.length
-        ? (_judge.starts[i+1] - _judge.starts[i]) / _ticksPerSecond - _handTiming(i+1).lead
-        : _notes[i].note.d / _ticksPerSecond;
-    final elapsed = (_currentTick - _judge.starts[i]) / _ticksPerSecond + waited;
-    return (elapsed / math.max(.001, .70 * span)).clamp(0.0,1.0).toDouble();
-  }
-
   /// The fretting hand with the finger for the current note lit, and what
   /// to play in words.
   Widget _handGuide(bool stacked, Widget? zoom) {
@@ -615,9 +628,6 @@ class _GameScreenState extends State<GameScreen>
                 showHand: i != null,
                 glow: glow,
                 duration: move,
-                releaseProgress: i == null ? 0 : _releaseAt(i,
-                    waited: _practicing ? _waited ?? 0.0 : 0.0),
-                previous: i != null && i > 0 ? (_poses[i-1], _releaseAt(i-1)) : null,
                 zoom: _displayZoom,
               ),
             ),
@@ -670,7 +680,7 @@ class _GameScreenState extends State<GameScreen>
             tooltip: plus ? 'تكبير لوحة الأصابع' : 'تصغير لوحة الأصابع',
             padding: EdgeInsets.zero,
             iconSize: 20,
-            color: AppTheme.cream,
+            color: Forest.paper,
             onPressed: (plus ? _displayZoom >= PlayerView.maxZoom : _displayZoom <= PlayerView.minZoom)
                 ? null : () => _zoomTo((_displayZoom * 10 + (plus ? 1 : -1)).round()/10),
             icon: Icon(plus ? Icons.add_rounded : Icons.remove_rounded),
@@ -711,7 +721,7 @@ class _GameScreenState extends State<GameScreen>
                   onPressed: () => _zoomTo(1),
                   style: TextButton.styleFrom(
                     padding: EdgeInsets.zero,
-                    foregroundColor: AppTheme.gold,
+                    foregroundColor: Forest.paper,
                   ),
                   child: FittedBox(child: Text('${(_displayZoom*100).round()}%')),
                 ),
@@ -746,11 +756,16 @@ class _GameScreenState extends State<GameScreen>
           ),
           Flexible(fit: FlexFit.tight, child: Align(alignment: Alignment.centerLeft,
             child: FittedBox(fit: BoxFit.scaleDown,
-              child: Transform.rotate(angle: -.035, child: Text('Yalla Guitar',
-                style: TextStyle(fontFamily: 'YallaPen', fontSize: 30*u, height: 1.15,
-                  color: _ink, fontWeight: FontWeight.w700,
-                  decoration: TextDecoration.underline, decorationColor: _ink,
-                  decorationThickness: 1.3)))))),
+              child: Semantics(
+                label: 'azef',
+                image: true,
+                child: CustomPaint(
+                  size: Size(104.4 * u, 36 * u),
+                  painter: const AzefMark(color: _ink),
+                ),
+              ),
+            ),
+          )),
           Tooltip(message: _metronome ? 'إيقاف المترونوم' : 'تشغيل المترونوم',
             child: TextButton.icon(
               key: const ValueKey('game-metronome'),
@@ -797,13 +812,13 @@ class _GameScreenState extends State<GameScreen>
               ])),
               Container(width:diameter,height:diameter,padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xffffe29d),width: 1.5)),
+                  border: Border.all(color: Forest.paper,width: 1.5)),
                 child: IconButton.filled(
                   key: const ValueKey('game-toggle'),
                   tooltip: _playing ? 'إيقاف مؤقت' : 'متابعة',
                   onPressed: _toggle,
                   padding: EdgeInsets.zero,
-                  style: IconButton.styleFrom(backgroundColor: const Color(0xffffd675),
+                  style: IconButton.styleFrom(backgroundColor: Forest.paper,
                     foregroundColor: _ink),
                   iconSize: diameter*.49,
                   icon: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded))),
@@ -840,7 +855,7 @@ class _GameScreenState extends State<GameScreen>
                 value: speed,
                 child: Text(
                   '$speed×',
-                  style: const TextStyle(color: AppTheme.cream),
+                  style: const TextStyle(color: Forest.paper),
                 ),
               ),
           ],
@@ -860,8 +875,8 @@ class _GameScreenState extends State<GameScreen>
           tooltip: _playing ? 'إيقاف مؤقت' : 'متابعة',
           onPressed: _toggle,
           style: IconButton.styleFrom(
-            backgroundColor: AppTheme.gold,
-            foregroundColor: const Color(0xFF241A00),
+            backgroundColor: Forest.paper,
+            foregroundColor: Forest.base,
           ),
           icon: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
         ),
@@ -910,7 +925,7 @@ class _GameScreenState extends State<GameScreen>
     ),
   );
 
-  /// A sound on/off switch: gold while on, crossed out and dim while off.
+  /// A sound on/off switch: cream while on, crossed out and dim while off.
   Widget _soundSwitch({
     required String key,
     required bool on,
@@ -929,7 +944,7 @@ class _GameScreenState extends State<GameScreen>
     icon: Stack(
       alignment: Alignment.center,
       children: [
-        Icon(icon, color: on ? AppTheme.gold : Colors.white38),
+        Icon(icon, color: on ? Forest.paper : Colors.white38),
         if (!on)
           Transform.rotate(
             angle: -.8,
@@ -944,7 +959,7 @@ class _GameScreenState extends State<GameScreen>
     decoration: BoxDecoration(
       color: AppTheme.surface.withValues(alpha: .95),
       borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: AppTheme.border),
+      border: Border.all(color: Forest.paper.withValues(alpha: .18)),
     ),
     child: Column(
       mainAxisSize: MainAxisSize.min,
@@ -952,7 +967,7 @@ class _GameScreenState extends State<GameScreen>
         Icon(
           _finished ? Icons.check_circle_outline : Icons.pause_circle_outline,
           size: 40,
-          color: AppTheme.gold,
+          color: Forest.paper,
         ),
         const SizedBox(height: 8),
         Text(
@@ -989,7 +1004,7 @@ class _GameScreenState extends State<GameScreen>
           style: const TextStyle(
             fontSize: 22,
             fontWeight: FontWeight.w700,
-            color: AppTheme.gold,
+            color: Forest.paper,
           ),
         )
       else ...[
@@ -999,7 +1014,7 @@ class _GameScreenState extends State<GameScreen>
           style: const TextStyle(
             fontSize: 22,
             fontWeight: FontWeight.w700,
-            color: AppTheme.cream,
+            color: Forest.paper,
           ),
         ),
         const SizedBox(width: 14),
@@ -1009,7 +1024,7 @@ class _GameScreenState extends State<GameScreen>
           style: const TextStyle(
             fontSize: 26,
             fontWeight: FontWeight.w700,
-            color: AppTheme.gold,
+            color: Forest.paper,
           ),
         ),
       ],
@@ -1033,7 +1048,7 @@ class _GameScreenState extends State<GameScreen>
         child: Text(
           'اعزف النغمة: الوتر ${note.s} • العتبة ${note.f}',
           textDirection: TextDirection.rtl,
-          style: const TextStyle(fontSize: 14, color: AppTheme.cream),
+          style: const TextStyle(fontSize: 14, color: Forest.paper),
         ),
       ),
     );
@@ -1046,7 +1061,7 @@ class _GameScreenState extends State<GameScreen>
     decoration: BoxDecoration(
       color: AppTheme.surface.withValues(alpha: .96),
       borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: AppTheme.border),
+      border: Border.all(color: Forest.paper.withValues(alpha: .18)),
     ),
     child: Directionality(
       textDirection: TextDirection.rtl,
@@ -1056,9 +1071,9 @@ class _GameScreenState extends State<GameScreen>
 
   Widget _startCard() => _card([
     Text(widget.song.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 18, color: AppTheme.gold)),
+        style: const TextStyle(fontSize: 18, color: Forest.paper)),
     Text(widget.song.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 12, color: AppTheme.cream)),
+        style: const TextStyle(fontSize: 12, color: Forest.paper)),
     const SizedBox(height: 10),
     const Text(
       'اعزف مع الكرة',
@@ -1068,20 +1083,20 @@ class _GameScreenState extends State<GameScreen>
     const Text(
       'نستمع إلى عزفك عبر الميكروفون: الصوت الصحيح في الوقت الصحيح.',
       textAlign: TextAlign.center,
-      style: TextStyle(color: AppTheme.cream, fontSize: 14),
+      style: TextStyle(color: Forest.paper, fontSize: 14),
     ),
     const SizedBox(height: 6),
     const Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Icons.headphones_rounded, size: 16, color: AppTheme.gold),
+        Icon(Icons.headphones_rounded, size: 16, color: Forest.paper),
         SizedBox(width: 6),
         Flexible(
           child: Text(
             'مع السماعات يكون التعرّف على عزفك أدق.',
             key: ValueKey('game-headphones-tip'),
             textAlign: TextAlign.center,
-            style: TextStyle(color: AppTheme.gold, fontSize: 12),
+            style: TextStyle(color: Forest.paper, fontSize: 12),
           ),
         ),
       ],
@@ -1099,7 +1114,7 @@ class _GameScreenState extends State<GameScreen>
     const Text(
       'الأغنية كاملة دون توقف، وكل نغمة تُقيَّم.',
       textAlign: TextAlign.center,
-      style: TextStyle(color: AppTheme.cream, fontSize: 12),
+      style: TextStyle(color: Forest.paper, fontSize: 12),
     ),
     const SizedBox(height: 12),
     SizedBox(
@@ -1114,7 +1129,7 @@ class _GameScreenState extends State<GameScreen>
     const Text(
       'تتوقف الأغنية عند كل نغمة حتى تعزفها صحيحة.',
       textAlign: TextAlign.center,
-      style: TextStyle(color: AppTheme.cream, fontSize: 12),
+      style: TextStyle(color: Forest.paper, fontSize: 12),
     ),
     const SizedBox(height: 10),
     TextButton(
@@ -1130,7 +1145,7 @@ class _GameScreenState extends State<GameScreen>
     style: TextStyle(
       fontSize: 96,
       fontWeight: FontWeight.w700,
-      color: AppTheme.gold.withValues(alpha: .4 + .6 * (_countdown % 1)),
+      color: Forest.paper.withValues(alpha: .4 + .6 * (_countdown % 1)),
       shadows: const [Shadow(blurRadius: 24, color: Colors.black)],
     ),
   );
@@ -1148,7 +1163,7 @@ class _GameScreenState extends State<GameScreen>
       ),
       Text(
         'في الوقت ${count(Verdict.perfect)} من ${_notes.length}',
-        style: const TextStyle(color: AppTheme.cream),
+        style: const TextStyle(color: Forest.paper),
       ),
     ];
     return _card([
@@ -1165,7 +1180,7 @@ class _GameScreenState extends State<GameScreen>
                     ? Icons.star_rounded
                     : Icons.star_border_rounded,
                 size: 44,
-                color: AppTheme.gold,
+                color: Forest.paper,
               ),
           ],
         ),
@@ -1175,12 +1190,12 @@ class _GameScreenState extends State<GameScreen>
           style: const TextStyle(
             fontSize: 26,
             fontWeight: FontWeight.w700,
-            color: AppTheme.gold,
+            color: Forest.paper,
           ),
         ),
         Text(
           'الدقة ${(_judge.accuracy * 100).round()}٪ • أطول سلسلة ${_judge.bestStreak}',
-          style: const TextStyle(color: AppTheme.cream),
+          style: const TextStyle(color: Forest.paper),
         ),
       ],
       const SizedBox(height: 14),
