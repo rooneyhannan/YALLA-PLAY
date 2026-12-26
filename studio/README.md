@@ -99,7 +99,9 @@ the channel is the artist) and can be corrected. Its sound comes from the Studio
 yt-dlp (M4A/AAC where there is one, which every browser decodes), sends it and deletes it at once. The
 Studio reads it as *Ganzer Song*, with the video's title and artist. The helper answers only the Yalla
 pages (CORS), refuses videos over 15 minutes and livestreams, and runs two downloads at most at once.
-On Render's free plan it sleeps after 15 idle minutes, and the first song then takes about a minute.
+On Render's free plan it sleeps after 15 idle minutes, and the first song then takes about a minute. The Studio
+wakes it as soon as the panel opens (`awake`: short questions again and again, since a request sent to a sleeping
+server can hang) and fetches the sound as soon as a link is loaded, before the button is pressed (`soundFrom`).
 To try another helper, such as one running on this computer (`PORT=8099 python3 server/server.py`),
 open the Studio with `?server=http://localhost:8099`. Its tests: `python3 -m unittest discover -s server`.
 

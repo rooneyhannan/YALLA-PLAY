@@ -1037,6 +1037,68 @@ export function audioUrl(id, { search = '', server = null, site = 'youtube' } = 
   return `${base}/audio?${site === 'instagram' ? 'ig' : 'v'}=${encodeURIComponent(id)}`;
 }
 
+const rest = (ms, signal) => new Promise((done, stop) => {
+  if (signal?.aborted) return stop(signal.reason);
+  const t = setTimeout(done, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); stop(signal.reason); }, { once: true });
+});
+
+/** The answer to [url], given up after [ms], its body included ([read]). */
+async function within(ms, url, { get, signal, read }) {
+  const own = new AbortController();
+  const stop = () => own.abort(signal.reason);
+  signal?.throwIfAborted();
+  signal?.addEventListener('abort', stop, { once: true });
+  const timer = setTimeout(() => own.abort(new DOMException('zu langsam', 'TimeoutError')), ms);
+  try {
+    return await read(await get(url, { signal: own.signal }));
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+/**
+ * Waits until the helper answers. On Render's free plan it sleeps when idle,
+ * and a request sent meanwhile can hang for minutes: so it is asked again and
+ * again, each time briefly. Rejects after [patience] ms.
+ */
+export async function awake(base, { get = fetch, signal, patience = 240_000, each = 8000, pause = 1500, now = Date.now } = {}) {
+  for (const end = now() + patience; ;) {
+    try {
+      if (await within(each, `${base}/health`, { get, signal, read: async (r) => r.ok && (await r.json()).ok === true })) return;
+    } catch {
+      signal?.throwIfAborted();
+    }
+    if (now() >= end) throw new Error('Der Helfer-Server antwortet gerade nicht. Bitte später noch einmal versuchen oder die Datei öffnen.');
+    await rest(pause, signal);
+  }
+}
+
+/**
+ * The sound at [url] (audioUrl) as a Blob, once the helper is awake. A
+ * connection lost or hanging is tried again; a reason the helper gives
+ * (a private reel) is not. [say] hears 'wake' and 'fetch'.
+ */
+export async function soundFrom(url, { get = fetch, signal, say = () => {}, tries = 3, each = 90_000, ...waking } = {}) {
+  for (let k = 1; ; k++) {
+    say('wake');
+    await awake(new URL(url).href.replace(/\/audio\?.*$/, ''), { get, signal, ...waking });
+    say('fetch');
+    try {
+      const { blob, status, reason } = await within(each, url, { get, signal, read: async (r) => (r.ok
+        ? { blob: await r.blob() } : { status: r.status, reason: await r.json().then((x) => x.error, () => '') }) });
+      if (blob?.size) return blob;
+      // Without a reason it is not the helper that answers, but Render waking it.
+      if (reason || k >= tries) throw Object.assign(new Error(reason || `Der Server antwortet mit ${status ?? 'nichts'}.`), { final: true });
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error.final) throw error;
+      if (k >= tries) throw new Error('Der Server ist nicht erreichbar. Bitte gleich noch einmal versuchen.');
+    }
+  }
+}
+
 /**
  * The shortcode of the Instagram reel or post that [link] names: an
  * instagram.com/reel/…, /reels/…, /p/… or /tv/… address (also with a user
