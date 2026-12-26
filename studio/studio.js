@@ -130,7 +130,7 @@ function startWith(way) {
  * song's title, artist and id when they are known (from a YouTube video);
  * otherwise the title is the file's name.
  */
-async function openAudio(file, { asked = false, mode: given = null, meta = null, precise = null } = {}) {
+async function openAudio(file, { asked = false, mode: given = null, meta = null, precise = null, slow = null } = {}) {
   if (!asked && state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
   diagnose(true, `${browser()} · ${file.name} (${(file.size / 1e6).toFixed(1)} MB)`);
   showProgress('Lese die Aufnahme …', 0);
@@ -149,6 +149,8 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     // MuScriptor on the server, where there is one, for a tune or one
     // instrument (a whole song is read part by part on the device).
     const exact = mode !== 'song' && !!transcriberUrl(location.search) && (precise ?? $('open-precise').checked);
+    // Half speed, for a tune or one instrument heard on the device.
+    const speed = { slow: (slow ?? $('open-slow').checked) ? 2 : 1 };
     const title = meta?.title || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
     let detected, tempo, beatsPerBar = 4, part = '';
     if (mode === 'lead') {
@@ -168,7 +170,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
           beatsPerBar = heard.grid.beatsPerBar ?? beatsPerBar;
         }
       } else {
-        detected = await recognize(samples, 0, decoded.duration);
+        detected = await recognize(samples, 0, decoded.duration, null, speed);
       }
       const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
       // A bar before the first downbeat, for notes leading into it.
@@ -252,7 +254,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
       if (read) diagnose(false, `Melodie gelesen: ${read.notes.length} Noten`);
       state.song = { analysis: chosen, choice: choice.hook ?? 'all', file: file.name, grid: tempo, melody: read?.notes ?? null, raw };
     } else {
-      detected = exact ? (await transcribeOnServer(samples)).notes : await recognize(samples, 0, decoded.duration);
+      detected = exact ? (await transcribeOnServer(samples)).notes : await recognize(samples, 0, decoded.duration, null, speed);
     }
     diagnose(false, `${detected.length} Töne gehört`);
     state.detected = detected;
@@ -788,6 +790,12 @@ function chooseHook(first, fileName) {
 /** Remembers whether the melody is read from the singing voice. */
 const VOICE_CHOICE = 'yalla.studio.voice';
 const PRECISE_CHOICE = 'yalla.studio.precise';
+/** Whether to listen at half speed: on for a link, off for a file until chosen. */
+for (const [id, preset] of [['open-slow', '0'], ['yt-slow', '1']]) {
+  const key = `yalla.studio.${id}`;
+  $(id).checked = (localStorage.getItem(key) ?? preset) === '1';
+  $(id).addEventListener('change', () => localStorage.setItem(key, $(id).checked ? '1' : '0'));
+}
 /** The access code of the Studio's own transcriber, as typed once. */
 const ACCESS_CODE = 'yalla.studio.code';
 /** Whether the transcriber in use wants the code; it is never sent to another one. */
@@ -851,14 +859,14 @@ async function singVoice(decoded, from, to) {
 /** Runs Basic Pitch on [from, to] s of the prepared recording, in a worker on
  * WebAssembly: the page keeps responding, and no graphics card is
  * involved. Note times are in the whole recording. */
-async function recognize(all, from, to, label = null) {
+async function recognize(all, from, to, label = null, { slow = 1 } = {}) {
   const samples = all.slice(Math.floor(from * RATE), Math.ceil(to * RATE));
   const onsets = onsetEnergy(samples, RATE);
   const minutes = clock(samples.length / RATE);
   let engine = 'wird gestartet', shown = '';
   const progress = (p) => {
-    if (engine !== shown) diagnose(false, `Erkennung: ${(shown = engine)}`);
-    showProgress(`Erkenne Noten … ${Math.round(p * 100)} % · ${label ?? (from > 0 || to < all.length / RATE - 0.5 ? 'Ausschnitt' : 'Aufnahme')} ${minutes} min · ${engine}`, p);
+    if (engine !== shown) diagnose(false, `Erkennung: ${(shown = engine)}${slow > 1 ? ', verlangsamt' : ''}`);
+    showProgress(`Erkenne Noten … ${Math.round(p * 100)} % · ${label ?? (from > 0 || to < all.length / RATE - 0.5 ? 'Ausschnitt' : 'Aufnahme')} ${minutes} min${slow > 1 ? ' · verlangsamt' : ''} · ${engine}`, p);
   };
   progress(0);
   const worker = new Worker(new URL(`./transcribe.worker.js${VERSION}`, import.meta.url), { type: 'module' });
@@ -873,7 +881,7 @@ async function recognize(all, from, to, label = null) {
         else resolve({ notes: withAttacks(data.notes, onsets), posteriors: data.posteriors });
       };
       worker.onerror = (e) => reject(new Error(e.message || 'Die Notenerkennung konnte nicht starten.'));
-      worker.postMessage({ samples }, [samples.buffer]);
+      worker.postMessage({ samples, slow }, [samples.buffer]);
     });
     const notes = from ? heard.notes.map((n) => ({ ...n, start: n.start + from })) : heard.notes;
     // What the model heard frame by frame, for the melody reader.
@@ -2041,7 +2049,7 @@ $('yt-file').addEventListener('change', async (e) => {
   if (!file) return;
   if (state.edited && !confirm('Die aktuellen Änderungen gehen verloren. Weiter?')) return;
   ytError('');
-  await openAudio(file, { asked: true, mode: $('yt-mode').value, meta: videoMeta(), precise: $('yt-precise').checked });
+  await openAudio(file, { asked: true, mode: $('yt-mode').value, meta: videoMeta(), precise: $('yt-precise').checked, slow: $('yt-slow').checked });
 });
 $('cancel').addEventListener('click', () => yt.fetching?.abort());
 
@@ -2139,7 +2147,7 @@ async function getAudio() {
     $('yt-state').textContent = `Geholt · ${(blob.size / 1e6).toFixed(1)} MB`;
     yt.fetching = null;
     hideProgress();
-    await openAudio(file, { asked: true, mode: $('yt-mode').value, meta, precise: $('yt-precise').checked });
+    await openAudio(file, { asked: true, mode: $('yt-mode').value, meta, precise: $('yt-precise').checked, slow: $('yt-slow').checked });
   } catch (error) {
     hideProgress();
     const aborted = fetching.signal.aborted;
