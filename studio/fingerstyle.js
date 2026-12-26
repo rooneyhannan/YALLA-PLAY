@@ -70,7 +70,8 @@ export function strokes(notes, { minAmp = 0.35 } = {}) {
  * nearly every clear stroke lies on the [beats] (or on their halves), what
  * rises little between them was not struck. A piece on the beats is picked
  * slowly and rings long, so there a pitch heard before that rises little
- * beside a clear stroke goes too. A freer rhythm is left as it is.
+ * beside a clear stroke goes too, and so do overtones between the bass and a
+ * louder note above. A freer rhythm is left as it is.
  */
 export function inRhythm(notes, beats) {
   const clear = notes.filter((n) => n.rise >= 12);
@@ -84,9 +85,13 @@ export function inRhythm(notes, beats) {
   if (!per) return notes;
   const heard = (n) => notes.some((o) => o.midi === n.midi && o.start < n.start && n.start < o.start + o.duration + 0.3);
   const beside = (n) => notes.some((o) => o !== n && Math.abs(o.start - n.start) < 0.18 && n.rise < 0.2 * o.rise);
+  // An overtone of a lower string, mostly an octave too low, under a louder note; a full chord has such notes itself.
+  const stirred = (n) => notes.some((o) => o.midi > n.midi && Math.abs(o.start - n.start) < 0.15 && n.amplitude < 0.9 * o.amplitude) &&
+    notes.some((o) => n.midi - o.midi >= 7 && [0, 4, 7].includes((n.midi - o.midi) % 12) && o.start < n.start + 0.05 && n.start < o.start + o.duration) &&
+    notes.filter((o) => Math.abs(o.start - n.start) < 0.12).length < 5;
   const kept = [];
   for (const n of notes) {
-    if (!((n.rise < 5 && !on(n, per)) || (slow && heard(n) && beside(n)))) { kept.push({ ...n }); continue; }
+    if (!((n.rise < 5 && !on(n, per)) || (slow && ((heard(n) && beside(n)) || stirred(n))))) { kept.push({ ...n }); continue; }
     // The note before lasts on.
     const last = kept.findLast((o) => o.midi === n.midi);
     if (last && n.start < last.start + last.duration + 0.3) last.duration = Math.max(last.duration, n.start + n.duration - last.start);
@@ -162,17 +167,32 @@ function grips(midis) {
   // Fretted notes on different frets need a finger each; one fret can be barred.
   return found.map((g) => {
     const frets = g.at.filter((p) => p.f).map((p) => p.f);
-    // Low on the neck, with open strings, as such pieces are mostly played.
-    const cost = g.at.reduce((sum, p) => sum + 0.05 * p.f + (p.f > 12 ? 0.5 : 0), 0) + (frets.length ? 0.15 * (g.high - g.low) : 0) +
+    const cost = g.at.reduce((sum, p) => sum + 0.02 * p.f + (p.f > 12 ? 1 : 0), 0) + (frets.length ? 0.6 * (g.high - g.low) : 0) +
       (frets.length > 4 ? 0.5 * (frets.length - 4) : 0);
     return { ...g, cost };
   }).sort((a, b) => a.cost - b.cost).slice(0, 60);
 }
 
 /**
- * The tab of a grid: [{t, s, f, d, finger}]. Each stroke is held as the hand
- * reaches it best from the one before, without cutting off strings that still
- * ring. What no hand can hold loses its quietest inner note.
+ * The places [{way, hand, cost}] the hand (its first finger's fret) can be at
+ * for the [ways] to hold a stroke. High on the neck it leaves the open strings
+ * alone; with nothing fretted it may be anywhere.
+ */
+function places(ways) {
+  return ways.flatMap((way, w) => {
+    const open = way.at.filter((p) => !p.f).length, from = way.high ? Math.max(1, way.high - SPAN + 1) : 1, to = way.high ? way.low : 13;
+    return Array.from({ length: to - from + 1 }, (_, i) => from + i).map((hand) => ({
+      way: w, hand,
+      cost: way.cost + (hand > 1 ? open * (1.2 + 0.3 * Math.min(hand, 7)) : 0) + (way.high ? 2 * (way.low - hand) : 0),
+    }));
+  });
+}
+
+/**
+ * The tab of a grid: [{t, s, f, d, finger}]. The hand stays where it is while
+ * it reaches, a pitch stays on its string, a step from it too, and strings
+ * that still ring are not cut off. What no hand can hold loses its quietest
+ * inner note. The costs are measured on tabs of real players, see bench/.
  */
 export function gripTab(grid) {
   const strokes = groupsOf(grid, 'tick').map((g) => {
@@ -183,37 +203,36 @@ export function gripTab(grid) {
       notes = notes.filter((n) => n !== quietest);
       ways = grips(notes.map((n) => n.midi));
     }
-    return { notes, ways };
+    return { notes, ways, places: places(ways) };
   }).filter((x) => x.ways.length);
   if (!strokes.length) return [];
-  let cost = strokes[0].ways.map((w) => w.cost);
+  let cost = strokes[0].places.map((p) => p.cost);
   const back = [];
   for (let i = 1; i < strokes.length; i++) {
-    const before = strokes[i - 1], now = strokes[i], from = [];
-    const tick = now.notes[0].tick;
-    const next = now.ways.map((w) => {
+    const before = strokes[i - 1], now = strokes[i], from = [], tick = now.notes[0].tick;
+    // From one grip to the next, by their strings.
+    const change = now.ways.map((w) => before.ways.map((v) => v.at.reduce((sum, p, k) => {
+      const n = before.notes[k], again = now.notes.findIndex((m) => m.midi === n.midi);
+      const step = now.notes.findIndex((m) => m.midi !== n.midi && Math.abs(m.midi - n.midi) <= 2);
+      return sum + (again >= 0 ? (w.at[again].s === p.s ? 0 : 1.5) : n.tick + n.length >= tick && w.used & (1 << p.s) ? 0.8 : 0) +
+        (step >= 0 && w.at[step].s !== p.s ? 0.4 : 0);
+    }, 0)));
+    cost = now.places.map((p) => {
       let best = Infinity, arg = 0;
-      before.ways.forEach((v, j) => {
-        let move = 0;
-        if (w.high && v.high) move += 0.25 * Math.max(0, Math.max(w.high, v.high) - Math.min(w.low, v.low) - SPAN + 1) + 0.05 * Math.abs(w.low - v.low);
-        v.at.forEach((p, k) => {
-          const n = before.notes[k];
-          const again = now.notes.findIndex((m) => m.midi === n.midi);
-          if (again >= 0) move += w.at[again].s === p.s ? 0 : 0.4;
-          else if (n.tick + n.length > tick && w.used & (1 << p.s)) move += 0.3;
-        });
-        if (cost[j] + move < best) { best = cost[j] + move; arg = j; }
+      before.places.forEach((q, j) => {
+        const c = cost[j] + change[p.way][q.way] + (p.hand === q.hand ? 0 : 0.05 + 0.1 * Math.abs(p.hand - q.hand));
+        if (c < best) { best = c; arg = j; }
       });
       from.push(arg);
-      return best + w.cost;
+      return best + p.cost;
     });
     back.push(from);
-    cost = next;
   }
   let j = cost.indexOf(Math.min(...cost));
   const out = [];
   for (let i = strokes.length - 1; i >= 0; i--) {
-    strokes[i].notes.forEach((n, k) => out.push({ t: n.tick, s: strokes[i].ways[j].at[k].s, f: strokes[i].ways[j].at[k].f, d: n.length }));
+    const { at } = strokes[i].ways[strokes[i].places[j].way];
+    strokes[i].notes.forEach((n, k) => out.push({ t: n.tick, s: at[k].s, f: at[k].f, d: n.length }));
     if (i > 0) j = back[i - 1][j];
   }
   out.sort((a, b) => a.t - b.t || a.s - b.s);
