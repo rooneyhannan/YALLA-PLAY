@@ -588,7 +588,7 @@ class HandPainter extends CustomPainter {
     canvas.clipRect(Offset.zero & size);
     canvas.drawRect(Offset.zero & size,Paint()..shader=ui.Gradient.radial(
         Offset(size.width*.45,size.height*.43),size.longestSide*.76,
-        const [Color(0xff1b4a3c),Color(0xff0e342b),Color(0xff092920)]));
+        const [Color(0xff1b4a3c),Color(0xff0e342b),Color(0xff092920)],const [0,.48,1]));
     final layout = StringLayout(scene);
     final fingers = [
       for (var i = 0; i < 4; i++)

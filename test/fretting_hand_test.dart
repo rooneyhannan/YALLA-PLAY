@@ -244,8 +244,11 @@ void main() {
       (position:1,string:6,finger:4), (position:1,string:3,finger:3),
     ]);
     final a = PlayerView(pair.first,1), b = PlayerView(pair.last,1);
-    expect(b.pinkyBase,a.pinkyBase);
-    expect(b.fingers[3].pad,a.fingers[3].pad);
+    final relaxed = PlayerView(HandPose.at((position:1,string:3,finger:3)),1);
+    expect(b.pinkyBase,relaxed.pinkyBase);
+    expect(b.fingers[3].pad,relaxed.fingers[3].pad);
+    final mid = PlayerView(HandPose.blend(pair.first,pair.last,.5),1);
+    expect(mid.fingers[3].pad.dy,inExclusiveRange(b.fingers[3].pad.dy,a.fingers[3].pad.dy));
     expect(b.fingers[3].pressure,0);
   });
 
