@@ -78,14 +78,14 @@ const middle = (xs) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
  * sounding shares: by how many dB they get louder where the note starts
  * ({rise}), and how far they stand out of the sound beside them then ({over}).
  * An octave stirred by a stroke, or a string ringing on, does neither. A note
- * that shares them all has no {own}.
+ * that shares them all has no {own}. [among]: the notes sounding.
  */
-export function withOwn(notes, samples, rate) {
+export function withOwn(notes, samples, rate, among = notes) {
   const count = Math.round(0.12 * rate), db = (a, b) => 20 * Math.log10((a + 2e-5) / (b + 2e-5));
   const pitchOf = (n) => 440 * 2 ** ((n.midi - 69) / 12);
   return notes.map((n) => {
     const pitch = pitchOf(n);
-    const others = notes.filter((o) => o.midi !== n.midi && o.amplitude >= 0.35 && o.start < n.start + 0.08 && o.start + o.duration > n.start - 0.05).map(pitchOf);
+    const others = among.filter((o) => o.midi !== n.midi && o.amplitude >= 0.35 && o.start < n.start + 0.08 && o.start + o.duration > n.start - 0.05).map(pitchOf);
     const rises = [], overs = [];
     for (let k = 1; k <= 10 && k * pitch < 5000; k++) {
       if (others.some((f) => Math.abs(k * pitch - Math.max(1, Math.round((k * pitch) / f)) * f) < 18)) continue;

@@ -170,3 +170,10 @@ test('a string heard a moment before its own pluck is written once', () => {
   const early = { ...n(0.9, 66, 0.4), rise: 20 };
   assert.equal(withoutGhosts([on[0], early, ...on.slice(1)]).length, on.length);
 });
+
+test('in a gap a string counts that rises in the overtones only it has, but not the one picked just before', () => {
+  const on = Array.from({ length: 12 }, (_, k) => ({ ...n(k * 0.25, 64 + (k % 3)), rise: 20 })).filter((_, k) => k !== 4 && k !== 8);
+  const own = { rise: 15, over: 12 };
+  const faint = [{ ...n(1, 55, 0.4), rise: 0, own }, { ...n(1, 50, 0.45), rise: 0, own: { rise: 2, over: 12 } }, { ...n(2, 65, 0.6), rise: 5, own }];
+  assert.deepEqual(withFaint(on, faint).filter((x) => !on.includes(x)).map((x) => [x.midi, x.start]), [[55, 1]]);
+});
