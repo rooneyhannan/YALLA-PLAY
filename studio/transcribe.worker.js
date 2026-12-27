@@ -4,7 +4,8 @@
 // answers with the engine, progress messages and finally the notes. With
 // slow (2: half speed) it listens a second time, to the recording slowed down
 // at the same pitch: these notes come as slowNotes, in the recording's time.
-self.onmessage = async ({ data: { samples, slow = 1 } }) => {
+// With fine, all that lower thresholds let through comes too, as faint.
+self.onmessage = async ({ data: { samples, slow = 1, fine = false } }) => {
   try {
     // The same version as this worker, so no cached older copy mixes in.
     const version = new URL(import.meta.url).search;
@@ -29,13 +30,12 @@ self.onmessage = async ({ data: { samples, slow = 1 } }) => {
         onsets.push(...o);
         contours.push(...c);
       }, (p) => self.postMessage({ progress: (done + p * speed) / whole }));
-      const notes = noteFramesToTime(addPitchBendsToNoteEvents(contours, outputToNotesPoly(frames, onsets, 0.5, 0.3, 11)))
+      const notesFrom = (onset, frame) => noteFramesToTime(addPitchBendsToNoteEvents(contours, outputToNotesPoly(frames, onsets, onset, frame, 11)))
         .map((n) => ({ start: n.startTimeSeconds / speed, duration: n.durationSeconds / speed, midi: n.pitchMidi, amplitude: n.amplitude }));
-      return { notes, frames, onsets };
+      return { notes: notesFrom(0.5, 0.3), faint: fine ? notesFrom(0.3, 0.2) : [], frames, onsets };
     };
-    const { notes, frames, onsets } = await hear(samples, 1, 0);
-    const slowNotes = slow === 1 ? null
-      : (await hear((await import(`./slow.js${version}`)).slower(samples, slow), slow, 1)).notes;
+    const { notes, faint, frames, onsets } = await hear(samples, 1, 0);
+    const slowly = slow === 1 ? null : await hear((await import(`./slow.js${version}`)).slower(samples, slow), slow, 1);
     // What the model heard frame by frame, before notes were made of it:
     // how likely each pitch sounds and starts (MIDI 48 … 88). Short and
     // quiet notes a note needs to pass thresholds for still show here.
@@ -47,7 +47,7 @@ self.onmessage = async ({ data: { samples, slow = 1 } }) => {
         starting[i * pitches + p] = onsets[i][first + p];
       }
     }
-    self.postMessage({ notes, slowNotes, posteriors: { sounding, starting, pitches, low: 48 } }, [sounding.buffer, starting.buffer]);
+    self.postMessage({ notes, slowNotes: slowly?.notes ?? null, faint: [...faint, ...(slowly?.faint ?? [])], posteriors: { sounding, starting, pitches, low: 48 } }, [sounding.buffer, starting.buffer]);
   } catch (error) {
     self.postMessage({ error: String(error?.message ?? error) });
   }

@@ -104,8 +104,8 @@ export function pickedSingly(notes) {
 
 /**
  * Of strings picked one by one, without what sounds along with the one
- * picked: the octave below it, softer or rising less; a string still ringing;
- * and overtones, mostly an octave too low, between a lower string and a
+ * picked: the octave below it, softer or rising less; anything well below or
+ * above it and clearly softer; a string still ringing; and overtones, mostly an octave too low, between a lower string and a
  * louder note above. Strummed chords have such notes themselves and stay.
  */
 export function withoutGhosts(notes) {
@@ -115,6 +115,8 @@ export function withoutGhosts(notes) {
     // A full chord amid the picking.
     if (near.length >= 4) return false;
     if (near.some((o) => o.midi - n.midi === 12 && (n.amplitude < 0.75 * o.amplitude || n.rise < 0.7 * o.rise))) return true;
+    const beside = notes.filter((o) => Math.abs(o.start - n.start) < 0.13);
+    if (beside.some((o) => (o.midi - n.midi >= 5 && n.amplitude < 0.7 * o.amplitude) || (n.midi - o.midi >= 5 && n.amplitude < 0.65 * o.amplitude))) return true;
     const rings = notes.some((o) => o.midi === n.midi && o.start < n.start - 0.05 && n.start < o.start + o.duration + 0.3);
     if (rings && (n.rise < 2 || (n.rise < 10 && near.some((o) => n.rise < 0.3 * o.rise)))) return true;
     return notes.some((o) => o.midi > n.midi && Math.abs(o.start - n.start) < 0.15 && n.amplitude < 0.9 * o.amplitude) &&
@@ -131,12 +133,38 @@ export function withoutGhosts(notes) {
 }
 
 /**
+ * Of strings picked one by one in even strokes, with what was picked where one
+ * or two strokes are left out: of [faint], all that finer ears heard (the
+ * recognition with lower thresholds), the note that rises clearly there or
+ * is loud and does not fade.
+ */
+export function withFaint(notes, faint) {
+  if (!faint?.length || !pickedSingly(notes)) return notes;
+  const starts = [];
+  for (const { start } of [...notes].sort((a, b) => a.start - b.start)) if (!starts.length || start - starts.at(-1) > 0.06) starts.push(start);
+  const steps = starts.slice(1).map((t, i) => t - starts[i]), step = [...steps].sort((a, b) => a - b)[steps.length >> 1];
+  const sure = faint.filter((n) => positions(n.midi).length && ((n.rise >= 12 && n.amplitude >= 0.3) || (n.rise >= 1 && n.amplitude >= 0.5)));
+  const weight = (n) => n.amplitude + 0.04 * Math.min(n.rise, 20);
+  const found = [];
+  steps.forEach((gap, i) => {
+    const count = Math.round(gap / step);
+    if (count < 2 || count > 3 || Math.abs(gap / step - count) > 0.3) return;
+    for (let k = 1; k < count; k++) {
+      const start = starts[i] + (gap * k) / count;
+      const there = sure.filter((n) => Math.abs(n.start - start) <= 0.2 * step).sort((a, b) => weight(b) - weight(a));
+      if (there.length) found.push({ ...there[0], start });
+    }
+  });
+  return [...notes, ...found].sort((a, b) => a.start - b.start);
+}
+
+/**
  * [{tick, midi, length, amplitude}] on the beat grid from beat [origin] in
  * [ticksPerBeat] steps: notes struck together share a tick, on an eighth, or
  * on a sixteenth where they lie clearly off it or two strokes would share one.
  */
-export function fingerstyle(notes, beats, { origin = 0, ticksPerBeat = 4, clean = true } = {}) {
-  const struck = clean ? withoutGhosts(inRhythm(strokes(notes), beats)) : [...notes].sort((a, b) => a.start - b.start);
+export function fingerstyle(notes, beats, { origin = 0, ticksPerBeat = 4, clean = true, faint = null } = {}) {
+  const struck = clean ? withFaint(withoutGhosts(inRhythm(strokes(notes), beats)), faint) : [...notes].sort((a, b) => a.start - b.start);
   const step = ticksPerBeat / 4;
   const at = (t) => Math.round((beatAt(beats, t) - origin) * 4) * step || 0;
   const out = [];
@@ -186,8 +214,8 @@ export function thinned(grid, level = 0) {
  * one by one. Picking, the hand keeps its place and reaches a fret further,
  * and the open bass strings are free to use.
  */
-const CHORDS = { span: 0.6, open: 1.2, openHigh: 0.3, bass: 1, stretch: 2, same: 1.5, ring: 0.8, step: 0.4, shift: 0.05, move: 0.1 };
-const PICKED = { span: 0.5, open: 1, openHigh: 0.2, bass: 0, stretch: 0.3, same: 1, ring: 0.6, step: 0, shift: 0.5, move: 0.4 };
+const CHORDS = { fret: 0.02, span: 0.6, open: 1.2, openHigh: 0.3, bass: 1, stretch: 2, same: 1.5, ring: 0.8, step: 0.4, shift: 0.05, move: 0.1 };
+const PICKED = { fret: 0, span: 0.6, open: 1.5, openHigh: 0.1, bass: 0, stretch: 0.1, same: 0.5, ring: 0.6, step: 0.2, shift: 0.5, move: 0.05 };
 
 /** Every way to hold a stroke's pitches: each on a string of its own, within a hand's span. */
 function grips(midis, hand) {
@@ -207,7 +235,7 @@ function grips(midis, hand) {
   // Fretted notes on different frets need a finger each; one fret can be barred.
   return found.map((g) => {
     const frets = g.at.filter((p) => p.f).map((p) => p.f);
-    const cost = g.at.reduce((sum, p) => sum + 0.02 * p.f + (p.f > 12 ? 1 : 0), 0) + (frets.length ? hand.span * (g.high - g.low) : 0) +
+    const cost = g.at.reduce((sum, p) => sum + hand.fret * p.f + (p.f > 12 ? 1 : 0), 0) + (frets.length ? hand.span * (g.high - g.low) : 0) +
       (frets.length > 4 ? 0.5 * (frets.length - 4) : 0);
     return { ...g, cost };
   }).sort((a, b) => a.cost - b.cost).slice(0, 60);
