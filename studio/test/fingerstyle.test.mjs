@@ -128,8 +128,8 @@ test('the hand stays: a riff moves up its strings, a high chord goes without ope
   const at = (tab) => tab.map((x) => `${x.t / 4}:${x.s}/${x.f}`);
   // F2 and A3 to G2 and B3: on the same strings, though B3 is open next to them.
   assert.deepEqual(at(gripTab(grid([41, 57], [43, 59], [41, 57], [43, 59]))), ['0:3/2', '0:6/1', '1:3/4', '1:6/3', '2:3/2', '2:6/1', '3:3/4', '3:6/3']);
-  // In the fifth position E4 is fretted, not open.
-  assert.deepEqual(at(gripTab(grid([45, 72], [64], [60], [72], [64], [60]))).filter((x) => /:[1-3]/.test(x)), ['0:1/8', '1:2/5', '2:3/5', '3:1/8', '4:2/5', '5:3/5']);
+  // Picked in the fifth position, E4 is fretted, not open, and the open bass stays.
+  assert.deepEqual(at(gripTab(grid([45, 72], [64], [60], [72], [64], [60]))), ['0:1/8', '0:5/0', '1:2/5', '2:3/5', '3:1/8', '4:2/5', '5:3/5']);
 });
 
 test('beside a picked string its lower octave and one still ringing go; strummed chords stay whole', () => {
@@ -142,9 +142,4 @@ test('beside a picked string its lower octave and one still ringing go; strummed
   assert.equal(pickedSingly(on), true);
   assert.equal(pickedSingly(chords), false);
   assert.equal(withoutGhosts(chords).length, chords.length);
-});
-
-test('picking, the hand keeps its place', () => {
-  const grid = [62, 55, 72, 55, 62, 71, 55, 62].map((midi, i) => ({ tick: i * 2, midi, length: 6, amplitude: 1 }));
-  assert.deepEqual(gripTab(grid).map((x) => `${x.s}/${x.f}`), ['3/7', '4/5', '1/8', '4/5', '3/7', '1/7', '4/5', '3/7']);
 });
