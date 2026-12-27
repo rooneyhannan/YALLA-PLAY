@@ -141,23 +141,26 @@ export function withoutGhosts(notes) {
 /**
  * Of strings picked one by one in even strokes, with what was picked where one
  * or two strokes are left out: of [faint], all that finer ears heard (the
- * recognition with lower thresholds), the note that rises clearly there or
- * is loud and does not fade.
+ * recognition with lower thresholds), the note that rises clearly there, if
+ * only in the overtones it alone has (withOwn), or is loud and does not fade.
+ * What was picked just before mostly rings on: it is not taken.
  */
 export function withFaint(notes, faint) {
   if (!faint?.length || !pickedSingly(notes)) return notes;
   const starts = [];
   for (const { start } of [...notes].sort((a, b) => a.start - b.start)) if (!starts.length || start - starts.at(-1) > 0.06) starts.push(start);
   const steps = starts.slice(1).map((t, i) => t - starts[i]), step = [...steps].sort((a, b) => a - b)[steps.length >> 1];
-  const sure = faint.filter((n) => positions(n.midi).length && ((n.rise >= 12 && n.amplitude >= 0.3) || (n.rise >= 1 && n.amplitude >= 0.5)));
+  const sure = faint.filter((n) => positions(n.midi).length && ((n.rise >= 12 && n.amplitude >= 0.3) || (n.rise >= 1 && n.amplitude >= 0.5) ||
+    (n.own?.rise >= 8 && n.own.over >= 8 && n.amplitude >= 0.35)));
   const weight = (n) => n.amplitude + 0.04 * Math.min(n.rise, 20);
   const found = [];
   steps.forEach((gap, i) => {
     const count = Math.round(gap / step);
     if (count < 2 || count > 3 || Math.abs(gap / step - count) > 0.3) return;
+    const before = notes.filter((n) => Math.abs(n.start - starts[i]) < 0.08).map((n) => n.midi);
     for (let k = 1; k < count; k++) {
       const start = starts[i] + (gap * k) / count;
-      const there = sure.filter((n) => Math.abs(n.start - start) <= 0.2 * step).sort((a, b) => weight(b) - weight(a));
+      const there = sure.filter((n) => Math.abs(n.start - start) <= 0.2 * step && !before.includes(n.midi)).sort((a, b) => weight(b) - weight(a));
       if (there.length) found.push({ ...there[0], start });
     }
   });

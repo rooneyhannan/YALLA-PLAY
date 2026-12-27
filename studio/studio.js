@@ -185,7 +185,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
       }
       // By its sound, whether a note was played at all and on which string, where several strings are read or may be.
       if (mode === 'fingerstyle' || (kind === 'lead' && hasBacking(detected, pluckedLine(detected)))) {
-        detected = Object.assign(withOwn(withStrings(detected, samples, RATE), samples, RATE), { faint: detected.faint });
+        detected = Object.assign(withOwn(withStrings(detected, samples, RATE), samples, RATE), { faint: withOwn(detected.faint, samples, RATE, detected) });
       }
       const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
       // A bar before the first downbeat, for notes leading into it.
