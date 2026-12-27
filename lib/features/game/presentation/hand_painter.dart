@@ -74,7 +74,7 @@ List<HandStop> handStops(Iterable<({int fret, int string, int finger})> tab) {
 typedef _Pad = ({double string, double down, double hover, List<double> anchors});
 
 /// The string being struck is independent of the grip already preparing
-/// the next note. Phase runs from 0 to 1, with 1 a steady guide.
+/// the next note. Phase runs from 0 to 1, with 1 fully extinguished.
 typedef StringLight = ({int string, int finger, double phase});
 
 const openStringColor = Color(0xff29ffd2);
@@ -725,8 +725,8 @@ class HandPainter extends CustomPainter {
     final active = pose.pressure.indexWhere((p)=>p>0);
     final tint = fingerColors[active+1];
     final cue = light;
-    final row = cue == null ? scene.contactY : PlayerView.row(cue.string.toDouble());
-    final finger = cue?.finger ?? active + 1;
+    final row = cue == null ? -100.0 : PlayerView.row(cue.string.toDouble());
+    final finger = cue?.finger ?? 0;
     final color = finger == 0 ? openStringColor : fingerColors[finger];
     final phase = cue?.phase ?? 1.0;
     final visible = scene.viewport;
@@ -737,14 +737,17 @@ class HandPainter extends CustomPainter {
     final source = finger == 0 ? lo + .84 * span
         : fingers[finger - 1].pad.dx.clamp(lo, lo + span).toDouble();
     final travel = math.max(hi - source, source - lo);
-    final wave = (origin: source, radius: phase * (travel + .14 * span),
-        width: .095 * span, strength: 1.0 - phase * phase);
+    // Let the wave reach the ends while it is still visible, then fade
+    // the whole trail to zero, regardless of how long the note is held.
+    final fade = ((phase - .2) / .8).clamp(0.0, 1.0);
+    final wave = (origin: source, radius: phase * 1.65 * travel,
+        width: .11 * span, strength: 1.0 - fade * fade * (3 - 2 * fade));
     final skin = shader;
     final back = rear;
     final image = instrument!;
     void uniforms(ui.FragmentShader skin, double layer) {
       skin..setFloat(0,scene.origin)..setFloat(1,scene.view.camera)
-        ..setFloat(2,showHand || cue != null ? row : -100)..setFloat(3,glow)
+        ..setFloat(2,row)..setFloat(3,glow)
         ..setFloat(4,tint.r)..setFloat(5,tint.g)..setFloat(6,tint.b)
         ..setFloat(7,scene.palmX)..setFloat(8,showHand ? scene.string : -1);
       for (var i=0;i<4;i++) {
@@ -933,27 +936,24 @@ class HandPainter extends CustomPainter {
       c.drawLine(board(left,y),saddle,Paint()
         ..color=const Color(0xffc7bfb4)..strokeWidth=.5+.3*i);
     }
-    if (showHand || light != null) {
+    if (wave.strength > 0) {
       final start = board(left, row);
       final end = pt(world(1427.9 + .16 * (row - 166)),
           layout.centerY + layout.heightScale * (row - 166) / 13.6 * StringLayout.bridgePitch);
-      final strand = Paint()..strokeCap = StrokeCap.round;
       final unit = math.max(1.0, .8 / scene.zoom);
+      // A bright edge on either side of the strike, with a dimmer wake.
+      final reach = wave.radius + wave.width;
+      final edge = .5 * wave.width / reach;
+      final clear = color.withAlpha(0);
+      final trail = color.withValues(alpha: .78 * wave.strength);
+      final crest = Color.lerp(color, Colors.white, .52)!
+          .withValues(alpha: wave.strength);
+      final strand = Paint()..shader = ui.Gradient.linear(
+          Offset(wave.origin - reach, 0), Offset(wave.origin + reach, 0),
+          [clear, crest, trail, crest, clear], [0, edge, .5, 1 - edge, 1]);
       for (final (width, alpha) in [(12.0, .10), (6.0, .30), (2.1, .95)]) {
         c.drawLine(start, end, strand..strokeWidth = math.min(13.0, width * unit)
-            ..color = color.withValues(alpha: alpha));
-      }
-      if (wave.strength > 0) {
-        for (final dir in [-1, 1]) {
-          final x = wave.origin + dir * wave.radius;
-          final reach = Offset(wave.width * 1.5, 0);
-          final clear = color.withAlpha(0);
-          c.drawLine(start, end, strand..strokeWidth = 3.0 * unit
-              ..color = Colors.white
-              ..shader = ui.Gradient.linear(Offset(x,0)-reach, Offset(x,0)+reach,
-                [clear, Colors.white.withValues(alpha: .93*wave.strength), clear],
-                const [0, .5, 1]));
-        }
+            ..color = Colors.white.withValues(alpha: alpha));
       }
     }
     if (!showHand) return;

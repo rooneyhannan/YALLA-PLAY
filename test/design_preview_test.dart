@@ -68,7 +68,10 @@ void main() {
       ('1-1-3', 1.0, poses[1]),
       ('release', 1.0, HandPose.blend(poses[1], poses.last, .5)),
       ('pulse-fretted', 1.0, melody[1]),
+      ('pulse-onset', 1.0, melody[2]),
       ('pulse-bass', 1.0, melody[2]),
+      ('pulse-dim', 1.0, melody[2]),
+      ('after-pulse', 1.0, melody[2]),
       ('pulse-treble', 1.0, melody[3]),
       ('pulse-vector', 1.0, melody[2]),
       ('pulse-wide', 1.0, melody[2]),
@@ -94,7 +97,11 @@ void main() {
                 light: name.startsWith('pulse-') ? (
                   string: pose.string.round(),
                   finger: pose.pressure.indexOf(1) + 1,
-                  phase: .32,
+                  phase: switch (name) {
+                    'pulse-onset' => 0.0,
+                    'pulse-dim' => .78,
+                    _ => .32,
+                  },
                 ) : null,
                 instrument: instrument,
                 rear: rear,
