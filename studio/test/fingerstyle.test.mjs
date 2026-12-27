@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fingerstyle, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, severalAtOnce, pickedSingly, strokes, thinned, withFaint, withoutGhosts } from '../fingerstyle.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, pickedOver, severalAtOnce, pickedSingly, strokes, thinned, withFaint, withoutGhosts } from '../fingerstyle.js';
 import { gp5 } from '../guitarpro.js';
-import { fromJson, midiOf, toJson, withoutEchoes, withRises } from '../transcribe.js';
+import { fromJson, midiOf, pluckedLine, toJson, withoutEchoes, withRises } from '../transcribe.js';
 
 const n = (start, midi, amplitude = 0.7, duration = 0.4) => ({ start, duration, midi, amplitude });
 const beats = Array.from({ length: 12 }, (_, k) => k * 0.5);
@@ -150,4 +150,23 @@ test('a picked string too faint for the first hearing fills the gap in even stro
   assert.deepEqual(withFaint(on, faint).filter((x) => x.midi < 64).map((x) => [x.midi, x.start]), [[62, 1]]);
   const chords = on.flatMap((x) => [x, { ...x, midi: x.midi - 12 }]);
   assert.equal(withFaint(chords, faint).length, chords.length);
+});
+
+test('the strings of a chord picked one by one are read as several; a melody and a band are not', () => {
+  const beats = Array.from({ length: 12 }, (_, k) => k * 0.5), over = (notes) => pickedOver(notes, beats, pluckedLine(notes));
+  const picked = Array.from({ length: 20 }, (_, k) => ({ ...n(k * 0.25, [43, 50, 55, 59][k % 4], 0.8, 0.24), rise: 20 }));
+  // Heard anew with every stroke, a string that only rings on.
+  const ringing = picked.slice(1).map((x, k) => ({ ...n(x.start, picked[k].midi, 0.7, 0.24), rise: 0 }));
+  const all = (...notes) => notes.flat().sort((a, b) => a.start - b.start);
+  assert.equal(over(all(picked, ringing)), true);
+  assert.equal(over(picked), false);
+  const bass = picked.map((x) => ({ ...n(x.start, 40, 0.8, 0.24), rise: 20 }));
+  const chord = picked.map((x) => ({ ...n(x.start, 64, 0.8, 0.24), rise: 20 }));
+  assert.equal(over(all(picked, bass, chord)), false);
+});
+
+test('a string heard a moment before its own pluck is written once', () => {
+  const on = Array.from({ length: 9 }, (_, k) => ({ ...n(k * 0.5, 64 + (k % 3)), rise: 20 }));
+  const early = { ...n(0.9, 66, 0.4), rise: 20 };
+  assert.equal(withoutGhosts([on[0], early, ...on.slice(1)]).length, on.length);
 });
