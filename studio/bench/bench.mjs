@@ -4,7 +4,7 @@
 // normal, slow: [[start, duration, midi, amplitude, attack, rise?]] as Basic Pitch
 // heard them (rise: withRises), ref: [[start or null, midi, string?]], from?, to?}, with polyphonic: true
 // for several strings at once (every start known then), and {heard} in place of
-// {normal, slow} for what the Studio's page holds. The pieces are not in
+// {normal, slow} for what the Studio's page holds, {faint} its finer hearing (withFaint). The pieces are not in
 // this repository: the recordings belong to others.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,7 +25,7 @@ export function written(piece, mode) {
   const at = (p) => (p < 0 ? beats[0] + p * beat : p >= beats.length - 1 ? beats.at(-1) + (p - beats.length + 1) * beat
     : beats[Math.floor(p)] + (p % 1) * (beats[Math.floor(p) + 1] - beats[Math.floor(p)]));
   if (mode === 'fingerstyle') {
-    return gripTab(fingerstyle(heard, beats, { origin })).map((n) => ({ start: at(origin + n.t / 4), midi: midiOf(n.s, n.f), string: n.s }));
+    return gripTab(fingerstyle(heard, beats, { origin, faint: piece.faint && notesOf(piece.faint) })).map((n) => ({ start: at(origin + n.t / 4), midi: midiOf(n.s, n.f), string: n.s }));
   }
   return leadLine(withoutEchoes(heard), beats, { origin, solo: true }).map((n) => ({ start: at(origin + n.tick / 4), midi: n.midi }));
 }

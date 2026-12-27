@@ -169,8 +169,9 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
           beatsPerBar = heard.grid.beatsPerBar ?? beatsPerBar;
         }
       } else {
-        detected = await recognize(samples, 0, decoded.duration, null, { slow: 2 });
-        detected = withRises(detected, samples, RATE);
+        const heard = await recognize(samples, 0, decoded.duration, null, { slow: 2, fine: mode === 'fingerstyle' });
+        detected = withRises(heard, samples, RATE);
+        detected.faint = withRises(heard.faint.filter((n) => n.amplitude >= 0.3), samples, RATE);
         if (mode === 'lead') detected = withoutEchoes(detected);
       }
       const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
@@ -305,7 +306,7 @@ function chart({ refit = false } = {}) {
     const beat = 60 / bpm, end = state.detected.reduce((m, n) => Math.max(m, n.start), 0);
     const own = song?.beats && !refit;
     const beats = own ? song.beats : Array.from({ length: Math.max(2, Math.ceil((end - state.offset) / beat) + 2) }, (_, k) => state.offset + k * beat);
-    notes = gripChart(fingerstyle(state.detected, beats, { origin: own ? song.origin : 0, ticksPerBeat, clean: !song?.exact }), state.arrange);
+    notes = gripChart(fingerstyle(state.detected, beats, { origin: own ? song.origin : 0, ticksPerBeat, clean: !song?.exact, faint: state.detected.faint }), state.arrange);
   } else notes = chartNotes(state.detected, { bpm, offset: state.offset, ticksPerBeat, ...state.arrange, melody: song?.melody });
   return notes.map((n) => ({ ...n, fingerAuto: true }));
 }
@@ -877,7 +878,7 @@ async function singVoice(decoded, from, to) {
 /** Runs Basic Pitch on [from, to] s of the prepared recording, in a worker on
  * WebAssembly: the page keeps responding, and no graphics card is
  * involved. Note times are in the whole recording. */
-async function recognize(all, from, to, label = null, { slow = 1 } = {}) {
+async function recognize(all, from, to, label = null, { slow = 1, fine = false } = {}) {
   const samples = all.slice(Math.floor(from * RATE), Math.ceil(to * RATE));
   const onsets = onsetEnergy(samples, RATE);
   const minutes = clock(samples.length / RATE);
@@ -896,13 +897,14 @@ async function recognize(all, from, to, label = null, { slow = 1 } = {}) {
         if (data.engine) { engine = data.engine; progress(last); }
         else if (data.progress != null) progress((last = data.progress));
         else if (data.error) reject(new Error(data.error));
-        else resolve({ notes: withAttacks(data.slowNotes ? agreeing(data.slowNotes, data.notes) : data.notes, onsets), posteriors: data.posteriors });
+        else resolve({ notes: withAttacks(data.slowNotes ? agreeing(data.slowNotes, data.notes) : data.notes, onsets), faint: data.faint, posteriors: data.posteriors });
       };
       worker.onerror = (e) => reject(new Error(e.message || 'Die Notenerkennung konnte nicht starten.'));
-      worker.postMessage({ samples, slow }, [samples.buffer]);
+      worker.postMessage({ samples, slow, fine }, [samples.buffer]);
     });
     const notes = from ? heard.notes.map((n) => ({ ...n, start: n.start + from })) : heard.notes;
     // What the model heard frame by frame, for the melody reader.
+    notes.faint = heard.faint;
     if (heard.posteriors) notes.posteriors = { ...coarse(heard.posteriors), start: from };
     return notes;
   } finally {

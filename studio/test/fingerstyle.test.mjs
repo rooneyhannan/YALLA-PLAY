@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fingerstyle, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, severalAtOnce, pickedSingly, strokes, thinned, withoutGhosts } from '../fingerstyle.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, severalAtOnce, pickedSingly, strokes, thinned, withFaint, withoutGhosts } from '../fingerstyle.js';
 import { gp5 } from '../guitarpro.js';
 import { fromJson, midiOf, toJson, withoutEchoes, withRises } from '../transcribe.js';
 
@@ -117,7 +117,7 @@ test('in a piece on the beats, what swells between them was not struck', () => {
 
 test('overtones between the bass and the louder tune go, the same notes in a full chord stay', () => {
   const on = Array.from({ length: 9 }, (_, k) => ({ ...n(k * 0.5, k % 3 === 1 ? 64 : 57 + (k % 2)), rise: 20 }));
-  const bass = { ...n(4.5, 43, 0.5, 1), rise: 20 }, tune = { ...n(4.5, 62, 0.8), rise: 20 }, inner = { ...n(4.52, 55, 0.5), rise: 20 };
+  const bass = { ...n(4.5, 43, 0.6, 1), rise: 20 }, tune = { ...n(4.5, 62, 0.8), rise: 20 }, inner = { ...n(4.52, 55, 0.5), rise: 20 };
   const kept = (...more) => withoutGhosts([...on, ...more]).filter((x) => x.start >= 4.5).map((x) => x.midi);
   assert.deepEqual(kept(bass, tune, inner), [43, 62]);
   assert.deepEqual(kept(bass, tune, inner, { ...n(4.52, 59), rise: 20 }, { ...n(4.52, 50), rise: 20 }), [43, 62, 55, 59, 50]);
@@ -142,4 +142,12 @@ test('beside a picked string its lower octave and one still ringing go; strummed
   assert.equal(pickedSingly(on), true);
   assert.equal(pickedSingly(chords), false);
   assert.equal(withoutGhosts(chords).length, chords.length);
+});
+
+test('a picked string too faint for the first hearing fills the gap in even strokes, where it rises or is loud', () => {
+  const on = Array.from({ length: 12 }, (_, k) => ({ ...n(k * 0.25, 64 + (k % 3)), rise: 20 })).filter((_, k) => k !== 4 && k !== 8);
+  const faint = [{ ...n(1.01, 62, 0.32), rise: 21 }, { ...n(1.02, 55, 0.45), rise: 8 }, { ...n(2.01, 52, 0.6), rise: -2 }, { ...n(1.6, 50, 0.7), rise: 20 }];
+  assert.deepEqual(withFaint(on, faint).filter((x) => x.midi < 64).map((x) => [x.midi, x.start]), [[62, 1]]);
+  const chords = on.flatMap((x) => [x, { ...x, midi: x.midi - 12 }]);
+  assert.equal(withFaint(chords, faint).length, chords.length);
 });
