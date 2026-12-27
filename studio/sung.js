@@ -115,16 +115,21 @@ export function writeSung(sung, { heard = [], beats, key = null, bars, beatsPerB
  * (a fifth under where the upper fifth of the notes lies) go, then at each
  * moment the highest note sounds (skyline). Onsets go to the nearest eighth,
  * and to a sixteenth only where two notes would share an eighth.
- * With [solo], where no backing is heard, the line is what the one instrument
- * plucks (pluckedLine), however far it leaps, on sixteenths.
+ * With [solo], where no backing is heard or it reaches above the tune, the line
+ * is what the one instrument plucks (pluckedLine), however far it leaps, on
+ * sixteenths.
  */
 export function leadLine(notes, beats, { origin = 0, ticksPerBeat = 4, minAmp = 0.35, solo = false } = {}) {
   const plucked = solo ? pluckedLine(notes, { minAmp }) : [];
-  const alone = plucked.length > 0 && !hasBacking(notes, plucked, { minAmp });
   const loud = notes.filter((n) => n.amplitude >= minAmp && n.duration >= 0.08).map((n) => n.midi).sort((a, b) => a - b);
   if (!loud.length) return [];
   const floor = loud[Math.floor(loud.length * 0.8)] - 7;
-  const line = alone ? plucked : skyline(notes.filter((n) => n.midi >= floor), { minAmp, merge: 0.03 });
+  const top = skyline(notes.filter((n) => n.midi >= floor), { minAmp, merge: 0.03 });
+  // The highest notes are the tune where the louder line plays most of them
+  // too; many others among them are the backing, reaching above the tune.
+  const strange = top.filter((n) => !plucked.some((m) => m.midi === n.midi && Math.abs(m.start - n.start) < 0.06)).length;
+  const alone = plucked.length > 0 && (strange > 0.25 * top.length || !hasBacking(notes, plucked, { minAmp }));
+  const line = alone ? plucked : top;
   const eighth = ticksPerBeat / 2, sixteenth = ticksPerBeat / 4;
   const out = [];
   for (const n of line) {
