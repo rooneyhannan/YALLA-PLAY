@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fingerstyle, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, severalAtOnce, strokes, thinned } from '../fingerstyle.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, severalAtOnce, pickedSingly, strokes, thinned, withoutGhosts } from '../fingerstyle.js';
 import { gp5 } from '../guitarpro.js';
 import { fromJson, midiOf, toJson, withoutEchoes, withRises } from '../transcribe.js';
 
@@ -118,7 +118,7 @@ test('in a piece on the beats, what swells between them was not struck', () => {
 test('overtones between the bass and the louder tune go, the same notes in a full chord stay', () => {
   const on = Array.from({ length: 9 }, (_, k) => ({ ...n(k * 0.5, k % 3 === 1 ? 64 : 57 + (k % 2)), rise: 20 }));
   const bass = { ...n(4.5, 43, 0.5, 1), rise: 20 }, tune = { ...n(4.5, 62, 0.8), rise: 20 }, inner = { ...n(4.52, 55, 0.5), rise: 20 };
-  const kept = (...more) => inRhythm([...on, ...more], beats).filter((x) => x.start >= 4.5).map((x) => x.midi);
+  const kept = (...more) => withoutGhosts([...on, ...more]).filter((x) => x.start >= 4.5).map((x) => x.midi);
   assert.deepEqual(kept(bass, tune, inner), [43, 62]);
   assert.deepEqual(kept(bass, tune, inner, { ...n(4.52, 59), rise: 20 }, { ...n(4.52, 50), rise: 20 }), [43, 62, 55, 59, 50]);
 });
@@ -126,8 +126,20 @@ test('overtones between the bass and the louder tune go, the same notes in a ful
 test('the hand stays: a riff moves up its strings, a high chord goes without open ones', () => {
   const grid = (...strokes) => strokes.flatMap((midis, i) => midis.map((midi) => ({ tick: i * 4, midi, length: 4, amplitude: 1 })));
   const at = (tab) => tab.map((x) => `${x.t / 4}:${x.s}/${x.f}`);
-  // A3 to B3 over the bass going from F2 to G2, the open E between: all on the same strings.
-  assert.deepEqual(at(gripTab(grid([41, 57], [64], [57], [43, 59], [64]))), ['0:3/2', '0:6/1', '1:1/0', '2:3/2', '3:3/4', '3:6/3', '4:1/0']);
-  // In the fifth position E4 is fretted, not open.
-  assert.deepEqual(at(gripTab(grid([45, 72], [64], [60], [72], [64], [60]))).filter((x) => /:[1-3]/.test(x)), ['0:1/8', '1:2/5', '2:3/5', '3:1/8', '4:2/5', '5:3/5']);
+  // F2 and A3 to G2 and B3: on the same strings, though B3 is open next to them.
+  assert.deepEqual(at(gripTab(grid([41, 57], [43, 59], [41, 57], [43, 59]))), ['0:3/2', '0:6/1', '1:3/4', '1:6/3', '2:3/2', '2:6/1', '3:3/4', '3:6/3']);
+  // Picked in the fifth position, E4 is fretted, not open, and the open bass stays.
+  assert.deepEqual(at(gripTab(grid([45, 72], [64], [60], [72], [64], [60]))), ['0:1/8', '0:5/0', '1:2/5', '2:3/5', '3:1/8', '4:2/5', '5:3/5']);
+});
+
+test('beside a picked string its lower octave and one still ringing go; strummed chords stay whole', () => {
+  const on = Array.from({ length: 9 }, (_, k) => ({ ...n(k * 0.5, 64 + (k % 3)), rise: 20 }));
+  const below = { ...n(1, 54, 0.4), rise: 18 }, bass = { ...n(1.5, 45, 0.8, 0.6), rise: 22 }, ringing = { ...n(2, 45, 0.8, 0.8), rise: 5 };
+  const kept = withoutGhosts([...on, below, bass, ringing].sort((a, b) => a.start - b.start));
+  assert.deepEqual(kept.filter((x) => x.midi < 60).map((x) => [x.midi, x.start]), [[45, 1.5]]);
+  assert.ok(Math.abs(kept.find((x) => x.midi === 45).duration - 1.3) < 1e-9);
+  const chords = on.flatMap((x) => [x, { ...x, midi: x.midi - 12, amplitude: 0.4 }]);
+  assert.equal(pickedSingly(on), true);
+  assert.equal(pickedSingly(chords), false);
+  assert.equal(withoutGhosts(chords).length, chords.length);
 });
