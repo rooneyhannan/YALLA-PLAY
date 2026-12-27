@@ -1,9 +1,10 @@
 // Which string a note was played on, by its sound. A stiff string's overtones
 // lie a little higher than whole multiples of its pitch: the nth at
 // n f √(1 + B n²). The thicker the string and the shorter it is fretted, the
-// larger B is, so the same pitch has another B on every string.
+// larger B is, so the same pitch has another B on every string. And whether it
+// was played at all: only its own overtones tell.
 import { makeFft } from './voice.js';
-import { OPEN_STRINGS } from './transcribe.js';
+import { loudness, OPEN_STRINGS } from './transcribe.js';
 
 /**
  * log₂ B of the open strings, e' to E, of two sets of steel strings: medians
@@ -67,5 +68,32 @@ export function withStrings(notes, samples, rate, { seconds = 0.2 } = {}) {
     }));
     const found = fits.flat().filter((x) => x != null), top = Math.max(...found);
     return found.length ? { ...n, strings: fits.map((f) => f.map((x) => (x == null ? null : top - x))) } : n;
+  });
+}
+
+const middle = (xs) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+
+/**
+ * The notes with what only their [own] overtones say, those no other note
+ * sounding shares: by how many dB they get louder where the note starts
+ * ({rise}), and how far they stand out of the sound beside them then ({over}).
+ * An octave stirred by a stroke, or a string ringing on, does neither. A note
+ * that shares them all has no {own}.
+ */
+export function withOwn(notes, samples, rate) {
+  const count = Math.round(0.12 * rate), db = (a, b) => 20 * Math.log10((a + 2e-5) / (b + 2e-5));
+  const pitchOf = (n) => 440 * 2 ** ((n.midi - 69) / 12);
+  return notes.map((n) => {
+    const pitch = pitchOf(n);
+    const others = notes.filter((o) => o.midi !== n.midi && o.amplitude >= 0.35 && o.start < n.start + 0.08 && o.start + o.duration > n.start - 0.05).map(pitchOf);
+    const rises = [], overs = [];
+    for (let k = 1; k <= 10 && k * pitch < 5000; k++) {
+      if (others.some((f) => Math.abs(k * pitch - Math.max(1, Math.round((k * pitch) / f)) * f) < 18)) continue;
+      const f = k * pitch * Math.sqrt(1 + 5e-5 * k * k), at = (t, hz = f) => loudness(samples, Math.round((n.start + t) * rate), count, hz, rate);
+      const after = Math.max(at(0.03), at(0.06));
+      rises.push(db(after, at(-0.14)));
+      overs.push(db(after, Math.max(at(0.03, f - 30), at(0.03, f + 30))));
+    }
+    return rises.length ? { ...n, own: { rise: middle(rises), over: middle(overs) } } : n;
   });
 }
