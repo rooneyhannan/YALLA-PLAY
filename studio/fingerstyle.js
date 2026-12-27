@@ -208,8 +208,8 @@ export function fingerstyle(notes, beats, { origin = 0, ticksPerBeat = 4, clean 
     for (const n of group) {
       const same = out.find((o) => o.tick === tick && o.midi === n.midi);
       const length = Math.max(step, at(n.start + n.duration) - tick);
-      if (same) Object.assign(same, { length: Math.max(same.length, length), amplitude: Math.max(same.amplitude, n.amplitude ?? 1) });
-      else out.push({ tick, midi: n.midi, length, amplitude: n.amplitude ?? 1 });
+      if (same) Object.assign(same, { length: Math.max(same.length, length), amplitude: Math.max(same.amplitude, n.amplitude ?? 1), strings: same.strings ?? n.strings });
+      else out.push({ tick, midi: n.midi, length, amplitude: n.amplitude ?? 1, ...(n.strings ? { strings: n.strings } : {}) });
     }
   }
   return out.sort((a, b) => a.tick - b.tick || a.midi - b.midi);
@@ -242,17 +242,20 @@ export function thinned(grid, level = 0) {
 const CHORDS = { fret: 0.02, span: 0.6, open: 1.2, openHigh: 0.3, bass: 1, stretch: 2, same: 1.5, ring: 0.8, step: 0.4, shift: 0.05, move: 0.1 };
 const PICKED = { fret: 0, span: 0.6, open: 1.5, openHigh: 0.1, bass: 0, stretch: 0.1, same: 0.5, ring: 0.6, step: 0.2, shift: 0.5, move: 0.05 };
 
-/** Every way to hold a stroke's pitches: each on a string of its own, within a hand's span. */
-function grips(midis, hand) {
-  let found = [{ at: [], used: 0, low: Infinity, high: 0 }];
-  for (const m of midis) {
+/** What a string costs that the sound speaks against (withStrings), and at most. */
+const SOUND = { weight: 1.5, most: 1.5 };
+
+/** Every way to hold a stroke's notes: each on a string of its own, within a hand's span. */
+function grips(notes, hand) {
+  let found = [{ at: [], used: 0, low: Infinity, high: 0, sound: 0 }];
+  for (const { midi, strings } of notes) {
     const next = [];
     for (const g of found) {
-      for (const p of positions(m)) {
+      for (const p of positions(midi)) {
         if (g.used & (1 << p.s)) continue;
         const low = p.f ? Math.min(g.low, p.f) : g.low, high = Math.max(g.high, p.f);
         if (high && high - low >= SPAN) continue;
-        next.push({ at: [...g.at, p], used: g.used | (1 << p.s), low, high });
+        next.push({ at: [...g.at, p], used: g.used | (1 << p.s), low, high, sound: g.sound + SOUND.weight * Math.min(SOUND.most, strings?.[p.s - 1] ?? 0) });
       }
     }
     found = next;
@@ -260,7 +263,7 @@ function grips(midis, hand) {
   // Fretted notes on different frets need a finger each; one fret can be barred.
   return found.map((g) => {
     const frets = g.at.filter((p) => p.f).map((p) => p.f);
-    const cost = g.at.reduce((sum, p) => sum + hand.fret * p.f + (p.f > 12 ? 1 : 0), 0) + (frets.length ? hand.span * (g.high - g.low) : 0) +
+    const cost = g.sound + g.at.reduce((sum, p) => sum + hand.fret * p.f + (p.f > 12 ? 1 : 0), 0) + (frets.length ? hand.span * (g.high - g.low) : 0) +
       (frets.length > 4 ? 0.5 * (frets.length - 4) : 0);
     return { ...g, cost };
   }).sort((a, b) => a.cost - b.cost).slice(0, 60);
@@ -288,18 +291,25 @@ function places(ways, cost) {
  * inner note.
  */
 export function gripTab(grid) {
+  // Read once for each set of strings it may have been played on (withStrings).
+  const sets = grid.find((n) => n.strings)?.strings.length ?? 1;
+  const tabs = Array.from({ length: sets }, (_, k) => tabOf(grid.map((n) => ({ ...n, strings: n.strings?.[k] }))));
+  return tabs.reduce((a, b) => (b.cost < a.cost ? b : a)).tab;
+}
+
+function tabOf(grid) {
   const hand = grid.length < 1.55 * new Set(grid.map((n) => n.tick)).size ? PICKED : CHORDS;
   const strokes = groupsOf(grid, 'tick').map((g) => {
-    let notes = [...g].sort((a, b) => a.midi - b.midi), ways = grips(notes.map((n) => n.midi), hand);
+    let notes = [...g].sort((a, b) => a.midi - b.midi), ways = grips(notes, hand);
     while (!ways.length && notes.length > 1) {
       const inner = notes.length > 2 ? notes.slice(1, -1) : notes.slice(0, 1);
       const quietest = inner.reduce((a, b) => ((b.amplitude ?? 1) < (a.amplitude ?? 1) ? b : a));
       notes = notes.filter((n) => n !== quietest);
-      ways = grips(notes.map((n) => n.midi), hand);
+      ways = grips(notes, hand);
     }
     return { notes, ways, places: places(ways, hand) };
   }).filter((x) => x.ways.length);
-  if (!strokes.length) return [];
+  if (!strokes.length) return { tab: [], cost: 0 };
   let cost = strokes[0].places.map((p) => p.cost);
   const back = [];
   for (let i = 1; i < strokes.length; i++) {
@@ -322,7 +332,8 @@ export function gripTab(grid) {
     });
     back.push(from);
   }
-  let j = cost.indexOf(Math.min(...cost));
+  const least = Math.min(...cost);
+  let j = cost.indexOf(least);
   const out = [];
   for (let i = strokes.length - 1; i >= 0; i--) {
     const { at } = strokes[i].ways[strokes[i].places[j].way];
@@ -336,7 +347,7 @@ export function gripTab(grid) {
     if (next) n.d = Math.min(n.d, next.t - n.t);
   });
   const fingers = gripFingers(out);
-  return out.map((n, i) => ({ ...n, finger: fingers[i] }));
+  return { tab: out.map((n, i) => ({ ...n, finger: fingers[i] })), cost: least };
 }
 
 /** Whether notes [{t}] have two struck at once. */
