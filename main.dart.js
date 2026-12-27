@@ -97673,7 +97673,7 @@ A.awh.prototype={
 $0(){return this.a.yj(this.b)},
 $S:0}
 A.awf.prototype={
-$0(){return A.b4g(this.a,"\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a \u0648\u0627\u0644\u0625\u0646\u062c\u0627\u0632\u0627\u062a \u0633\u062a\u062a\u0648\u0641\u0631 \u0642\u0631\u064a\u0628\u0627\u064b. \u0627\u0633\u062a\u0643\u0634\u0641 \u0627\u0644\u0623\u063a\u0627\u0646\u064a \u0648\u0627\u0628\u062f\u0623 \u0627\u0644\u0639\u0632\u0641 \u0627\u0644\u0622\u0646.\n\n\u0627\u0644\u0625\u0635\u062f\u0627\u0631 2026-12-27.2007","\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a")},
+$0(){return A.b4g(this.a,"\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a \u0648\u0627\u0644\u0625\u0646\u062c\u0627\u0632\u0627\u062a \u0633\u062a\u062a\u0648\u0641\u0631 \u0642\u0631\u064a\u0628\u0627\u064b. \u0627\u0633\u062a\u0643\u0634\u0641 \u0627\u0644\u0623\u063a\u0627\u0646\u064a \u0648\u0627\u0628\u062f\u0623 \u0627\u0644\u0639\u0632\u0641 \u0627\u0644\u0622\u0646.\n\n\u0627\u0644\u0625\u0635\u062f\u0627\u0631 2026-12-27.2100","\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a")},
 $S:0}
 A.awg.prototype={
 $0(){return A.aHJ(this.a)},
@@ -105469,7 +105469,7 @@ B.ahR=new A.c8("\u0627\u0636\u0628\u0637 \u0627\u0644\u0622\u0646",null,B.J1,nul
 B.ahS=new A.c8("\u0625\u064a\u0642\u0627\u0641 \u0627\u0644\u0627\u0633\u062a\u0645\u0627\u0639",null,null,null,null,null,null,null,null)
 B.ahT=new A.c8("\u0627\u0644\u0623\u063a\u0627\u0646\u064a",null,null,null,null,null,null,null,null)
 B.ajL=new A.aN("tuner-footer",t.O)
-B.ahU=new A.c8("E \xb7 A \xb7 D \xb7 G \xb7 H \xb7 E   \xb7   v2026-12-27.2007",null,B.J3,null,B.h,null,null,null,B.ajL)
+B.ahU=new A.c8("E \xb7 A \xb7 D \xb7 G \xb7 H \xb7 E   \xb7   v2026-12-27.2100",null,B.J3,null,B.h,null,null,null,B.ajL)
 B.ajM=new A.aN("game-practice-done",t.O)
 B.ahV=new A.c8("\u0627\u0646\u062a\u0647\u0649 \u0627\u0644\u062a\u062f\u0631\u064a\u0628",null,B.J6,null,null,null,null,null,B.ajM)
 B.ahW=new A.c8("\u0623\u063a\u0627\u0646\u064a\u0643",null,B.on,null,null,null,null,null,null)
