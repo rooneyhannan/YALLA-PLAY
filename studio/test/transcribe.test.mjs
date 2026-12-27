@@ -471,6 +471,15 @@ test('a tune with bass and chords under it is told from a guitar alone', () => {
   assert.equal(hasBacking(tune, pluckedLine(tune)), false);
 });
 
+test('a solo over a band stays the solo where quieter backing notes reach above it', () => {
+  const beats = Array.from({ length: 24 }, (_, k) => k * 0.5);
+  const tune = Array.from({ length: 32 }, (_, i) => ({ start: 0.3 * i, duration: 0.25, midi: 60 + [0, 3, 5, 7][i % 4], amplitude: 0.7 }));
+  const band = tune.flatMap((n) => [36, 43, 69].map((midi) => ({ ...n, midi, amplitude: 0.42 })));
+  const heard = [...tune, ...band].sort((a, b) => a.start - b.start || b.midi - a.midi);
+  assert.equal(hasBacking(heard, pluckedLine(heard)), true);
+  assert.deepEqual(leadLine(heard, beats, { solo: true }).map((n) => n.midi), tune.map((n) => n.midi));
+});
+
 test('the same note struck twice stays two notes where the music hides every pluck', () => {
   const tune = [69, 69, 72, 72, 71, 69, 69, 67, 69, 69, 72, 72, 74, 74, 71, 71];
   const heard = (attack) => tune.map((midi, i) => ({ start: 0.35 * i, duration: 0.35, midi, amplitude: 0.75, attack }));
