@@ -10,6 +10,7 @@ import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
 import { fingerstyle, gripChart, gripFingers, gripTab, loudnessOf, pickedOver, severalAtOnce } from './fingerstyle.js';
 import { leadLine, writeSung } from './sung.js';
+import { withStrings } from './timbre.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
 
@@ -181,6 +182,10 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
           diagnose(false, 'Gezupfte Akkorde erkannt');
         }
         if (mode === 'lead') detected = Object.assign(withoutEchoes(detected), { faint: detected.faint });
+      }
+      // By its sound, the string each note was played on, where the tab asks for it or may be switched to.
+      if (mode === 'fingerstyle' || (kind === 'lead' && hasBacking(detected, pluckedLine(detected)))) {
+        detected = Object.assign(withStrings(detected, samples, RATE), { faint: detected.faint });
       }
       const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
       // A bar before the first downbeat, for notes leading into it.
