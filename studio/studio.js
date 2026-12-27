@@ -2,7 +2,7 @@
 // into a guitar tab, correct it by hand and save it as a yalla-song/1 file.
 import {
   BACKING_GUITARS, BACKING_RHYTHMS, CHORD_QUALITIES, DEFAULT_BACKING, ROOT_NAMES, appSongIds, backingOf, assignFingers, chartNotes, fingerTab, chordName, chordTones, detectTempo, findMaqam, fromJson,
-  hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, positions, slug, suggestChords, toJson, transposeChord, withAttacks, withoutEchoes, withRises,
+  hasBacking, hz, midiOf, noteName, onsetEnergy, parseChord, pickMelody, pluckedLine, positions, slug, suggestChords, toJson, transposeChord, withAttacks, withoutEchoes, withRises,
   SONG_PAGE, agreeing, audioUrl, awake, soundFrom, pcm16, songOfVideo, startOf, transcribedNotes, TRANSCRIBER, transcriberUrl, videoOf, withSong,
 } from './transcribe.js';
 import { resample } from './voice.js';
@@ -92,7 +92,7 @@ document.addEventListener('drop', (e) => {
 // file dialog only on a tap, so if it does not open by itself one big
 // button does it.
 const START_PICK = {
-  audio: ['🎵 Audiodatei wählen', 'MP3, WAV, M4A, OGG oder FLAC. Unten wählst du, ob es ein ganzer Song ist oder eine einzelne Stimme.'],
+  audio: ['🎵 Audiodatei wählen', 'MP3, WAV, M4A, OGG oder FLAC. Am besten eine Gitarre allein.'],
   gp: ['🎼 Guitar-Pro-Datei wählen', 'Eine .gp-Datei aus Guitar Pro 7 oder 8.'],
   json: ['📄 Yalla-Song wählen', 'Eine .json-Datei, die du hier im Studio gespeichert hast.'],
 };
@@ -145,7 +145,9 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     }
     state.audio = decoded;
     state.song = null;
-    const mode = given ?? document.querySelector('input[name="open-mode"]:checked')?.value ?? 'song';
+    const kind = given ?? document.querySelector('input[name="open-mode"]:checked')?.value ?? 'lead';
+    // A tune over a band is read as a guitar alone is: leadLine tells them apart.
+    const mode = kind === 'band' ? 'lead' : kind;
     const samples = await prepare(decoded);
     // MuScriptor on the server, where there is one, for a tune or one
     // instrument (a whole song is read part by part on the device).
@@ -280,7 +282,10 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     const maqam = autoChords();
     undo.length = redo.length = 0;
     state.edited = false;
-    openEditor(`${state.notes.length} Noten erkannt${part} · Tempo ${tempo.bpm} BPM` + maqam);
+    // Other instruments heard, though a guitar alone was chosen.
+    const plucked = kind === 'lead' ? pluckedLine(detected) : [];
+    const band = plucked.length && hasBacking(detected, plucked) ? ' · ⚠️ Hier spielt wohl noch etwas mit: Mit Band ist das Studio noch ungenau' : '';
+    openEditor(`${state.notes.length} Noten erkannt${part} · Tempo ${tempo.bpm} BPM` + maqam + band);
   } catch (error) {
     if (error.cancelled) return hideProgress();
     console.error(error);
@@ -2054,6 +2059,7 @@ const yt = { id: null, site: 'youtube', fetching: null, sound: null };
 const SITE = { youtube: 'YouTube', instagram: 'Instagram' };
 
 $('open-youtube').addEventListener('click', () => showYoutube(true));
+$('yt-mode').addEventListener('change', showBeta);
 $('yt-close').addEventListener('click', () => showYoutube(false));
 $('yt-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -2081,6 +2087,11 @@ $('yt-file').addEventListener('change', async (e) => {
   await openAudio(file, { asked: true, mode: $('yt-mode').value, meta: videoMeta(), precise: $('yt-precise').checked });
 });
 $('cancel').addEventListener('click', () => yt.fetching?.abort());
+
+/** Says that a band is still read poorly, where one is chosen. */
+function showBeta() {
+  $('yt-beta').hidden = !['band', 'song'].includes($('yt-mode').value);
+}
 
 function showYoutube(shown, site = null) {
   if (site) $('yt-link').placeholder = site === 'instagram' ? 'https://www.instagram.com/reel/…' : 'https://youtu.be/…';
@@ -2126,8 +2137,9 @@ async function loadVideo(link) {
   $('yt-other').hidden = true;
   $('yt-title').value = $('yt-artist').value = '';
   $('yt-state').textContent = '';
-  // A reel is mostly someone playing alone; a YouTube video mostly a whole song.
-  $('yt-mode').value = site === 'instagram' ? 'lead' : 'song';
+  // What the Studio reads well: a guitar alone.
+  $('yt-mode').value = 'lead';
+  showBeta();
   // Instagram tells no title without an account: it is typed in.
   if (site === 'instagram') return true;
   try {

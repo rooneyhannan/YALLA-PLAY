@@ -54,11 +54,15 @@
     </div>
     <div class="yt-row">
       <label class="grow">Was ist zu hören? <select id="yt-mode">
-        <option value="lead">Melodie mit Begleitung / mehrere Gitarren</option>
-        <option value="single">Ein Instrument ganz allein (eine Note nach der anderen)</option>
-        <option value="fingerstyle">Fingerstyle / Akkorde (mehrere Saiten gleichzeitig)</option>
-        <option value="song">Ganzer Song (Melodie heraushören)</option></select></label>
+        <optgroup label="Gitarre allein">
+          <option value="lead">Eine Note nach der anderen (Melodie, Riff, Solo)</option>
+          <option value="fingerstyle">Mehrere Saiten gleichzeitig (Fingerstyle, Akkorde)</option>
+          <option value="single">Eine Note nach der anderen, frei gespielt ohne festen Takt</option></optgroup>
+        <optgroup label="Mit Band oder Gesang (Beta, noch ungenau)">
+          <option value="band">Gitarren-Solo oder Riff über einer Band</option>
+          <option value="song">Ganzer Song (Melodie heraushören)</option></optgroup></select></label>
     </div>
+    <p id="yt-beta" class="hint" hidden>⚠️ Beta: Spielen andere Instrumente mit, findet das Studio oft falsche Noten. Genau ist es bei einer Gitarre allein, ohne starken Echo-Effekt.</p>
     <label class="inline" hidden title="MuScriptor (Kyutai) auf dem Studio-Server: hört viel genauer als die Erkennung auf dem Gerät. Der Ton geht dafür an den Server und wird gleich danach gelöscht."><input type="checkbox" id="yt-precise"> 🎯 Genau erkennen mit MuScriptor (Server, mit Zugangscode)</label>
     <div class="yt-row">
       <button id="yt-get" type="button" class="button primary">⬇ Ton holen und umwandeln</button>
@@ -151,15 +155,19 @@
   <p><strong>Aufnahme hierher ziehen</strong> (MP3, WAV, M4A …), oben öffnen oder mit <strong>🎙 Aufnehmen</strong> direkt hier einspielen.
     Eine <strong>Guitar-Pro-Datei (.gp)</strong> kannst du ebenfalls hierher ziehen oder oben öffnen.</p>
   <div class="mode-choice" role="radiogroup" aria-label="Art der Aufnahme">
-    <label><input type="radio" name="open-mode" value="song" checked>
-      <span><strong>Ganzer Song</strong> · erst Tempo, Takt, Tonart und den Hook des Lieds finden, dann dessen Melodie aus Begleitung, Akkorden und Bass heraushören (Gesang, Streicher, Oud …)</span></label>
-    <label><input type="radio" name="open-mode" value="single">
-      <span><strong>Eine Stimme</strong> · nur die Melodie, z. B. deine Gitarre allein (Aufnahmen mit 🎙 werden so erkannt)</span></label>
+    <label><input type="radio" name="open-mode" value="lead" checked>
+      <span><strong>Gitarre allein, eine Note nach der anderen</strong> · Melodie, Riff oder Solo</span></label>
     <label><input type="radio" name="open-mode" value="fingerstyle">
-      <span><strong>Fingerstyle / Akkorde</strong> · eine Gitarre mit mehreren Saiten gleichzeitig: Bass, Akkorde und Melodie zusammen</span></label>
+      <span><strong>Gitarre allein, mehrere Saiten gleichzeitig</strong> · Fingerstyle oder Akkorde: Bass, Akkorde und Melodie zusammen</span></label>
+    <label><input type="radio" name="open-mode" value="single">
+      <span><strong>Gitarre allein, frei gespielt</strong> · eine Note nach der anderen ohne festen Takt (Aufnahmen mit 🎙 werden so erkannt)</span></label>
+    <label><input type="radio" name="open-mode" value="band">
+      <span><strong>Beta: Solo oder Riff über einer Band</strong> · noch ungenau, oft mit falschen Noten</span></label>
+    <label><input type="radio" name="open-mode" value="song">
+      <span><strong>Beta: Ganzer Song</strong> · noch ungenau: erst Tempo, Takt, Tonart und den Hook des Lieds finden, dann dessen Melodie aus Begleitung, Akkorden und Bass heraushören (Gesang, Streicher, Oud …)</span></label>
   </div>
-  <label class="inline" hidden title="MuScriptor (Kyutai) auf dem Studio-Server: hört viel genauer als die Erkennung auf dem Gerät. Der Ton geht dafür an den Server und wird gleich danach gelöscht."><input type="checkbox" id="open-precise"> 🎯 Bei „Eine Stimme“ genau erkennen mit MuScriptor (Server, mit Zugangscode)</label>
-  <p class="hint">Am besten: einzeln gespielte Noten, gleichmäßiges Tempo. Bei einem ganzen Song wird die Hauptstimme gesucht;
+  <label class="inline" hidden title="MuScriptor (Kyutai) auf dem Studio-Server: hört viel genauer als die Erkennung auf dem Gerät. Der Ton geht dafür an den Server und wird gleich danach gelöscht."><input type="checkbox" id="open-precise"> 🎯 Bei einer Gitarre allein genau erkennen mit MuScriptor (Server, mit Zugangscode)</label>
+  <p class="hint">Am besten: eine Gitarre allein, gleichmäßiges Tempo, kein starker Echo-Effekt. Bei einem ganzen Song wird die Hauptstimme gesucht;
     danach kannst du sie vereinfachen und in eine bequeme Lage transponieren.
     Die Aufnahme bleibt auf deinem Rechner, nichts wird hochgeladen.</p>
   <p class="hint">Läuft auf PC, Laptop und Handy (Chrome, Edge, Safari, Firefox). Bei einem ganzen Song wird nur der gewählte Teil Note für Note erkannt; das hält es auch auf dem Handy schnell.</p>

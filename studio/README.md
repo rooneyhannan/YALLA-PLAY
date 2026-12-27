@@ -4,8 +4,10 @@ Turns a guitar recording into a song file for the Yalla Guitar app.
 
 Open <https://rooneyhannan.github.io/YALLA-PLAY/studio/> in a desktop browser:
 
-1. **Aufnahme öffnen**: an MP3/WAV/M4A. Choose *Eine Stimme* for one guitar playing the
-   melody, or *Ganzer Song* for a tune within accompaniment.
+1. **Aufnahme öffnen**: an MP3/WAV/M4A. Choose what plays: a **guitar alone**, one note
+   after another or several strings at once, is what the Studio reads well and what it opens with. A solo over a
+   band and a whole song (*Ganzer Song*) are marked as beta: there the notes are often wrong, and the page says so,
+   also when it hears a backing though a guitar alone was chosen.
    **Ganzer Song** first listens to the whole recording (`analysis.js`, a few seconds, on a
    phone too) and finds what the melody is read against:
    - the **beat**: the tempo the onsets repeat with (all of them and those of kick, snare,
@@ -37,8 +39,7 @@ Open <https://rooneyhannan.github.io/YALLA-PLAY/studio/> in a desktop browser:
    - a melody whose notes fall between the beats moves half a beat.
    The melody may be a voice, strings, an oud, a synth: whatever carries the line.
    *Ganzes Lied* reads the whole song the same way, along its beats.
-   *Ganzer Song* is chosen when a file is opened; recordings made with 🎙 are read as
-   *Eine Stimme*, which recognises the whole recording.
+   Recordings made with 🎙 are read as one voice without a fixed beat (`single`), as a whole.
    Basic Pitch (Spotify,
    runs in the browser) finds the notes; the Studio keeps the melody, finds the tempo,
    puts the notes on the grid and chooses strings, frets and fingers: every shift with
@@ -66,7 +67,7 @@ optional three-second count-in, then ● to start and ■ to stop. Listen back, 
 recognises it like an opened file; **Neu aufnehmen** tries again, **Aufnahme speichern** keeps the
 raw recording (WebM, or M4A on Safari). Recordings stop by themselves after 15 minutes.
 A microphone also hears the guitar body boom at each pluck (around A2) and open bass strings ringing
-along; *Eine Stimme* drops those: a low note just after the pluck of a much higher one, the same low
+along; `single` drops those: a low note just after the pluck of a much higher one, the same low
 pitch coming with the plucks of many different notes, and quiet notes far under the tune.
 
 Before recognition the recording is high-passed at 65 Hz (rumble under the low E string) and brought
@@ -108,20 +109,19 @@ open the Studio with `?server=http://localhost:8099`. Its tests: `python3 -m uni
 **Instagram reels** go through the same panel: a reel's address (`instagram.com/reel/…`, `/reels/`, `/p/`,
 `/tv/`, with `?igsh=` and the like: `instagramId`, both kinds by `videoOf`) plays as Instagram's embed, and
 the helper's `GET /audio?ig=<shortcode>` fetches its sound. Instagram gives no title without an account,
-so it is typed in, and the panel's „Was ist zu hören?“ starts at *Melodie mit Begleitung* (YouTube starts at
-*Ganzer Song*). That mode (`lead`) is for a tune played over a backing, as in most guitar reels: the beat and
+so it is typed in, and the panel's „Was ist zu hören?“ starts at a guitar alone, one note after another. That mode (`lead`), shown a
+second time as *Solo oder Riff über einer Band*, reads a tune with or without a backing: the beat and
 bars come from the whole recording (as for a song), then `leadLine` (`sung.js`) takes the highest line above
 the bass and chords (notes a fifth or more under where the upper fifth of the notes lies go, then a skyline)
 and puts its onsets on the nearest eighth of the beats, on a sixteenth only where two would share an eighth.
-On the reel DeepFret was compared with, it finds 87 % of DeepFret's notes in order (the earlier *Ein Instrument
-allein* found 70 %). Instagram often refuses servers (a login asked, or HTTP 429 „Too Many Requests“): then
+On the reel DeepFret was compared with, it finds 87 % of DeepFret's notes in order (the earlier `single` found 70 %). Instagram often refuses servers (a login asked, or HTTP 429 „Too Many Requests“): then
 the helper says so, and *📁 Stattdessen Video-/Audiodatei öffnen* reads the reel saved or screen-recorded on
 the phone with the mode chosen. With a cookies file of an Instagram account (Netscape format) as a Render
 secret file named `cookies.txt` (or one named by the environment variable `COOKIES_FILE`), yt-dlp sends it along.
-Before it, and before *Ein Instrument*, `withoutEchoes` drops notes that neither get louder where they start
+Before it, and before `single`, `withoutEchoes` drops notes that neither get louder where they start
 (`withRises`) nor are plucked there (`withAttacks`): strings and backing ringing on.
 
-**Several strings at once** (*Fingerstyle / Akkorde*, `fingerstyle.js`) is for a guitar playing bass, chords and
+**Several strings at once** (`fingerstyle`, `fingerstyle.js`) is for a guitar playing bass, chords and
 tune together. `strokes` keeps what Basic Pitch heard but for faint notes, overtones and strings ringing on (`withRises`: a pitch that does
 not get louder beside or just off another string's stroke was not struck, nor was the octave under a note that
 rises far less than it; the note before lasts on),
@@ -133,7 +133,7 @@ then the bass and the top only. The Studio (`loudnessOf`) and the
 app (`melodyLoudness`) play the tune on top loudest and what lies under it softer. The app shows such songs; its microphone still judges one note at a time.
 On five GuitarSet accompaniments 60 to 89 % of the notes are found and 75 to 96 % of those written are right.
 
-*Melodie mit Begleitung* and *Ein Instrument* are heard twice on the device: as recorded, and stretched to twice
+`lead` and `single` are heard twice on the device: as recorded, and stretched to twice
 the length at the same pitch (`slow.js`, a phase vocoder). The slow hearing times notes better but takes notes of
 the backing for the tune; `agreeing` (`transcribe.js`) keeps its notes only where the normal hearing has them too.
 On the first 20 s of that reel, against DeepFret's 63 notes: normal 54 right and 7 wrong, slow alone 48 and 27,
@@ -141,9 +141,9 @@ both together 57 and 7. That is one reel.
 
 Where a guitar plays alone, its strings ring on over the next notes: the highest note sounding is then not the one
 plucked. `pluckedLine` (`transcribe.js`) therefore reads the strokes instead, as the best path through them, and
-`hasBacking` tells whether there is a backing, by the loud notes a sixth or more under the line. *Melodie mit
-Begleitung* uses it without a backing, on sixteenths; *Ein Instrument* always. On a 51 s reel with its tab in the
-picture (146 notes, Basic Pitch hears all of them) *Melodie mit Begleitung* went from 82 right notes to 146.
+`hasBacking` tells whether there is a backing, by the loud notes a sixth or more under the line. `lead`
+uses it without a backing, on sixteenths; `single` always. On a 51 s reel with its tab in the
+picture (146 notes, Basic Pitch hears all of them) `lead` went from 82 right notes to 146.
 `bench/bench.mjs` measures the melody on every recording whose right notes are known (they are not in this
 repository), and shows what a change makes better or worse.
 
