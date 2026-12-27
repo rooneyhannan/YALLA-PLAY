@@ -104,7 +104,8 @@ export function pickedSingly(notes) {
 
 /**
  * Of strings picked one by one, without what sounds along with the one
- * picked: the octave below it, softer or rising less; anything well below or
+ * picked: the octave below it, softer or rising less (or no more, where
+ * it rang before); anything well below or
  * above it and clearly softer; a string still ringing; and overtones, mostly an octave too low, between a lower string and a
  * louder note above. Strummed chords have such notes themselves and stay.
  */
@@ -118,6 +119,9 @@ export function withoutGhosts(notes) {
     const beside = notes.filter((o) => Math.abs(o.start - n.start) < 0.13);
     if (beside.some((o) => (o.midi - n.midi >= 5 && n.amplitude < 0.7 * o.amplitude) || (n.midi - o.midi >= 5 && n.amplitude < 0.65 * o.amplitude))) return true;
     const rings = notes.some((o) => o.midi === n.midi && o.start < n.start - 0.05 && n.start < o.start + o.duration + 0.3);
+    if (rings && near.some((o) => o.midi - n.midi === 12 && n.rise < o.rise)) return true;
+    // Its own pluck, heard a moment before it sounds.
+    if (notes.some((o) => o.midi === n.midi && o.start > n.start && o.start < n.start + 0.17 && o.amplitude > 1.3 * n.amplitude)) return true;
     if (rings && (n.rise < 2 || (n.rise < 10 && near.some((o) => n.rise < 0.3 * o.rise)))) return true;
     return notes.some((o) => o.midi > n.midi && Math.abs(o.start - n.start) < 0.15 && n.amplitude < 0.9 * o.amplitude) &&
       notes.some((o) => n.midi - o.midi >= 7 && [0, 4, 7].includes((n.midi - o.midi) % 12) && o.start < n.start + 0.05 && n.start < o.start + o.duration);
@@ -156,6 +160,27 @@ export function withFaint(notes, faint) {
     }
   });
   return [...notes, ...found].sort((a, b) => a.start - b.start);
+}
+
+/** Notes sorted by start as strokes: those struck within 50 ms of the first together. */
+const together = (notes) => notes.reduce((out, n) => {
+  if (out.length && n.start - out.at(-1)[0].start < 0.05) out.at(-1).push(n);
+  else out.push([n]);
+  return out;
+}, []);
+
+/**
+ * Whether what was heard on the [beats] is one guitar picking the strings of
+ * a chord one by one, each ringing on under the next: hardly ever two struck
+ * at once (as a band does, or strummed chords), but far more sounding than
+ * the best single [line] through it (pluckedLine), or many strokes that line
+ * leaves out. Such a piece is read with several strings, not as a melody.
+ */
+export function pickedOver(notes, beats, line) {
+  if (line.length < 8) return false;
+  const struck = withoutGhosts(inRhythm(strokes(notes), beats)), count = together(struck).length;
+  if (struck.length > 1.18 * count) return false;
+  return notes.filter((n) => n.amplitude >= 0.35).length >= 1.75 * line.length || count > 1.15 * line.length;
 }
 
 /**

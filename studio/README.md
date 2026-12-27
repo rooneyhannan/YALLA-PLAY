@@ -131,6 +131,9 @@ strings: every pitch of a stroke on its own string, within four frets, the hand 
 low frets preferred, up to fret 19. A pitch no hand reaches goes, inner notes first. *Vereinfachen* keeps three notes of a stroke,
 then the bass and the top only. The Studio (`loudnessOf`) and the
 app (`melodyLoudness`) play the tune on top loudest and what lies under it softer. The app shows such songs; its microphone still judges one note at a time.
+A guitar alone, one note after another, may still be the strings of a chord picked one by one, ringing over each other:
+where hardly two are struck at once but far more sounds than one line, or many strokes fall outside it (`pickedOver`), the Studio
+reads the recording this way by itself and says so.
 On five GuitarSet accompaniments 60 to 89 % of the notes are found and 75 to 96 % of those written are right.
 
 `lead` and `single` are heard twice on the device: as recorded, and stretched to twice

@@ -8,7 +8,7 @@ import {
 import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
-import { fingerstyle, gripChart, gripFingers, gripTab, loudnessOf, severalAtOnce } from './fingerstyle.js';
+import { fingerstyle, gripChart, gripFingers, gripTab, loudnessOf, pickedOver, severalAtOnce } from './fingerstyle.js';
 import { leadLine, writeSung } from './sung.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
@@ -147,7 +147,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     state.song = null;
     const kind = given ?? document.querySelector('input[name="open-mode"]:checked')?.value ?? 'lead';
     // A tune over a band is read as a guitar alone is: leadLine tells them apart.
-    const mode = kind === 'band' ? 'lead' : kind;
+    let mode = kind === 'band' ? 'lead' : kind;
     const samples = await prepare(decoded);
     // MuScriptor on the server, where there is one, for a tune or one
     // instrument (a whole song is read part by part on the device).
@@ -171,10 +171,16 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
           beatsPerBar = heard.grid.beatsPerBar ?? beatsPerBar;
         }
       } else {
-        const heard = await recognize(samples, 0, decoded.duration, null, { slow: 2, fine: mode === 'fingerstyle' });
+        const heard = await recognize(samples, 0, decoded.duration, null, { slow: 2, fine: mode === 'fingerstyle' || kind === 'lead' });
         detected = withRises(heard, samples, RATE);
         detected.faint = withRises(heard.faint.filter((n) => n.amplitude >= 0.3), samples, RATE);
-        if (mode === 'lead') detected = withoutEchoes(detected);
+        // The strings of a chord picked one by one ring over each other: no melody, though one note at a time.
+        if (kind === 'lead' && pickedOver(withoutEchoes(detected), beats, pluckedLine(withoutEchoes(detected)))) {
+          mode = 'fingerstyle';
+          part = ' · Saiten klingen ineinander: als Fingerstyle gelesen';
+          diagnose(false, 'Gezupfte Akkorde erkannt');
+        }
+        if (mode === 'lead') detected = Object.assign(withoutEchoes(detected), { faint: detected.faint });
       }
       const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
       // A bar before the first downbeat, for notes leading into it.
@@ -284,7 +290,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     state.edited = false;
     // Other instruments heard, though a guitar alone was chosen.
     const plucked = kind === 'lead' ? pluckedLine(detected) : [];
-    const band = plucked.length && hasBacking(detected, plucked) ? ' · ⚠️ Hier spielt wohl noch etwas mit: Mit Band ist das Studio noch ungenau' : '';
+    const band = mode === 'lead' && plucked.length && hasBacking(detected, plucked) ? ' · ⚠️ Hier klingt mehr als eine Note zugleich. Nur eine Gitarre? Dann bei „Erkennung“ Fingerstyle wählen. Mit Band ist das Studio noch ungenau' : '';
     openEditor(`${state.notes.length} Noten erkannt${part} · Tempo ${tempo.bpm} BPM` + maqam + band);
   } catch (error) {
     if (error.cancelled) return hideProgress();
