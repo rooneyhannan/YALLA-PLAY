@@ -940,7 +940,7 @@ class HandPainter extends CustomPainter {
       final strand = Paint()..strokeCap = StrokeCap.round;
       final unit = math.max(1.0, .8 / scene.zoom);
       for (final (width, alpha) in [(12.0, .10), (6.0, .30), (2.1, .95)]) {
-        c.drawLine(start, end, strand..strokeWidth = width * unit
+        c.drawLine(start, end, strand..strokeWidth = math.min(13.0, width * unit)
             ..color = color.withValues(alpha: alpha));
       }
       if (wave.strength > 0) {
@@ -951,7 +951,8 @@ class HandPainter extends CustomPainter {
           c.drawLine(start, end, strand..strokeWidth = 3.0 * unit
               ..color = Colors.white
               ..shader = ui.Gradient.linear(Offset(x,0)-reach, Offset(x,0)+reach,
-                [clear, Colors.white.withValues(alpha: .93*wave.strength), clear]));
+                [clear, Colors.white.withValues(alpha: .93*wave.strength), clear],
+                const [0, .5, 1]));
         }
       }
     }

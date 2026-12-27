@@ -222,6 +222,7 @@ void main() {
       final pose = HandPose.at((position: fret, string: 4, finger: 1));
       final recorder = ui.PictureRecorder();
       HandPainter(pose, 1, fret.toDouble(), vector ? null : front,
+          light: const (string: 4, finger: 1, phase: .32),
           rear: rear, instrument: instrument, zoom: zoom)
           .paint(Canvas(recorder), const Size(390, 270));
       final picture = recorder.endRecording();
