@@ -155,6 +155,57 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('pulse starts on the beat, independent of grip and frame rate', (tester) async {
+    const chart = SongChart(id: 'light', title: 'Light', artist: '', bpm: 120,
+      notes: [
+        ChartNote(0, Note(1, 3, 4), finger: 3),
+        ChartNote(4, Note(6, 0, 4)),
+        ChartNote(8, Note(2, 0, 4)),
+        ChartNote(12, Note(2, 0, 4)),
+      ],
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: GameScreen(song: songs.first, chart: chart),
+    ));
+    HandPainter read() => tester.widget<CustomPaint>(
+        find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter;
+    Future<void> step(int ms) => tester.pump(Duration(milliseconds: ms));
+    await tester.tap(find.byKey(const ValueKey('game-start-preview')));
+    await tester.pump();
+    await step(3100);
+    await step(750);
+    expect(read().light, (string: 1, finger: 3, phase: 0.0));
+    await step(130);
+    expect(read().light!.phase, closeTo(.5, .001));
+    await step(200);
+    await step(160);
+    expect(read().light, (string: 6, finger: 0, phase: 1.0));
+    expect(read().pose.wristString, 1);
+    expect(read().pose.contactDepth(3), 0);
+    await step(20);
+    expect(read().light!.string, 6);
+    expect(read().light!.phase, closeTo(.01 / .26, .001));
+    await tester.tap(find.byKey(const ValueKey('game-toggle')));
+    await tester.pump();
+    final paused = read().light;
+    await step(500);
+    expect(read().light, paused);
+    await tester.tap(find.byKey(const ValueKey('game-toggle')));
+    await tester.pump();
+    await step(500);
+    expect(read().light!.string, 2);
+    expect(read().light!.phase, closeTo(.01 / .26, .001));
+    await step(500);
+    expect(read().light!.phase, closeTo(.01 / .26, .001));
+    expect(read().pose.wristString, 1);
+    await tester.tap(find.byKey(const ValueKey('game-restart')));
+    await tester.pump();
+    expect(read().light!.phase, 1);
+    await step(760);
+    expect(read().light!.phase, closeTo(.01 / .26, .001));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('head and body survive returning to overview during playback',
       (tester) async {
     final instrument = (await tester.runAsync(loadGuitarView))!;
@@ -171,6 +222,7 @@ void main() {
       final pose = HandPose.at((position: fret, string: 4, finger: 1));
       final recorder = ui.PictureRecorder();
       HandPainter(pose, 1, fret.toDouble(), vector ? null : front,
+          light: const (string: 4, finger: 1, phase: .32),
           rear: rear, instrument: instrument, zoom: zoom)
           .paint(Canvas(recorder), const Size(390, 270));
       final picture = recorder.endRecording();

@@ -65,6 +65,12 @@ class _GameScreenState extends State<GameScreen>
   static const _soundAhead = .2;
   late final List<GameNote> _notes;
   late final List<HandPose> _poses;
+
+  // The hand prepares early. A light pulse belongs to the actual strike.
+  int _nextStrike = 0;
+  int? _litNote;
+  double _lightAge = 0;
+  static const _pulseSeconds = .26;
   late final BallPath _ball;
   late final NoteJudge _judge;
   late final Ticker _ticker;
@@ -136,7 +142,7 @@ class _GameScreenState extends State<GameScreen>
         GameNote(
           chart[i].note,
           chart[i].tick.toDouble(),
-          finger: chart[i].finger ?? fingers[i],
+          finger: chart[i].note.f == 0 ? 0 : chart[i].finger ?? fingers[i],
         ),
     ];
     _window = NoteWindow(_notes);
@@ -144,6 +150,11 @@ class _GameScreenState extends State<GameScreen>
       handStops(_notes.map((n) => (
         fret: n.note.f, string: n.note.s, finger: n.finger,
       ))),
+      // Only coincident tab notes are a chord. Backing chords are separate.
+      simultaneous: {
+        for (var i = 1; i < chart.length; i++)
+          if (chart[i].tick == chart[i - 1].tick) i,
+      },
     );
     _ball = BallPath(
       landings: [for (final n in _notes) n.absoluteTime + _leadTicks],
@@ -297,6 +308,16 @@ class _GameScreenState extends State<GameScreen>
         next = _judge.starts[open];
       }
       _currentTick = math.min(_end, next);
+      _lightAge += seconds;
+      // Use elapsed song time rather than frame count. A slow frame can
+      // cross several onsets, so only keep the newest one.
+      while (_nextStrike < _notes.length && _judge.starts[_nextStrike] <= _currentTick) {
+        final index = _nextStrike++;
+        if (!_practicing && (!_listening || _judge.verdicts[index] == null)) {
+          _litNote = index;
+          _lightAge = (_currentTick - _judge.starts[index]) / _ticksPerSecond;
+        }
+      }
       final now = _sound.time;
       if (now != null) {
         var until = _currentTick + _soundAhead * _ticksPerSecond;
@@ -388,6 +409,8 @@ class _GameScreenState extends State<GameScreen>
     _pluckTick = null;
     setState(() {
       _waited = null;
+      _litNote = index;
+      _lightAge = 0;
       _feedback.add(
         FeedbackMark(
           _judge.verdicts[index]!,
@@ -414,6 +437,9 @@ class _GameScreenState extends State<GameScreen>
   void _restart() {
     setState(() {
       _currentTick = 0;
+      _nextStrike = 0;
+      _litNote = null;
+      _lightAge = 0;
       _playing = _started;
       _countdown = 0;
       _judge.reset();
@@ -599,6 +625,17 @@ class _GameScreenState extends State<GameScreen>
     ),
   );
 
+  StringLight? _stringLight(int? guide) {
+    final pulse = _litNote;
+    final shining = pulse != null && _lightAge < _pulseSeconds &&
+        !MediaQuery.disableAnimationsOf(context);
+    final index = shining ? pulse : guide;
+    if (index == null) return null;
+    final note = _notes[index];
+    return (string: note.note.s, finger: note.finger,
+        phase: shining ? _lightAge / _pulseSeconds : 1.0);
+  }
+
   /// The fretting hand with the finger for the current note lit, and what
   /// to play in words.
   Widget _handGuide(bool stacked, Widget? zoom) {
@@ -627,6 +664,7 @@ class _GameScreenState extends State<GameScreen>
                 target: i == null ? _idlePose : _poses[i],
                 showHand: i != null,
                 glow: glow,
+                light: _stringLight(i),
                 duration: move,
                 zoom: _displayZoom,
               ),

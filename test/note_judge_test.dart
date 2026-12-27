@@ -250,9 +250,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 3100));
     await tester.pump(const Duration(seconds: 1));
+    StringLight light() => (tester.widget<CustomPaint>(
+        find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter).light!;
+    expect(light().phase, 1);
     engine.onPitch!(null, .001);
     engine.onPitch!(noteFrequency(chart.notes.first.note), .05);
     await tester.pump(const Duration(milliseconds: 16));
+    expect(light().finger, 1);
+    expect(light().phase, closeTo(.016 / .26, .001));
     await tester.pump(const Duration(seconds: 1));
     final held = read();
     expect(held.contactDepth(1), 1);

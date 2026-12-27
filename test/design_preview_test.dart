@@ -35,6 +35,12 @@ void main() {
       (position: 1, finger: 3, string: 4),
       (position: 1, finger: 1, string: 2),
     ]);
+    final melody = HandPose.sequence([
+      (position: 1, finger: 1, string: 3),
+      (position: 1, finger: 3, string: 2),
+      (position: 1, finger: 0, string: 6),
+      (position: 1, finger: 0, string: 1),
+    ]);
     for (final (name, camera, pose) in [
       ('angle-close', 3.0, HandPose.at((position: 3, string: 2, finger: 2))),
       ('angle-wide', 3.0, HandPose.at((position: 3, string: 2, finger: 2))),
@@ -61,6 +67,11 @@ void main() {
           ),
       ('1-1-3', 1.0, poses[1]),
       ('release', 1.0, HandPose.blend(poses[1], poses.last, .5)),
+      ('pulse-fretted', 1.0, melody[1]),
+      ('pulse-bass', 1.0, melody[2]),
+      ('pulse-treble', 1.0, melody[3]),
+      ('pulse-vector', 1.0, melody[2]),
+      ('pulse-wide', 1.0, melody[2]),
       ('open', 1.0, HandPose.at((position: 1, finger: 0, string: 2))),
       ('vector', 1.0, poses[1]),
       ('index-treble', 1.0, HandPose.at((position: 1, finger: 1, string: 1))),
@@ -79,7 +90,12 @@ void main() {
                 pose,
                 1,
                 camera,
-                name == 'vector' ? null : skin,
+                name.endsWith('vector') ? null : skin,
+                light: name.startsWith('pulse-') ? (
+                  string: pose.string.round(),
+                  finger: pose.pressure.indexOf(1) + 1,
+                  phase: .32,
+                ) : null,
                 instrument: instrument,
                 rear: rear,
                 zoom: name == 'zoom-in'
@@ -88,7 +104,7 @@ void main() {
                     ? .5
                     : name == 'angle-nut'
                     ? .34
-                    : name.startsWith('zoom-')
+                    : name.startsWith('zoom-') || name == 'pulse-wide'
                     ? PlayerView.minZoom
                     : 1,
               ),
