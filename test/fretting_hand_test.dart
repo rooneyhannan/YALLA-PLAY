@@ -134,7 +134,7 @@ void main() {
       expect(HandPose.blend(blocked.first,blocked.last,.6).contactDepth(3),0);
       final pair = HandPose.sequence([
         start, (position:5,string:2,finger:next),
-      ]);
+      ], simultaneous: const {1});
       expect(pair.last.contactDepth(3),1);
       for (final follow in [3.0,4.0,5.0]) {
         final pad = PlayerView(pair.first,follow).fingers[2].pad;
@@ -216,6 +216,56 @@ void main() {
     expect(stops.map((s) => s.position), [6, 6, 9]);
     expect(HandPose.at(stops[1]).pressure, [0, 0, 0, 0]);
     expect(HandPose.at(stops.last).pressure, [0, 1, 0, 0]);
+  });
+
+  test('solo open notes lift every pad without redirecting the hand', () {
+    for (final finger in [1, 2, 3, 4]) {
+      for (final string in [1, 3, 6]) {
+        final poses = HandPose.sequence([
+          (position: 5, string: string, finger: finger),
+          for (var n = 1; n <= 6; n++) (position: 5, string: n, finger: 0),
+        ]);
+        final before = PlayerView(poses.first, 5);
+        final wrist = check(poses.first, 5).wrist;
+        final lifted = PlayerView(poses[1], 5);
+        for (final pose in poses.skip(1)) {
+          final scene = PlayerView(pose, 5);
+          expect(scene.contact, isNull);
+          expect(scene.palmX, before.palmX);
+          expect(scene.string, before.string);
+          expect(check(pose, 5).wrist, wrist);
+          for (var i = 0; i < 4; i++) {
+            expect(pose.contactDepth(i + 1), 0);
+            expect(scene.fingers[i].pad, lifted.fingers[i].pad);
+            expect(scene.fingers[i].pad.dx, before.fingers[i].pad.dx);
+          }
+        }
+        final pad = finger - 1;
+        var y = before.fingers[pad].pad.dy;
+        for (final t in [.1, .3, .5, .7, .9, 1.0]) {
+          final step = PlayerView(HandPose.blend(poses.first, poses[1], t), 5);
+          expect(step.palmX, before.palmX);
+          expect(step.fingers[pad].pad.dy, lessThanOrEqualTo(y + .00001));
+          y = step.fingers[pad].pad.dy;
+        }
+        expect(y, lessThan(before.fingers[pad].pad.dy - 5));
+      }
+    }
+  });
+
+  test('a lone open note clears both contacts, a simultaneous one only its own', () {
+    const stops = [
+      (position: 1, string: 3, finger: 1),
+      (position: 1, string: 2, finger: 3),
+      (position: 1, string: 3, finger: 0),
+    ];
+    final solo = HandPose.sequence(stops).last;
+    expect(solo.contactDepth(1), 0);
+    expect(solo.contactDepth(3), 0);
+    final chord = HandPose.sequence(stops, simultaneous: const {2}).last;
+    expect(chord.contactDepth(1), 0);
+    expect(chord.contactDepth(3), 1);
+    expect(PlayerView(chord, 1).contact, isNull);
   });
 
   test('both outer fingers stay on screen during a shift in either direction', () {

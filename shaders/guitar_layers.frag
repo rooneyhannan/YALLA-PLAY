@@ -16,6 +16,8 @@ uniform float uExtraFrets;
 uniform float uPixel; // player units covered by one logical pixel
 uniform float uRear; // 1 for the palm behind the image, 0 for strings and fingertips
 uniform float uDepth; // 0 at full overview, 1 in the player's close view
+uniform vec3 uStringColor;
+uniform vec4 uWave; // launch x, distance, crest width, intensity
 out vec4 fragColor;
 
 float sq(float a) { return a*a; }
@@ -198,14 +200,25 @@ vec4 guitar(vec4 bg,vec2 p) {
   c=darkenLayer(c,1.0-.46*exp(-sq((dy-height)/(1.1+gauge))));
   float silver=.48+.39*exp(-sq((dy+.35*gauge)/(.66*gauge)))-.15*dy/gauge;
   silver+=.08*sin(4.05*a+.91*dy)*smoothstep(2.0,4.0,k);
-  float lit=(.67+.33*uNeck.w)*exp(-sq((rowY-uNeck.z)/3.3))
-    *(1.0-smoothstep(960.0+100.0*uExtraFrets,990.0+100.0*uExtraFrets,a));
-  c.rgb+=uColor*.31*lit;
   vec3 alloy=mix(vec3(1.0,.99,.96),vec3(1.0,.88,.71),smoothstep(2.0,5.0,k));
   float wide=smoothstep(.95,2.7,uPixel);
   silver=mix(silver,.85,wide);
   float mask=wireCoverage(dy,max(gauge,.225*uPixel));
-  c=mix(c,vec4(mix(alloy*silver,uColor*1.17,.84*lit),1.0),mask);
+  c=mix(c,vec4(alloy*silver,1.0),mask);
+  // Light follows the exact vibrating span, even across the soundhole.
+  // Limit the bloom to the selected string and handle subpixel wires.
+  if(abs(132.0+13.6*k-uNeck.z)<1.0) {
+    float delta=abs(p.x-uWave.x)-uWave.y;
+    float crest=uWave.w*exp(-sq(delta/max(1.0,uWave.z)));
+    float wake=uWave.w*(1.0-smoothstep(-uWave.z,uWave.z,delta));
+    float energy=.65+.25*uNeck.w+.30*wake+.5*crest;
+    float spread=min(6.6,max(3.9,1.5*uPixel)+1.2*crest);
+    float halo=exp(-sq(dy/spread))*.51*energy;
+    float core=wireCoverage(dy,max(gauge+.32,.72*uPixel));
+    vec3 shine=mix(uStringColor,vec3(1.0),.12+.78*crest);
+    c=mix(c,vec4(uStringColor,1.0),halo);
+    c=mix(c,vec4(shine,1.0),core*.97);
+  }
   return mix(base,c,fillAt(max(-a-3.7,axis-1427.9-.16*z)));
 }
 
