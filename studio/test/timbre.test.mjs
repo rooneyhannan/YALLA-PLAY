@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gripTab } from '../fingerstyle.js';
-import { withStrings } from '../timbre.js';
+import { gripTab, withoutGhosts } from '../fingerstyle.js';
+import { withOwn, withStrings } from '../timbre.js';
 
 const RATE = 22050;
 /** Plucks [{start, midi, stiff: log2 B}] as sound: overtones where a string this stiff has them. */
@@ -33,4 +33,18 @@ test('the tab follows the sound where the hand could play a pitch in two places'
   const grid = (strings) => [55, 59, 64, 59, 55, 59, 64, 59].map((midi, i) => ({ tick: 2 * i, midi, length: 2, amplitude: 1, ...(strings ? { strings: told(strings[midi]) } : {}) }));
   assert.deepEqual([...new Set(gripTab(grid()).map((n) => `${n.s}/${n.f}`))], ['3/0', '2/0', '1/0']);
   assert.deepEqual([...new Set(gripTab(grid({ 55: 5, 59: 4, 64: 3 })).map((n) => `${n.s}/${n.f}`))], ['5/10', '4/9', '3/9']);
+});
+
+test('a note heard whose own overtones do not sound was not played', () => {
+  // E4 struck; E3 heard under it, whose even overtones are the E4's; then E3 struck for real.
+  const sound = plucked([{ start: 0.3, midi: 64, stiff: -16 }, { start: 1, midi: 52, stiff: -14 }], 2);
+  const note = (start, midi) => ({ start, midi, duration: 0.4, amplitude: 0.7, rise: 20 });
+  const [high, below, low] = withOwn([note(0.3, 64), note(0.3, 52), note(1, 52)], sound, RATE);
+  assert.ok(below.own.over < 5 && low.own.over > 15 && low.own.rise > 15);
+  // All of the E4's overtones belong to the E3 heard as well.
+  assert.equal(high.own, undefined);
+  const on = Array.from({ length: 9 }, (_, k) => note(k * 0.5, 60 + (k % 3)));
+  const ghost = { ...note(1.25, 50), own: { rise: -3, over: 10 } };
+  assert.equal(withoutGhosts([...on, ghost]).length, on.length);
+  assert.equal(withoutGhosts([...on, { ...ghost, own: { rise: 12, over: 10 } }]).length, on.length + 1);
 });

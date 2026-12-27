@@ -444,7 +444,7 @@ export function quantize(melody, { bpm, offset, ticksPerBeat = 4 }) {
 }
 
 /** How loud [hz] sounds in [count] samples from [from]. */
-function loudness(samples, from, count, hz, rate) {
+export function loudness(samples, from, count, hz, rate) {
   const w = (2 * Math.PI * hz) / rate, c = 2 * Math.cos(w);
   let a = 0, b = 0;
   for (let i = 0; i < count; i++) {
