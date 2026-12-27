@@ -429,6 +429,7 @@ class _GameScreenState extends State<GameScreen>
     }
     setState(() {
       _playing = !_playing;
+      if (!_playing) _litNote = null;
       _countdown = 0;
     });
     _resound();
@@ -625,15 +626,13 @@ class _GameScreenState extends State<GameScreen>
     ),
   );
 
-  StringLight? _stringLight(int? guide) {
-    final pulse = _litNote;
-    final shining = pulse != null && _lightAge < _pulseSeconds &&
-        !MediaQuery.disableAnimationsOf(context);
-    final index = shining ? pulse : guide;
-    if (index == null) return null;
+  // A held or upcoming grip never illuminates a string on its own.
+  StringLight? _stringLight() {
+    final index = _litNote;
+    if (!_playing || index == null || _lightAge >= _pulseSeconds ||
+        MediaQuery.disableAnimationsOf(context)) return null;
     final note = _notes[index];
-    return (string: note.note.s, finger: note.finger,
-        phase: shining ? _lightAge / _pulseSeconds : 1.0);
+    return (string: note.note.s, finger: note.finger, phase: _lightAge / _pulseSeconds);
   }
 
   /// The fretting hand with the finger for the current note lit, and what
@@ -664,7 +663,7 @@ class _GameScreenState extends State<GameScreen>
                 target: i == null ? _idlePose : _poses[i],
                 showHand: i != null,
                 glow: glow,
-                light: _stringLight(i),
+                light: _stringLight(),
                 duration: move,
                 zoom: _displayZoom,
               ),
