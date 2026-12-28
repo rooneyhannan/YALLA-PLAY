@@ -200,3 +200,14 @@ test('a chord struck again lends the inner strings one stroke lacks, not the out
   const faint = [{ ...n(9, 45, 0.3), rise: 0 }];
   assert.deepEqual(withFaint(struck, faint).filter((x) => !struck.some((o) => o.midi === x.midi && o.start === x.start)).map((x) => [x.midi, x.start]), [[57, 0.5], [60, 0.5]]);
 });
+
+test('picking or chords goes by the strokes of a single string, and a chord struck slowly is still one', () => {
+  const at = (t, pitches, apart = 0) => pitches.map((midi, k) => ({ ...n(t + k * apart, midi), rise: 20 }));
+  // Three of five strokes alone, the others power chords: chords, though there are fewer than 1.45 notes a stroke.
+  const riff = Array.from({ length: 20 }, (_, k) => at(k * 0.25, k % 5 < 3 ? [40 + (k % 3)] : [45, 52])).flat();
+  assert.equal(pickedSingly(riff), false);
+  const beats = Array.from({ length: 17 }, (_, k) => k * 0.5);
+  const tune = (apart) => Array.from({ length: 16 }, (_, k) => (k % 4 ? at(k * 0.5, [67 + (k % 4)]) : at(k * 0.5, [45, 52, 57, 60], apart))).flat();
+  assert.equal(chordsBetween(tune(0), beats), true);
+  assert.equal(chordsBetween(tune(0.022), beats), true);
+});
