@@ -43,14 +43,14 @@ Future<ui.Image> loadGuitarView() async {
   }
 }
 
-/// One color per finger of the fretting hand, 0 = open string, 1 = index
-/// … 4 = pinky. Green, yellow and red are left for the verdicts.
+/// Fretted strings use the same hue as the finger holding them.
+/// Open notes have a neutral label and their own bright pulse.
 const fingerColors = <Color>[
-  Color(0xFF9AA0A6),
-  Color(0xFF4F8BFF),
-  Color(0xFF3ED8E8),
-  Color(0xFFA27BFF),
-  Color(0xFFE860C0),
+  Color(0xFF9AA0A6), // Open
+  Color(0xFF4F8BFF), // Index
+  Color(0xFF65F537), // Middle
+  Color(0xFFFF8A16), // Ring
+  Color(0xFFFF45AC), // Pinky
 ];
 
 const fingerNames = ['وتر مفتوح', 'السبابة', 'الوسطى', 'البنصر', 'الخنصر'];
@@ -81,7 +81,7 @@ typedef StringLight = ({int string, int finger, double phase});
 const stringPulseSeconds = .76;
 const _waveSeconds = .26;
 
-const openStringColor = Color(0xff29ffd2);
+const openStringColor = Color(0xFF28F6F2);
 
 
 class HandPose {
