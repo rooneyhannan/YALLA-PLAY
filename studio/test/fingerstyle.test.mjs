@@ -193,3 +193,10 @@ test('a string hidden under a struck chord counts when it gets louder by itself,
     { ...n(2, 64, 0.4), rise: 15 }, { ...n(2.5, 64, 0.4), rise: 3 }, { ...n(2.75, 60, 0.6), rise: 20 }];
   assert.deepEqual(withFaint(chords, faint).filter((x) => !chords.includes(x)).map((x) => [x.midi, x.start]), [[60, 1], [64, 2]]);
 });
+
+test('a chord struck again lends the inner strings one stroke lacks, not the outer ones nor those of another chord', () => {
+  const chord = (t, pitches) => pitches.map((midi) => ({ ...n(t, midi), rise: 20 }));
+  const struck = [...chord(0, [45, 52, 57, 60, 64]), ...chord(0.5, [45, 52, 64]), ...chord(1, [52, 57, 60]), ...chord(1.5, [45, 53, 64]), ...chord(4, [45, 52, 64])];
+  const faint = [{ ...n(9, 45, 0.3), rise: 0 }];
+  assert.deepEqual(withFaint(struck, faint).filter((x) => !struck.some((o) => o.midi === x.midi && o.start === x.start)).map((x) => [x.midi, x.start]), [[57, 0.5], [60, 0.5]]);
+});
