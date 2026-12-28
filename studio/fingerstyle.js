@@ -156,8 +156,28 @@ function withChordTones(notes, faint, { width = 0.05, least = 1 } = {}) {
 }
 
 /**
+ * [notes] of struck chords, with the inner strings missing in one stroke that
+ * another within [reach] seconds has, where that one has all this one has
+ * too: the hand goes over the strings between the lowest and the highest.
+ */
+function withInnerStrings(notes, reach = 2) {
+  const strokes = [];
+  for (const n of [...notes].sort((a, b) => a.start - b.start)) {
+    if (strokes.length && n.start - strokes.at(-1)[0].start < 0.07) strokes.at(-1).push(n); else strokes.push([n]);
+  }
+  const has = (stroke, midi) => stroke.some((n) => n.midi === midi);
+  return strokes.flatMap((stroke) => {
+    const [{ start }] = stroke, pitches = stroke.map((n) => n.midi), low = Math.min(...pitches), high = Math.max(...pitches);
+    const inner = strokes.filter((o) => o !== stroke && stroke.length > 1 && Math.abs(o[0].start - start) <= reach && pitches.every((m) => has(o, m)))
+      .sort((a, b) => Math.abs(a[0].start - start) - Math.abs(b[0].start - start)).flat()
+      .filter((n) => n.midi > low && n.midi < high && !pitches.some((m) => Math.abs(m - n.midi) < 3));
+    return [...stroke, ...inner.filter((n, i) => inner.findIndex((o) => o.midi === n.midi) === i).map((n) => ({ ...n, start }))];
+  }).sort((a, b) => a.start - b.start);
+}
+
+/**
  * [struck] with the hidden strings of its chords (withChordTones; amid picking
- * only of whole chords) and,
+ * only of whole chords, otherwise withInnerStrings too) and,
  * of strings picked one by one in even strokes, with what was picked where one
  * or two strokes are left out: of [faint], all that finer ears heard (the
  * recognition with lower thresholds), the note that rises clearly there, if
@@ -167,7 +187,7 @@ function withChordTones(notes, faint, { width = 0.05, least = 1 } = {}) {
 export function withFaint(struck, faint) {
   if (!faint?.length) return struck;
   const picked = pickedSingly(struck), notes = withChordTones(struck, faint, picked ? { width: 0.07, least: 3 } : {});
-  if (!picked) return notes;
+  if (!picked) return withInnerStrings(notes);
   const starts = [];
   for (const { start } of [...notes].sort((a, b) => a.start - b.start)) if (!starts.length || start - starts.at(-1) > 0.06) starts.push(start);
   const steps = starts.slice(1).map((t, i) => t - starts[i]), step = [...steps].sort((a, b) => a - b)[steps.length >> 1];
