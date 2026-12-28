@@ -100,7 +100,7 @@ void main() {
                   phase: switch (name) {
                     'pulse-onset' => 0.0,
                     'pulse-dim' => .78,
-                    _ => .32,
+                    _ => .083 / stringPulseSeconds,
                   },
                 ) : null,
                 instrument: instrument,

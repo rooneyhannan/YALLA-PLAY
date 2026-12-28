@@ -77,6 +77,10 @@ typedef _Pad = ({double string, double down, double hover, List<double> anchors}
 /// the next note. Phase runs from 0 to 1, with 1 fully extinguished.
 typedef StringLight = ({int string, int finger, double phase});
 
+// The wave travels at the original speed. Only its afterglow lasts longer.
+const stringPulseSeconds = .76;
+const _waveSeconds = .26;
+
 const openStringColor = Color(0xff29ffd2);
 
 
@@ -737,10 +741,11 @@ class HandPainter extends CustomPainter {
     final source = finger == 0 ? lo + .84 * span
         : fingers[finger - 1].pad.dx.clamp(lo, lo + span).toDouble();
     final travel = math.max(hi - source, source - lo);
-    // Let the wave reach the ends while it is still visible, then fade
-    // the whole trail to zero, regardless of how long the note is held.
-    final fade = ((phase - .2) / .8).clamp(0.0, 1.0);
-    final wave = (origin: source, radius: phase * 1.65 * travel,
+    final age = phase * stringPulseSeconds;
+    final spread = (age / _waveSeconds).clamp(0.0, 1.0);
+    const fadeStart = .2 * _waveSeconds;
+    final fade = ((age - fadeStart) / (stringPulseSeconds - fadeStart)).clamp(0.0, 1.0);
+    final wave = (origin: source, radius: spread * 1.65 * travel,
         width: .11 * span, strength: 1.0 - fade * fade * (3 - 2 * fade));
     final skin = shader;
     final back = rear;
