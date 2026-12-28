@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import {
   appSongIds, backingOf,
   CHORD_QUALITIES, assignFingers, assignTab, fingerTab, chartNotes, chordName, chordTones, detectTempo, fromJson, melodyOf,
-  findKey, findMaqam, hasBacking, melodyTrack, midiOf, onsetEnergy, parseChord, pickMelody, pluckedLine, positions, quantize, simplify, slug, suggestChords, toJson, transpose,
+  findKey, findMaqam, hasBacking, inOnePiece, melodyTrack, midiOf, onsetEnergy, parseChord, pickMelody, pluckedLine, positions, quantize, simplify, slug, suggestChords, toJson, transpose,
   transposeChord, withAttacks,
 } from '../transcribe.js';
 import { leadLine } from '../sung.js';
@@ -497,4 +497,11 @@ test('the octave struck over a ringing string is the stroke, not its overtone', 
   assert.deepEqual(pluckedLine(heard).map((x) => x.midi), [61, 73, 68]);
   // Struck itself, its octave is only an overtone.
   assert.deepEqual(pluckedLine([n(0, 0.3, 61, 0.8), n(0.01, 0.2, 73, 0.5), n(0.64, 0.3, 68, 0.77)]).map((x) => x.midi), [61, 68]);
+});
+
+test('a pluck heard as two in one is one note, a pitch plucked again is two', () => {
+  const n = (start, duration, attack, amplitude = 0.7) => ({ start, duration, midi: 43, amplitude, attack });
+  assert.deepEqual(inOnePiece([n(1, 0.09, 8), n(1.09, 0.3, 8, 0.8)]).map((x) => [x.start, Math.round(x.duration * 100) / 100, x.amplitude]), [[1, 0.39, 0.8]]);
+  assert.equal(inOnePiece([n(1, 0.09, 8), n(1.09, 0.3, 12)]).length, 2);
+  assert.equal(inOnePiece([n(1, 0.25, 8), n(1.25, 0.3, 8)]).length, 2);
 });

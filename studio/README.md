@@ -135,7 +135,8 @@ then the bass and the top only. The Studio (`loudnessOf`) and the
 app (`melodyLoudness`) play the tune on top loudest and what lies under it softer. The app shows such songs; its microphone still judges one note at a time.
 A guitar alone, one note after another, may still be the strings of a chord picked one by one, ringing over each other:
 where hardly two are struck at once but far more sounds than one line, or many strokes fall outside it (`pickedOver`), the Studio
-reads the recording this way by itself and says so.
+reads the recording this way by itself and says so. So it does where whole chords are struck between the notes of a melody,
+with no backing under it (`chordsBetween`).
 On five GuitarSet accompaniments 60 to 89 % of the notes are found and 75 to 96 % of those written are right.
 
 `lead` and `single` are heard twice on the device: as recorded, and stretched to twice
@@ -147,7 +148,8 @@ both together 57 and 7. That is one reel.
 Where a guitar plays alone, its strings ring on over the next notes: the highest note sounding is then not the one
 plucked. `pluckedLine` (`transcribe.js`) therefore reads the strokes instead, as the best path through them, and
 `hasBacking` tells whether there is a backing, by the loud notes a sixth or more under the line. `lead`
-uses it without a backing, on sixteenths; `single` always. On a 51 s reel with its tab in the
+uses it without a backing, on sixteenths; `single` always. A pluck that Basic Pitch hears as two, a very short
+one and the rest of it, becomes one again (`inOnePiece`). On a 51 s reel with its tab in the
 picture (146 notes, Basic Pitch hears all of them) `lead` went from 82 right notes to 146.
 `bench/bench.mjs` measures the melody on every recording whose right notes are known (they are not in this
 repository), and shows what a change makes better or worse.

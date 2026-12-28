@@ -124,6 +124,24 @@ function withoutNoise(notes) {
 const OVERTONES = [12, 19, 24, 28, 31, 34, 36];
 
 /**
+ * [notes] with each pluck that was heard as two in one: a beginning too short
+ * for a note of its own and, right where it ends, the same pitch going on
+ * without a stronger attack.
+ */
+export function inOnePiece(notes) {
+  const goesOn = (a, b) => a.midi === b.midi && a.duration <= 0.12 && b.start > a.start &&
+    Math.abs(a.start + a.duration - b.start) <= 0.03 && (b.attack ?? 0) <= (a.attack ?? 0);
+  const rests = new Set(), out = [];
+  for (const n of [...notes].sort((a, b) => a.start - b.start)) {
+    if (rests.has(n)) continue;
+    const rest = notes.find((o) => goesOn(n, o));
+    if (rest) rests.add(rest);
+    out.push(rest ? { ...n, duration: rest.start + rest.duration - n.start, amplitude: Math.max(n.amplitude, rest.amplitude) } : n);
+  }
+  return out;
+}
+
+/**
  * The line one instrument plucks, from detected notes ({start, duration,
  * midi, amplitude}): what is struck counts, not what sounds, since strings
  * ring on under and over the next notes. Overtones clearly quieter than their

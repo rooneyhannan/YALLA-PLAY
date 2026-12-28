@@ -189,6 +189,17 @@ export function pickedOver(notes, beats, line) {
 }
 
 /**
+ * Whether what was heard on the [beats] is one guitar playing a melody and,
+ * between its notes, whole chords: three or more strings struck at once, more
+ * often than two (a band behind a melody strikes under its notes).
+ */
+export function chordsBetween(notes, beats) {
+  const struck = together(inRhythm(strokes(notes), beats).filter((n) => n.rise >= 10)).map((group) => new Set(group.map((n) => n.midi)).size);
+  const pairs = struck.filter((n) => n === 2).length, chords = struck.filter((n) => n > 2).length;
+  return chords >= 4 && chords >= 0.1 * struck.length && chords > pairs;
+}
+
+/**
  * [{tick, midi, length, amplitude}] on the beat grid from beat [origin] in
  * [ticksPerBeat] steps: notes struck together share a tick, on an eighth, or
  * on a sixteenth where they lie clearly off it or two strokes would share one.

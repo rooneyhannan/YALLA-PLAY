@@ -3,7 +3,7 @@
 // highest voice where a choir sings in two, sung legato, simplified, in the
 // maqam, and read over again for its structure: phrases and rhythms that
 // come again are written the same (structure.js).
-import { hasBacking, pluckedLine } from './transcribe.js';
+import { hasBacking, inOnePiece, pluckedLine } from './transcribe.js';
 import { simplify, inMaqam, polish, rhythms, structure } from './structure.js';
 
 /** The highest voice of polyphonic notes [{start, duration, midi, amplitude}] (s):
@@ -129,7 +129,7 @@ export function leadLine(notes, beats, { origin = 0, ticksPerBeat = 4, minAmp = 
   // too; many others among them are the backing, reaching above the tune.
   const strange = top.filter((n) => !plucked.some((m) => m.midi === n.midi && Math.abs(m.start - n.start) < 0.06)).length;
   const alone = plucked.length > 0 && (strange > 0.25 * top.length || !hasBacking(notes, plucked, { minAmp }));
-  const line = alone ? plucked : top;
+  const line = inOnePiece(alone ? plucked : top);
   const eighth = ticksPerBeat / 2, sixteenth = ticksPerBeat / 4;
   const out = [];
   for (const n of line) {
