@@ -1,3 +1,4 @@
+import 'start_song.dart';
 import 'dart:ui' as ui;
 import 'test_fonts.dart';
 import 'package:yalla_play/features/game/presentation/hand_painter.dart';
@@ -203,8 +204,11 @@ void main() {
         matchesGoldenFile('previews/${device.$1}-game.png'),
       );
       if (device.$1 == 'mobile') {
-        await tester.tap(find.byKey(const ValueKey('game-start-preview')));
-        await tester.pump();
+        await tapStep(tester, 'game-start-preview');
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('previews/headphones.png'));
+        await tapStep(tester, 'intro-next');
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('previews/ball-guide.png'));
+        await tapStep(tester, 'intro-start');
         await tester.pump(const Duration(milliseconds: 3100));
         await tester.pump(const Duration(milliseconds: 900));
         await tester.pump(const Duration(milliseconds: 200));

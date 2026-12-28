@@ -1,3 +1,5 @@
+import 'package:yalla_play/features/song_library/data/practice_history.dart';
+import 'start_song.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/core/models/song.dart';
@@ -199,8 +201,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('game-start')));
-    await tester.pump();
+    await startSong(tester, 'game-start');
     expect(engine.onPitch, isNotNull);
     await tester.pump(const Duration(milliseconds: 3100));
 
@@ -241,13 +242,19 @@ void main() {
       ],
     );
     final engine = FakeTunerEngine();
-    await tester.pumpWidget(MaterialApp(
-      home: GameScreen(song: songs.first, chart: chart, engineFactory: () => engine),
-    ));
+    final data = <String, String>{};
+    final history = PracticeHistory(read: (key) => data[key], write: (key, value) => data[key] = value);
+    Widget song() => MaterialApp(
+      home: GameScreen(song: songs.first, chart: chart, history: history, engineFactory: () => engine),
+    );
+    await tester.pumpWidget(song());
     HandPose read() => (tester.widget<CustomPaint>(
       find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter).pose;
-    await tester.tap(find.byKey(const ValueKey('game-start-practice')));
-    await tester.pump();
+    await tapStep(tester, 'game-start-practice');
+    expect(engine.onPitch, isNull);
+    await tapStep(tester, 'intro-next');
+    expect(engine.onPitch, isNull);
+    await tapStep(tester, 'intro-start');
     await tester.pump(const Duration(milliseconds: 3100));
     await tester.pump(const Duration(seconds: 1));
     StringLight? light() => (tester.widget<CustomPaint>(
@@ -270,6 +277,19 @@ void main() {
     expect(find.byKey(const ValueKey('game-waiting')), findsOneWidget);
     expect(read(), same(held));
     await tester.pumpWidget(const SizedBox());
+    expect(history.last(songs.first.id, 3), (hits: 1, total: 3, practice: true));
+    expect(history.last(songs.last.id, 3), isNull);
+    expect(history.last(songs.first.id, 4), isNull);
+    await tester.pumpWidget(song());
+    expect(find.byKey(const ValueKey('song-history')), findsOneWidget);
+    expect(tester.widget<LinearProgressIndicator>(
+      find.byKey(const ValueKey('song-hits'))).value, closeTo(1 / 3, .001));
+    await startSong(tester);
+    expect(engine.onPitch, isNull);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox());
+    expect(history.last(songs.first.id, 3)!.hits, 1);
   });
 
   testWidgets('practice holds the song at a note until it is played', (
@@ -289,8 +309,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('game-start-practice')));
-    await tester.pump();
+    await startSong(tester, 'game-start-practice');
     await tester.pump(const Duration(milliseconds: 3100));
 
     double progress() => tester

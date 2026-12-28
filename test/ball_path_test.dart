@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+import 'dart:ui' show Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/features/game/data/ball_path.dart';
 import 'package:yalla_play/features/game/presentation/highway_painter.dart';
@@ -34,6 +36,26 @@ void main() {
   test('short gaps give small hops, long ones are capped', () {
     expect(path.at(11).height, closeTo(90 * 4 / 8, 1e-9));
     expect(path.at(20).height, 200);
+  });
+
+  test('higher hops fit under the header and land without a timing offset', () {
+    for (final size in [const Size(320, 170), const Size(380, 250), const Size(880, 620)]) {
+      for (var from = 0; from < 6; from++) {
+        for (var to = 0; to < 6; to++) {
+          final arc = BallPath(landings: const [6, 10], strings: [from, to]);
+          double lift(double t) => HighwayPainter.ballLift(size, arc, arc.at(t));
+          expect(lift(6), 0);
+          expect(lift(10), 0);
+          expect(lift(8), greaterThan(.091 * size.height));
+          expect(lift(7), closeTo(.75 * lift(8), .001));
+          for (var frame = 0; frame <= 100; frame++) {
+            final t = 6 + frame / 25;
+            final y = (.38 + .09 * arc.at(t).string) * size.height - lift(t);
+            expect(y, greaterThan(.18 * size.height + 20 * math.min(1.2, math.min(size.width / 475, size.height / 258))));
+          }
+        }
+      }
+    }
   });
 
   test('moves across the strings at constant speed', () {
