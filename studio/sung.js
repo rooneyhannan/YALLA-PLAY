@@ -8,10 +8,11 @@ import { simplify, inMaqam, polish, rhythms, structure } from './structure.js';
 
 /** The highest voice of polyphonic notes [{start, duration, midi, amplitude}] (s):
  * overtones (an octave or more over a note sounding with it) and stray blips
- * far above the line go; then at each moment the highest note sounds. */
-export function skyline(notes, { step = 0.02, minAmp = 0.3, merge = 0.06 } = {}) {
+ * far above the line go; then at each moment the highest note sounds. [struck]
+ * tells of a note whether it was struck anew, or, over a lower one, by itself. */
+export function skyline(notes, { step = 0.02, minAmp = 0.3, merge = 0.06, struck = null } = {}) {
   const ok = notes.filter((n) => (n.amplitude ?? 1) >= minAmp);
-  const overtone = (n) => ok.some((m) => m !== n && (n.midi - m.midi) % 12 === 0 && n.midi - m.midi >= 12
+  const overtone = (n) => ok.some((m) => m !== n && (n.midi - m.midi) % 12 === 0 && n.midi - m.midi >= 12 && !struck?.(n, m)
     && m.start < n.start + n.duration && n.start < m.start + m.duration);
   const kept = ok.filter((n) => !overtone(n));
   // the line's register: the median pitch, weighted by duration
@@ -26,8 +27,8 @@ export function skyline(notes, { step = 0.02, minAmp = 0.3, merge = 0.06 } = {})
     for (const n of voice) if (n.start <= t && t < n.start + n.duration && (!best || n.midi > best.midi)) best = n;
     if (!best) continue;
     const last = out[out.length - 1];
-    if (last && last.midi === best.midi && t - (last.start + last.duration) <= merge) last.duration = t + step - last.start;
-    else out.push({ start: t, duration: step, midi: best.midi });
+    if (last && last.midi === best.midi && (last.of === best || !struck?.(best)) && t - (last.start + last.duration) <= merge) last.duration = t + step - last.start;
+    else out.push({ start: t, duration: step, midi: best.midi, of: best });
   }
   return out.filter((n) => n.duration >= 0.08);
 }
@@ -115,6 +116,7 @@ export function writeSung(sung, { heard = [], beats, key = null, bars, beatsPerB
  * (a fifth under where the upper fifth of the notes lies) go, then at each
  * moment the highest note sounds (skyline). Onsets go to the nearest eighth,
  * and to a sixteenth only where two notes would share an eighth.
+ * A tune that mostly runs quicker than eighths is written on sixteenths.
  * With [solo], where no backing is heard or it reaches above the tune, the line
  * is what the one instrument plucks (pluckedLine), however far it leaps, on
  * sixteenths.
@@ -124,17 +126,22 @@ export function leadLine(notes, beats, { origin = 0, ticksPerBeat = 4, minAmp = 
   const loud = notes.filter((n) => n.amplitude >= minAmp && n.duration >= 0.08).map((n) => n.midi).sort((a, b) => a - b);
   if (!loud.length) return [];
   const floor = loud[Math.floor(loud.length * 0.8)] - 7;
-  const top = skyline(notes.filter((n) => n.midi >= floor), { minAmp, merge: 0.03 });
+  const upper = notes.filter((n) => n.midi >= floor), top = skyline(upper, { minAmp, merge: 0.03 });
+  // A note clearly struck, about as loud as its octave below, is no overtone, and one struck again no longer note.
+  const struck = (n, m) => (m ? n.rise >= 6 && n.amplitude >= 0.8 * m.amplitude : n.rise >= 2);
   // The highest notes are the tune where the louder line plays most of them
   // too; many others among them are the backing, reaching above the tune.
   const strange = top.filter((n) => !plucked.some((m) => m.midi === n.midi && Math.abs(m.start - n.start) < 0.06)).length;
   const alone = plucked.length > 0 && (strange > 0.25 * top.length || !hasBacking(notes, plucked, { minAmp }));
-  const line = inOnePiece(alone ? plucked : top);
+  const line = inOnePiece(alone ? plucked : skyline(upper, { minAmp, merge: 0.03, struck }));
   const eighth = ticksPerBeat / 2, sixteenth = ticksPerBeat / 4;
+  // Quick runs over a backing need sixteenths as well.
+  const quick = line.filter((n, i) => i && beatAt(beats, n.start) - beatAt(beats, line[i - 1].start) < 0.38).length;
+  const fine = alone || quick > 0.3 * line.length;
   const out = [];
   for (const n of line) {
     const p = beatAt(beats, n.start) - origin;
-    let tick = (alone ? Math.round(p * 4) * sixteenth : Math.round(p * 2) * eighth) || 0;
+    let tick = (fine ? Math.round(p * 4) * sixteenth : Math.round(p * 2) * eighth) || 0;
     const last = out[out.length - 1];
     if (last && tick <= last.tick) {
       tick = Math.round(p * 4) * sixteenth;
