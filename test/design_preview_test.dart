@@ -67,6 +67,10 @@ void main() {
           ),
       ('1-1-3', 1.0, poses[1]),
       ('release', 1.0, HandPose.blend(poses[1], poses.last, .5)),
+      // Compare all four fingertip and string tints on the same wire.
+      for (var finger = 1; finger <= 4; finger++)
+        ('pulse-finger-$finger', 1.0,
+          HandPose.at((position: 1, finger: finger, string: 3))),
       ('pulse-fretted', 1.0, melody[1]),
       ('pulse-onset', 1.0, melody[2]),
       ('pulse-bass', 1.0, melody[2]),
