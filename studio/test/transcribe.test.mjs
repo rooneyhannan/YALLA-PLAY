@@ -505,3 +505,11 @@ test('a pluck heard as two in one is one note, a pitch plucked again is two', ()
   assert.equal(inOnePiece([n(1, 0.09, 8), n(1.09, 0.3, 12)]).length, 2);
   assert.equal(inOnePiece([n(1, 0.25, 8), n(1.25, 0.3, 8)]).length, 2);
 });
+
+test('over a backing a quick tune keeps its sixteenths, its octaves over the bass and a note struck twice', () => {
+  const beats = Array.from({ length: 12 }, (_, k) => k * 0.6), n = (start, duration, midi, amplitude, rise) => ({ start, duration, midi, amplitude, rise });
+  const run = [69, 71, 73, 74, 76, 74, 73, 73];
+  const tune = Array.from({ length: 32 }, (_, k) => n(k * 0.15, 0.14, run[k % 8], 0.7, 20));
+  const backing = Array.from({ length: 32 }, (_, k) => n(k * 0.15, 0.15, 45 + 12 * (k % 2), 0.7, 5));
+  assert.deepEqual(leadLine([...tune, ...backing], beats, { solo: true }).map((x) => [x.tick, x.midi]), tune.map((x, k) => [k, x.midi]));
+});
