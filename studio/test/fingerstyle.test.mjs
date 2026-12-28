@@ -186,3 +186,10 @@ test('whole chords between the notes of a melody are one guitar, pairs under it 
   assert.equal(chordsBetween(bars.flatMap((t) => melody(t).flatMap((x) => [x, up(n(x.start, x.midi - 16))])), beats), false);
   assert.equal(chordsBetween(bars.flatMap(melody), beats), false);
 });
+
+test('a string hidden under a struck chord counts when it gets louder by itself, one ringing on does not', () => {
+  const chords = Array.from({ length: 8 }, (_, k) => [45, 52, 57].map((midi) => ({ ...n(k * 0.5, midi), rise: 20 }))).flat();
+  const faint = [{ ...n(1.01, 60, 0.4), rise: 12, own: { rise: 9, over: 12 } }, { ...n(1.5, 60, 0.4), rise: 12, own: { rise: -2, over: 12 } },
+    { ...n(2, 64, 0.4), rise: 15 }, { ...n(2.5, 64, 0.4), rise: 3 }, { ...n(2.75, 60, 0.6), rise: 20 }];
+  assert.deepEqual(withFaint(chords, faint).filter((x) => !chords.includes(x)).map((x) => [x.midi, x.start]), [[60, 1], [64, 2]]);
+});

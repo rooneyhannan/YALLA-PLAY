@@ -139,14 +139,35 @@ export function withoutGhosts(notes) {
 }
 
 /**
- * Of strings picked one by one in even strokes, with what was picked where one
+ * [notes] and what of the [faint] ones was struck together with at least
+ * [least] of them: a string hidden under the chord, that gets louder all the
+ * same and stands out in the overtones only it has (withOwn), or, sharing
+ * them all, clearly gets louder.
+ */
+function withChordTones(notes, faint, { width = 0.05, least = 1 } = {}) {
+  const out = [...notes], apart = (a, b) => Math.abs(a.start - b.start);
+  const struck = (n) => n.amplitude >= 0.35 && (n.own ? n.rise >= 5 && n.own.rise >= 5 && n.own.over >= 8 : n.rise >= 10);
+  for (const n of faint.filter((x) => positions(x.midi).length && struck(x)).sort((a, b) => b.rise - a.rise)) {
+    const beside = notes.filter((o) => apart(o, n) < width).sort((a, b) => apart(a, n) - apart(b, n));
+    if (beside.length < least || out.some((o) => o.midi === n.midi && apart(o, n) < 0.12)) continue;
+    out.push({ ...n, start: beside[0].start });
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * [struck] with the hidden strings of its chords (withChordTones; amid picking
+ * only of whole chords) and,
+ * of strings picked one by one in even strokes, with what was picked where one
  * or two strokes are left out: of [faint], all that finer ears heard (the
  * recognition with lower thresholds), the note that rises clearly there, if
  * only in the overtones it alone has (withOwn), or is loud and does not fade.
  * What was picked just before mostly rings on: it is not taken.
  */
-export function withFaint(notes, faint) {
-  if (!faint?.length || !pickedSingly(notes)) return notes;
+export function withFaint(struck, faint) {
+  if (!faint?.length) return struck;
+  const picked = pickedSingly(struck), notes = withChordTones(struck, faint, picked ? { width: 0.07, least: 3 } : {});
+  if (!picked) return notes;
   const starts = [];
   for (const { start } of [...notes].sort((a, b) => a.start - b.start)) if (!starts.length || start - starts.at(-1) > 0.06) starts.push(start);
   const steps = starts.slice(1).map((t, i) => t - starts[i]), step = [...steps].sort((a, b) => a - b)[steps.length >> 1];
