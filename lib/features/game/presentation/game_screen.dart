@@ -70,7 +70,6 @@ class _GameScreenState extends State<GameScreen>
   int _nextStrike = 0;
   int? _litNote;
   double _lightAge = 0;
-  static const _pulseSeconds = .26;
   late final BallPath _ball;
   late final NoteJudge _judge;
   late final Ticker _ticker;
@@ -629,10 +628,10 @@ class _GameScreenState extends State<GameScreen>
   // A held or upcoming grip never illuminates a string on its own.
   StringLight? _stringLight() {
     final index = _litNote;
-    if (!_playing || index == null || _lightAge >= _pulseSeconds ||
+    if (!_playing || index == null || _lightAge >= stringPulseSeconds ||
         MediaQuery.disableAnimationsOf(context)) return null;
     final note = _notes[index];
-    return (string: note.note.s, finger: note.finger, phase: _lightAge / _pulseSeconds);
+    return (string: note.note.s, finger: note.finger, phase: _lightAge / stringPulseSeconds);
   }
 
   /// The fretting hand with the finger for the current note lit, and what

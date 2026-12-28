@@ -257,8 +257,10 @@ void main() {
     engine.onPitch!(noteFrequency(chart.notes.first.note), .05);
     await tester.pump(const Duration(milliseconds: 16));
     expect(light()!.finger, 1);
-    expect(light()!.phase, closeTo(.016 / .26, .001));
-    await tester.pump(const Duration(seconds: 1));
+    expect(light()!.phase, closeTo(.016 / .76, .001));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(light()!.phase, closeTo(.516 / .76, .001));
+    await tester.pump(const Duration(milliseconds: 500));
     expect(light(), isNull);
     final held = read();
     expect(held.contactDepth(1), 1);
