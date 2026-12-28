@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fingerstyle, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, pickedOver, severalAtOnce, pickedSingly, strokes, thinned, withFaint, withoutGhosts } from '../fingerstyle.js';
+import { chordsBetween, fingerstyle, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, pickedOver, severalAtOnce, pickedSingly, strokes, thinned, withFaint, withoutGhosts } from '../fingerstyle.js';
 import { gp5 } from '../guitarpro.js';
 import { fromJson, midiOf, pluckedLine, toJson, withoutEchoes, withRises } from '../transcribe.js';
 
@@ -176,4 +176,13 @@ test('in a gap a string counts that rises in the overtones only it has, but not 
   const own = { rise: 15, over: 12 };
   const faint = [{ ...n(1, 55, 0.4), rise: 0, own }, { ...n(1, 50, 0.45), rise: 0, own: { rise: 2, over: 12 } }, { ...n(2, 65, 0.6), rise: 5, own }];
   assert.deepEqual(withFaint(on, faint).filter((x) => !on.includes(x)).map((x) => [x.midi, x.start]), [[55, 1]]);
+});
+
+test('whole chords between the notes of a melody are one guitar, pairs under it are not', () => {
+  const beats = Array.from({ length: 40 }, (_, k) => k * 0.5), up = (x) => ({ ...x, rise: 20 });
+  const melody = (from) => [71, 69, 71].map((midi, k) => up(n(from + 0.5 + k * 0.25, midi)));
+  const bars = Array.from({ length: 5 }, (_, k) => k * 2);
+  assert.equal(chordsBetween(bars.flatMap((t) => [...[45, 52, 57, 60].map((midi) => up(n(t, midi))), ...melody(t)]), beats), true);
+  assert.equal(chordsBetween(bars.flatMap((t) => melody(t).flatMap((x) => [x, up(n(x.start, x.midi - 16))])), beats), false);
+  assert.equal(chordsBetween(bars.flatMap(melody), beats), false);
 });

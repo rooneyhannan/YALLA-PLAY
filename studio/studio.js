@@ -8,7 +8,7 @@ import {
 import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
-import { fingerstyle, gripChart, gripFingers, gripTab, loudnessOf, pickedOver, severalAtOnce } from './fingerstyle.js';
+import { chordsBetween, fingerstyle, gripChart, gripFingers, gripTab, loudnessOf, pickedOver, severalAtOnce } from './fingerstyle.js';
 import { leadLine, writeSung } from './sung.js';
 import { withOwn, withStrings } from './timbre.js';
 import { gp5 } from './guitarpro.js';
@@ -176,10 +176,13 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
         detected = withRises(heard, samples, RATE);
         detected.faint = withRises(heard.faint.filter((n) => n.amplitude >= 0.3), samples, RATE);
         // The strings of a chord picked one by one ring over each other: no melody, though one note at a time.
-        if (kind === 'lead' && pickedOver(withoutEchoes(detected), beats, pluckedLine(withoutEchoes(detected)))) {
+        // Nor is it where whole chords are struck between the notes of a melody.
+        const dry = withoutEchoes(detected), line = kind === 'lead' ? pluckedLine(dry) : [];
+        const picked = kind === 'lead' && pickedOver(dry, beats, line);
+        if (picked || (kind === 'lead' && chordsBetween(dry, beats) && !hasBacking(dry, line))) {
           mode = 'fingerstyle';
-          part = ' · Saiten klingen ineinander: als Fingerstyle gelesen';
-          diagnose(false, 'Gezupfte Akkorde erkannt');
+          part = picked ? ' · Saiten klingen ineinander: als Fingerstyle gelesen' : ' · Melodie und Akkorde: als Fingerstyle gelesen';
+          diagnose(false, picked ? 'Gezupfte Akkorde erkannt' : 'Akkorde zwischen den Melodienoten erkannt');
         }
         if (mode === 'lead') detected = Object.assign(withoutEchoes(detected), { faint: detected.faint });
       }
