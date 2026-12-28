@@ -94,12 +94,16 @@ export function inRhythm(notes, beats) {
   return kept;
 }
 
-/** Whether the strings are picked, mostly one by one, not struck as chords: how many clearly rise at once. */
+/**
+ * Whether the strings are picked one by one, not struck as chords: in most
+ * strokes a single one clearly rises. The pieces measured have that in at most
+ * 0.58 (chords) or at least 0.73 (picking) of their strokes.
+ */
 export function pickedSingly(notes) {
-  const clear = notes.filter((n) => n.rise >= 12).sort((a, b) => a.start - b.start);
-  let strokes = 0, last = -Infinity;
-  for (const n of clear) if (n.start - last > 0.06) { strokes++; last = n.start; }
-  return clear.length >= 8 && clear.length < 1.45 * strokes;
+  const clear = notes.filter((n) => n.rise >= 12).sort((a, b) => a.start - b.start), strokes = [];
+  let first = -Infinity;
+  for (const { start } of clear) if (start - first > 0.06) { strokes.push(1); first = start; } else strokes[strokes.length - 1]++;
+  return clear.length >= 8 && strokes.filter((k) => k === 1).length > 0.65 * strokes.length;
 }
 
 /**
@@ -208,9 +212,9 @@ export function withFaint(struck, faint) {
   return [...notes, ...found].sort((a, b) => a.start - b.start);
 }
 
-/** Notes sorted by start as strokes: those struck within 50 ms of the first together. */
-const together = (notes) => notes.reduce((out, n) => {
-  if (out.length && n.start - out.at(-1)[0].start < 0.05) out.at(-1).push(n);
+/** Notes sorted by start as strokes: those struck [within] seconds of the first together. */
+const together = (notes, within = 0.05) => notes.reduce((out, n) => {
+  if (out.length && n.start - out.at(-1)[0].start < within) out.at(-1).push(n);
   else out.push([n]);
   return out;
 }, []);
@@ -232,10 +236,11 @@ export function pickedOver(notes, beats, line) {
 /**
  * Whether what was heard on the [beats] is one guitar playing a melody and,
  * between its notes, whole chords: three or more strings struck at once, more
- * often than two (a band behind a melody strikes under its notes).
+ * often than two (a band behind a melody strikes under its notes). A hand
+ * takes up to 75 ms over the strings of a chord.
  */
 export function chordsBetween(notes, beats) {
-  const struck = together(inRhythm(strokes(notes), beats).filter((n) => n.rise >= 10)).map((group) => new Set(group.map((n) => n.midi)).size);
+  const struck = together(inRhythm(strokes(notes), beats).filter((n) => n.rise >= 10), 0.075).map((group) => new Set(group.map((n) => n.midi)).size);
   const pairs = struck.filter((n) => n === 2).length, chords = struck.filter((n) => n > 2).length;
   return chords >= 4 && chords >= 0.1 * struck.length && chords > pairs;
 }
