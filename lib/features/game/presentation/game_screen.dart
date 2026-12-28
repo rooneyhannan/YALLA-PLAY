@@ -7,6 +7,7 @@ import '../../../core/models/song.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/forest.dart';
 import '../../home/presentation/azef_mark.dart';
+import '../../song_library/data/practice_history.dart';
 import '../../tuner/data/tuner_engine.dart';
 import '../../tuner/data/tuning.dart';
 import '../data/arrangement.dart';
@@ -19,6 +20,7 @@ import '../data/sound_scheduler.dart';
 import '../data/synth.dart';
 import 'hand_painter.dart';
 import 'highway_painter.dart';
+import 'song_intro.dart';
 
 export 'highway_painter.dart' show GameNote;
 
@@ -29,12 +31,14 @@ enum GameMode { play, practice }
 class GameScreen extends StatefulWidget {
   final Song song;
   final SongChart chart;
+  final PracticeHistory history;
   final TunerEngine Function() engineFactory;
   final SoundEngine Function() soundFactory;
   const GameScreen({
     super.key,
     required this.song,
     required this.chart,
+    this.history = const PracticeHistory(),
     this.engineFactory = createTunerEngine,
     this.soundFactory = createSoundEngine,
   });
@@ -86,6 +90,7 @@ class _GameScreenState extends State<GameScreen>
   /// Time since the last frame, so a pitch heard between two slow frames
   /// is placed exactly in the song, not at the older frame.
   final _sinceFrame = Stopwatch()..start();
+  late final _previous = widget.history.last(widget.song.id, _notes.length);
   bool _started = false, _playing = false, _listening = false;
   GameMode _mode = GameMode.play;
   double _level = 0;
@@ -291,6 +296,7 @@ class _GameScreenState extends State<GameScreen>
     if (!_playing) return;
     _advance(seconds);
     if (_finished) {
+      _saveAttempt();
       setState(() => _playing = false);
     } else {
       _frames.value++;
@@ -420,12 +426,21 @@ class _GameScreenState extends State<GameScreen>
     });
   }
 
+  // Save at session boundaries, never on a playback frame or microphone hit.
+  void _saveAttempt() {
+    if (!_listening || !_started) return;
+    widget.history.save(widget.song.id, (
+      hits: _judge.hits, total: _notes.length, practice: _practicing,
+    ));
+  }
+
   void _toggle() {
     if (!_started) return;
     if (_finished) {
       _restart();
       return;
     }
+    if (_playing) _saveAttempt();
     setState(() {
       _playing = !_playing;
       if (!_playing) _litNote = null;
@@ -435,6 +450,7 @@ class _GameScreenState extends State<GameScreen>
   }
 
   void _restart() {
+    _saveAttempt();
     setState(() {
       _currentTick = 0;
       _nextStrike = 0;
@@ -458,6 +474,7 @@ class _GameScreenState extends State<GameScreen>
 
   @override
   void dispose() {
+    _saveAttempt();
     WidgetsBinding.instance.removeObserver(this);
     _engine.stop();
     _sound.dispose();
@@ -523,7 +540,14 @@ class _GameScreenState extends State<GameScreen>
           ),
         ),
       ),
-      child: _player(),
+      child: _started ? _player() : SongIntro(
+        song: widget.song,
+        bpm: widget.chart.bpm.round(),
+        previous: _previous,
+        onPlay: () => _start(GameMode.play),
+        onPractice: () => _start(GameMode.practice),
+        onPreview: () => _start(null),
+      ),
     );
   }
 
@@ -609,9 +633,7 @@ class _GameScreenState extends State<GameScreen>
                     ])),
                     _controls(),
                   ]),
-                if (!_started)
-                  Center(child: SingleChildScrollView(child: _startCard()))
-                else if (_countdown > 0)
+                if (_countdown > 0)
                   Center(child: _countdownNumber())
                 else if (_finished && _listening)
                   Center(child: SingleChildScrollView(child: _resultCard()))
@@ -1104,76 +1126,6 @@ class _GameScreenState extends State<GameScreen>
       child: Column(mainAxisSize: MainAxisSize.min, children: children),
     ),
   );
-
-  Widget _startCard() => _card([
-    Text(widget.song.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 18, color: Forest.paper)),
-    Text(widget.song.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 12, color: Forest.paper)),
-    const SizedBox(height: 10),
-    const Text(
-      'اعزف مع الكرة',
-      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-    ),
-    const SizedBox(height: 8),
-    const Text(
-      'نستمع إلى عزفك عبر الميكروفون: الصوت الصحيح في الوقت الصحيح.',
-      textAlign: TextAlign.center,
-      style: TextStyle(color: Forest.paper, fontSize: 14),
-    ),
-    const SizedBox(height: 6),
-    const Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(Icons.headphones_rounded, size: 16, color: Forest.paper),
-        SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            'مع السماعات يكون التعرّف على عزفك أدق.',
-            key: ValueKey('game-headphones-tip'),
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Forest.paper, fontSize: 12),
-          ),
-        ),
-      ],
-    ),
-    const SizedBox(height: 18),
-    SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        key: const ValueKey('game-start'),
-        onPressed: () => _start(GameMode.play),
-        icon: const Icon(Icons.mic_rounded),
-        label: const Text('العزف'),
-      ),
-    ),
-    const Text(
-      'الأغنية كاملة دون توقف، وكل نغمة تُقيَّم.',
-      textAlign: TextAlign.center,
-      style: TextStyle(color: Forest.paper, fontSize: 12),
-    ),
-    const SizedBox(height: 12),
-    SizedBox(
-      width: double.infinity,
-      child: OutlinedButton.icon(
-        key: const ValueKey('game-start-practice'),
-        onPressed: () => _start(GameMode.practice),
-        icon: const Icon(Icons.school_rounded),
-        label: const Text('التدريب'),
-      ),
-    ),
-    const Text(
-      'تتوقف الأغنية عند كل نغمة حتى تعزفها صحيحة.',
-      textAlign: TextAlign.center,
-      style: TextStyle(color: Forest.paper, fontSize: 12),
-    ),
-    const SizedBox(height: 10),
-    TextButton(
-      key: const ValueKey('game-start-preview'),
-      onPressed: () => _start(null),
-      child: const Text('مشاهدة فقط، بدون ميكروفون'),
-    ),
-  ]);
 
   Widget _countdownNumber() => Text(
     '${_countdown.ceil()}',

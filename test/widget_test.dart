@@ -1,3 +1,4 @@
+import 'start_song.dart';
 import 'test_fonts.dart';
 
 import 'package:flutter/material.dart';
@@ -64,7 +65,14 @@ void main() {
     await chartLoaded(tester);
     expect(find.byType(GameScreen), findsOneWidget);
     expect(find.text('بعدك على بالي'), findsWidgets);
-    expect(find.byKey(const ValueKey('guitar-board')), findsOneWidget);
+    expect(find.byKey(const ValueKey('song-cover')), findsOneWidget);
+    expect(find.byKey(const ValueKey('song-history')), findsNothing);
+    expect(find.byKey(const ValueKey('guitar-board')), findsNothing);
+    expect(find.byKey(const ValueKey('game-headphones-tip')), findsNothing);
+    expect(find.byKey(const ValueKey('game-ball-tip')), findsNothing);
+    for (final id in ['game-start', 'game-start-practice', 'game-start-preview']) {
+      expect(find.byKey(ValueKey(id)), findsOneWidget);
+    }
     double progress() => tester
         .widget<LinearProgressIndicator>(
           find.byKey(const ValueKey('session-progress')),
@@ -72,9 +80,21 @@ void main() {
         .value!;
     // Nothing moves until the player starts; then a 3-2-1 countdown.
     await tester.pump(const Duration(seconds: 1));
-    expect(progress(), 0);
-    await tester.tap(find.byKey(const ValueKey('game-start-preview')));
+    await tapStep(tester, 'game-start-preview');
+    expect(find.byKey(const ValueKey('game-headphones-tip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('game-ball-tip')), findsNothing);
+    await tapStep(tester, 'intro-next');
+    expect(find.byKey(const ValueKey('game-headphones-tip')), findsNothing);
+    expect(find.byKey(const ValueKey('game-ball-tip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('game-countdown')), findsNothing);
+    await tester.binding.handlePopRoute();
     await tester.pump();
+    expect(find.byKey(const ValueKey('game-headphones-tip')), findsOneWidget);
+    await tapStep(tester, 'intro-back');
+    expect(find.byKey(const ValueKey('song-cover')), findsOneWidget);
+    await startSong(tester);
+    expect(find.byKey(const ValueKey('guitar-board')), findsOneWidget);
+    expect(progress(), 0);
     expect(find.byKey(const ValueKey('game-countdown')), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 3100));
     expect(progress(), 0);
@@ -101,8 +121,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('daily-start')));
       await chartLoaded(tester);
-      await tester.tap(find.byKey(const ValueKey('game-start-preview')));
-      await tester.pump();
+      await startSong(tester, 'game-start-preview');
       await tester.pump(const Duration(milliseconds: 3100));
       await tester.tap(find.byKey(const ValueKey('game-restart')));
       await tester.pump();
@@ -137,8 +156,7 @@ void main() {
         home: GameScreen(song: songs.first, chart: demoChart),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('game-start-preview')));
-    await tester.pump();
+    await startSong(tester, 'game-start-preview');
     await tester.pump(const Duration(milliseconds: 3100));
     final board = tester.getRect(find.byKey(const ValueKey('guitar-board')));
     expect(board.top, lessThan(10));
@@ -179,6 +197,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     for (final size in [
       const Size(390, 844),
+      const Size(320, 568),
       const Size(360, 640),
       const Size(844, 390),
     ]) {
@@ -193,8 +212,7 @@ void main() {
         find.byKey(const ValueKey('game-start-preview')),
       );
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('game-start-preview')));
-      await tester.pump();
+      await startSong(tester, 'game-start-preview');
       await tester.pump(const Duration(milliseconds: 3100));
       await tester.pump(const Duration(seconds: 2));
       expect(tester.takeException(), isNull, reason: 'Layout at $size');

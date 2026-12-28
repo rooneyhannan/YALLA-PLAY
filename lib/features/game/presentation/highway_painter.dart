@@ -119,8 +119,8 @@ class _Staff {
   const _Staff(this.size);
   double get unit => math.min(1.2, math.min(size.width / 475, size.height / 258));
   double get left => 40 * unit;
-  double get top => size.height * .35;
-  double get spacing => size.height * .095;
+  double get top => size.height * .38;
+  double get spacing => size.height * .09;
   double y(double string) => top + spacing * string;
   double get hit => size.width * .33;
 }
@@ -219,7 +219,7 @@ class HighwayPainter extends CustomPainter {
 
 
   late _Staff _staff;
-  late double _lift;
+
 
   double _u(double t) => _hitU + (t - currentTick) * _zoom;
 
@@ -230,8 +230,6 @@ class HighwayPainter extends CustomPainter {
     final u = _staff.unit;
     _zoom = size.width < 450 ? 26 : size.width < 600 ? 34 : 52;
     _hitU = _staff.hit;
-    // Keep the apex below the header, even on the first string.
-    _lift = math.min(1.0, size.height * .091 / ball.maxHeight);
     canvas.save();
     canvas.clipRect(Rect.fromLTRB(_staff.left + 1, size.height * .18,
         size.width, size.height * .93));
@@ -327,6 +325,26 @@ class HighwayPainter extends CustomPainter {
   }
 
 
+  /// Project the existing parabola into the space above both strings.
+  /// A fixed scale per hop preserves its shape and exact landing tick.
+  static double ballLift(Size size, BallPath path, BallState state) {
+    if (state.height <= 0) return 0;
+    final staff = _Staff(size);
+    final i = state.landed;
+    final next = i == null ? 0 : i + 1;
+    final duration = i == null
+        ? 2 * (path.landings.first - path.start)
+        : path.landings[next] - path.landings[i];
+    final peak = path.hopHeight(duration);
+    // Keep the whole ball below the header, including the uppermost string.
+    final top = size.height * .19 + 20 * staff.unit;
+    double room(int index) => staff.y(path.strings[index].toDouble()) - top;
+    final clearance = (math.sqrt(room(i ?? next)) + math.sqrt(room(next))) / 2;
+    // Give quick notes a visible arc too. Long hops use up to 19% of the paper.
+    final target = math.min(150.0, size.height * .19) * math.sqrt(peak / path.maxHeight);
+    return state.height / peak * math.min(target, clearance * clearance);
+  }
+
   void _ball(Canvas canvas) {
     final state = ball.at(currentTick);
     final scale = _staff.unit;
@@ -360,7 +378,7 @@ class HighwayPainter extends CustomPainter {
     }
 
     final radius = 8.5 * scale;
-    final center = ground - Offset(0, state.height * _lift + radius + 3*scale);
+    final center = ground - Offset(0, ballLift(_staff.size, ball, state) + radius + 3*scale);
     // Squashed for a moment when it lands.
     final squash = since != null && since < .25 ? 1 - since / .25 : 0.0;
     final ballRect = Rect.fromCenter(

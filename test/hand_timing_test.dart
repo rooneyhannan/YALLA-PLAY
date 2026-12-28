@@ -1,3 +1,4 @@
+import 'start_song.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -46,6 +47,7 @@ void main() {
       final start = tester.element(find.byKey(const ValueKey('game-start')));
       expect(Theme.of(start).colorScheme.primary, Forest.paper);
       expect(Theme.of(start).filledButtonTheme.style!.backgroundColor!.resolve({}), Forest.paper);
+      await startSong(tester);
       final play = tester.widget<IconButton>(find.byKey(const ValueKey('game-toggle')));
       expect(play.style!.backgroundColor!.resolve({}), Forest.paper);
       await tester.pumpWidget(const SizedBox());
@@ -61,8 +63,7 @@ void main() {
     const chart = SongChart(id: 'frames', title: 'Frames', artist: '', bpm: 120,
         notes: [ChartNote(0, Note(1, 1, 4)), ChartNote(12, Note(2, 2, 4))]);
     await tester.pumpWidget(MaterialApp(home: GameScreen(song: songs.first, chart: chart)));
-    await tester.tap(find.byKey(const ValueKey('game-start-preview')));
-    await tester.pump();
+    await startSong(tester, 'game-start-preview');
     await tester.pump(const Duration(milliseconds: 3100));
     final speed = find.byType(DropdownButton<double>);
     final slider = find.byKey(const ValueKey('hand-zoom'));
@@ -98,8 +99,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: GameScreen(song: songs.first, chart: chart),
     ));
-    await tester.tap(find.byKey(const ValueKey('game-start-preview')));
-    await tester.pump();
+    await startSong(tester, 'game-start-preview');
     HandPainter hand() => tester.widget<CustomPaint>(
         find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter;
     final mountedHand = tester.state(find.byType(FrettingHand));
@@ -170,8 +170,7 @@ void main() {
     HandPainter read() => tester.widget<CustomPaint>(
         find.byKey(const ValueKey('finger-hand'))).painter! as HandPainter;
     Future<void> step(int ms) => tester.pump(Duration(milliseconds: ms));
-    await tester.tap(find.byKey(const ValueKey('game-start-preview')));
-    await tester.pump();
+    await startSong(tester, 'game-start-preview');
     await step(3100);
     await step(750);
     expect(read().light, (string: 1, finger: 3, phase: 0.0));
@@ -281,8 +280,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: GameScreen(song: songs.first, chart: chart),
     ));
-    await tester.tap(find.byKey(const ValueKey('game-start-preview')));
-    await tester.pump();
+    await startSong(tester, 'game-start-preview');
     await tester.pump(const Duration(milliseconds: 3100));
 
     int? fret() {
