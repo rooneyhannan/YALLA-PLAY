@@ -4,28 +4,34 @@
 // normal, slow: [[start, duration, midi, amplitude, attack, rise?, strings?, own?]] as Basic Pitch
 // heard them (rise: withRises, strings: withStrings, own: [rise, over] of withOwn), ref: [[start or null, midi, string?]], from?, to?}, with polyphonic: true
 // for several strings at once (every start known then), and {heard} in place of
-// {normal, slow} for what the Studio's page holds, {faint} its finer hearing (withFaint). The pieces are not in
+// {normal, slow} for what the Studio's page holds, {faint} its finer hearing (withFaint),
+// {ear} what the guitar network heard (ear.js; amplitude: how sure). The pieces are not in
 // this repository: the recordings belong to others.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { agreeing, midiOf, noteName, pickMelody, withoutEchoes } from '../transcribe.js';
+import { agreeing, midiOf, noteName, pickMelody, pluckedLine, withoutEchoes } from '../transcribe.js';
 import { leadLine } from '../sung.js';
-import { fingerstyle, gripTab } from '../fingerstyle.js';
+import { fingerstyle, gripTab, struckNotes } from '../fingerstyle.js';
+import { betterNotes } from '../ear.js';
 
 const notesOf = (rows) => rows.map(([start, duration, midi, amplitude, attack, rise, strings, own]) => ({ start, duration, midi, amplitude, attack, rise, strings, own: own && { rise: own[0], over: own[1] } }));
 
 /** The melody the Studio writes in a mode, as [{start, midi}]. */
 export function written(piece, mode) {
   // {heard}: already agreed upon, as the Studio's page holds it.
-  const heard = piece.heard ? notesOf(piece.heard) : agreeing(notesOf(piece.slow), notesOf(piece.normal));
-  if (mode === 'single') return pickMelody(withoutEchoes(heard));
+  let heard = piece.heard ? notesOf(piece.heard) : agreeing(notesOf(piece.slow), notesOf(piece.normal));
+  const faint = piece.faint && notesOf(piece.faint);
+  // The guitar network's notes, where the Studio takes them.
+  const better = piece.ear && betterNotes(mode === 'fingerstyle' ? struckNotes(heard, piece.beats, faint) : pluckedLine(withoutEchoes(heard)), notesOf(piece.ear));
+  if (better) heard = better;
+  if (mode === 'single') return pickMelody(better ? heard : withoutEchoes(heard));
   const { beats, beatsPerBar } = piece;
   const origin = Math.max(0, beats.findIndex((b) => b >= piece.first - 0.05)) - beatsPerBar;
   const beat = beats[1] - beats[0];
   const at = (p) => (p < 0 ? beats[0] + p * beat : p >= beats.length - 1 ? beats.at(-1) + (p - beats.length + 1) * beat
     : beats[Math.floor(p)] + (p % 1) * (beats[Math.floor(p) + 1] - beats[Math.floor(p)]));
   if (mode === 'fingerstyle') {
-    return gripTab(fingerstyle(heard, beats, { origin, faint: piece.faint && notesOf(piece.faint) })).map((n) => ({ start: at(origin + n.t / 4), midi: midiOf(n.s, n.f), string: n.s }));
+    return gripTab(fingerstyle(heard, beats, { origin, faint, clean: !better })).map((n) => ({ start: at(origin + n.t / 4), midi: midiOf(n.s, n.f), string: n.s }));
   }
   return leadLine(withoutEchoes(heard), beats, { origin, solo: true }).map((n) => ({ start: at(origin + n.tick / 4), midi: n.midi }));
 }

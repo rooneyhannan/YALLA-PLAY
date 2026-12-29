@@ -15,4 +15,6 @@ Kept in the repository so the Studio runs without any CDN.
 - `ort/`: [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1
   (`onnxruntime-web` on npm, MIT, see `ort/LICENSE-onnxruntime.txt`): the WebGPU
   build `ort.webgpu.min.mjs` with its WebAssembly (`ort-wasm-simd-threaded.asyncify.*`),
-  which also runs plain WebAssembly. Runs the singing-voice models in `../models/voice/`.
+  which also runs plain WebAssembly. Runs the singing-voice models in `../models/voice/` and the guitar model
+  in `../models/guitar/`; on the processor alone the latter uses the smaller build `ort.wasm.min.mjs` with `ort-wasm-simd-threaded.*`,
+  which takes far less memory in each worker.

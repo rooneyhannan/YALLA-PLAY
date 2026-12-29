@@ -145,6 +145,16 @@ the backing for the tune; `agreeing` (`transcribe.js`) keeps its notes only wher
 On the first 20 s of that reel, against DeepFret's 63 notes: normal 54 right and 7 wrong, slow alone 48 and 27,
 both together 57 and 7. That is one reel.
 
+A guitar alone is heard a third time, by a network trained on guitar recordings (`ear.js`, `ear.worker.js`;
+guitar-gaps by Riley et al., MIT, see `models/guitar/NOTICE.md`; 21 MB, loaded once and kept in the browser's cache).
+It hears single notes and picked strings more exactly than Basic Pitch, but misses many of the chords in fast strumming, and over a band it
+hears the band. `betterNotes` therefore compares its notes with the ones read out of Basic Pitch's: they are written
+where they confirm at least four in five of those and add fewer than two in five of their own; else all stays as described
+here. A note only the network has must be surer than one both have. Taken, they are written as heard, without the filters made for Basic Pitch (`strokes`, `inRhythm`, `withoutGhosts`, `withFaint`);
+rhythm, strings and fingers are found the same way. It runs on the graphics card (WebGPU) when that answers a short trial
+right and fast, else on up to four of the processor's cores (two on a phone), at the same time as Basic Pitch.
+Where it cannot run, the Studio works without it.
+
 Where a guitar plays alone, its strings ring on over the next notes: the highest note sounding is then not the one
 plucked. `pluckedLine` (`transcribe.js`) therefore reads the strokes instead, as the best path through them, and
 `hasBacking` tells whether there is a backing, by the loud notes a sixth or more under the line. `lead`

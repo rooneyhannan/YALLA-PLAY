@@ -267,13 +267,16 @@ export function chordsBetween(notes, beats) {
   return chords >= 4 && chords >= 0.1 * struck.length && chords > pairs;
 }
 
+/** The notes really struck, of all that Basic Pitch heard. */
+export const struckNotes = (notes, beats, faint = null) => withFaint(withoutGhosts(inRhythm(strokes(notes), beats)), faint);
+
 /**
  * [{tick, midi, length, amplitude}] on the beat grid from beat [origin] in
  * [ticksPerBeat] steps: notes struck together share a tick, on an eighth, or
  * on a sixteenth where they lie clearly off it or two strokes would share one.
  */
 export function fingerstyle(notes, beats, { origin = 0, ticksPerBeat = 4, clean = true, faint = null } = {}) {
-  const struck = clean ? withFaint(withoutGhosts(inRhythm(strokes(notes), beats)), faint) : [...notes].sort((a, b) => a.start - b.start);
+  const struck = clean ? struckNotes(notes, beats, faint) : [...notes].sort((a, b) => a.start - b.start);
   const step = ticksPerBeat / 4;
   const at = (t) => Math.round((beatAt(beats, t) - origin) * 4) * step || 0;
   const out = [];
