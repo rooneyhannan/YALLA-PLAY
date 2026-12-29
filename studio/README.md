@@ -130,7 +130,7 @@ between the beats of a piece whose clear strokes all lie on them (or on eighths)
 strings: every pitch of a stroke on its own string, within four frets, the hand moving little, open strings and
 low frets preferred, up to fret 19. In a picked piece a note goes when the overtones only it has do not get louder or do not stand out (`withOwn`), and by them a string too faint for the first hearing fills a gap or joins the chord struck with it (`withFaint`); a chord struck again within two seconds lends the inner strings one stroke lacks. Which string it was also shows in the sound (`withStrings`, `timbre.js`): the overtones of a stiff string lie above
 whole multiples of its pitch, the more the thicker it is and the higher up it is fretted. `gripTab` weighs that against the hand, for two sets of steel
-strings, and takes the one that fits the whole piece better; nylon strings are not measured yet. A pitch no hand reaches goes, inner notes first. *Vereinfachen* keeps three notes of a stroke,
+strings and one of nylon, and takes the one that fits the whole piece best. A pitch no hand reaches goes, inner notes first. *Vereinfachen* keeps three notes of a stroke,
 then the bass and the top only. The Studio (`loudnessOf`) and the
 app (`melodyLoudness`) play the tune on top loudest and what lies under it softer. The app shows such songs; its microphone still judges one note at a time.
 A guitar alone, one note after another, may still be the strings of a chord picked one by one, ringing over each other:

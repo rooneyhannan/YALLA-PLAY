@@ -28,6 +28,17 @@ test('the string a note was played on shows in its overtones', () => {
   assert.equal(withStrings([{ start: 1.99, midi: 64 }], plucked([], 2), RATE)[0].strings, undefined);
 });
 
+test('a classical guitar is told by its nylon strings', () => {
+  // A3 in the second fret of the g string, B3, C4 and E4 on the open or first fret of the next ones.
+  const notes = [[57, 3, -12.8 + 2 / 6], [59, 2, -13.8], [60, 2, -13.8 + 1 / 6], [64, 1, -14.6], [57, 3, -12.8 + 2 / 6], [59, 2, -13.8]]
+    .map(([midi, string, stiff], i) => ({ start: 0.1 + 0.6 * i, midi, string, stiff }));
+  const heard = withStrings(notes.map(({ start, midi }) => ({ start, midi })), plucked(notes, 4), RATE);
+  const tab = gripTab(heard.map(({ midi, strings }, i) => ({ tick: 4 * i, midi, length: 4, amplitude: 1, strings })));
+  assert.deepEqual(tab.map((n) => n.s), notes.map((n) => n.string));
+  const off = (set) => heard.reduce((sum, n, i) => sum + n.strings[set][notes[i].string - 1], 0);
+  assert.ok(off(2) < off(0) && off(2) < off(1));
+});
+
 test('the tab follows the sound where the hand could play a pitch in two places', () => {
   const told = (string) => [Array.from({ length: 6 }, (_, s) => (s + 1 === string ? 0 : 2))];
   const grid = (strings) => [55, 59, 64, 59, 55, 59, 64, 59].map((midi, i) => ({ tick: 2 * i, midi, length: 2, amplitude: 1, ...(strings ? { strings: told(strings[midi]) } : {}) }));

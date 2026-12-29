@@ -7,10 +7,11 @@ import { makeFft } from './voice.js';
 import { loudness, OPEN_STRINGS } from './transcribe.js';
 
 /**
- * log₂ B of the open strings, e' to E, of two sets of steel strings: medians
- * over the reels measured, and over GuitarSet's guitar, strung heavier.
+ * log₂ B of the open strings, e' to E: of two sets of steel strings, medians
+ * over the reels measured, and over GuitarSet's guitar, strung heavier; and of
+ * a classical guitar's nylon strings, where the g is the stiffest.
  */
-const SETS = [[-16.2, -14.4, -15.5, -14.5, -13.8, -12.6], [-15.3, -13.8, -15.05, -14.3, -13.3, -11.5]];
+const SETS = [[-16.2, -14.4, -15.5, -14.5, -13.8, -12.6], [-15.3, -13.8, -15.05, -14.3, -13.3, -11.5], [-14.6, -13.8, -12.8, -14.5, -14.9, -14.9]];
 const SIZE = 8192, HIGHEST = 19;
 /** Overtones of two notes nearer than this (Hz) are one to the ear; fewer than [LEAST] of its own tell nothing. */
 const APART = 15, LEAST = 4;
