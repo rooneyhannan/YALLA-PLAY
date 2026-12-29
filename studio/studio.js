@@ -8,9 +8,10 @@ import {
 import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
-import { chordsBetween, fingerstyle, gripChart, gripFingers, gripTab, loudnessOf, pickedOver, severalAtOnce } from './fingerstyle.js';
+import { chordsBetween, fingerstyle, gripChart, gripFingers, gripTab, loudnessOf, pickedOver, severalAtOnce, struckNotes } from './fingerstyle.js';
 import { leadLine, writeSung } from './sung.js';
 import { withOwn, withStrings } from './timbre.js';
+import { betterNotes, EAR } from './ear.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
 
@@ -154,7 +155,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     // instrument (a whole song is read part by part on the device).
     const exact = mode !== 'song' && !!transcriberUrl(location.search) && (precise ?? $('open-precise').checked);
     const title = meta?.title || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-    let detected, tempo, beatsPerBar = 4, part = '';
+    let detected, tempo, beatsPerBar = 4, part = '', asHeard = exact;
     if (mode === 'lead' || mode === 'fingerstyle') {
       // A tune over a backing (a guitar reel): the beat from the whole
       // recording, then the highest line above the bass and chords, on it.
@@ -172,7 +173,9 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
           beatsPerBar = heard.grid.beatsPerBar ?? beatsPerBar;
         }
       } else {
-        const heard = await recognize(samples, 0, decoded.duration, null, { slow: 2, fine: mode === 'fingerstyle' || kind === 'lead' });
+        // A guitar alone is heard by the network trained on guitars too; over a band it hears the band.
+        const [heard, ear] = await withEar(kind !== 'band' && decoded,
+          () => recognize(samples, 0, decoded.duration, null, { slow: 2, fine: mode === 'fingerstyle' || kind === 'lead' }));
         detected = withRises(heard, samples, RATE);
         detected.faint = withRises(heard.faint.filter((n) => n.amplitude >= 0.3), samples, RATE);
         // The strings of a chord picked one by one ring over each other: no melody, though one note at a time.
@@ -185,10 +188,13 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
           diagnose(false, picked ? 'Gezupfte Akkorde erkannt' : 'Akkorde zwischen den Melodienoten erkannt');
         }
         if (mode === 'lead') detected = Object.assign(withoutEchoes(detected), { faint: detected.faint });
+        state.hearing = { notes: detected, ear }; // both, for the bench
+        const guitar = fromEar(ear, () => (mode === 'fingerstyle' ? struckNotes(withSound(detected, samples), beats, withOwn(detected.faint, samples, RATE, detected)) : pluckedLine(dry)), samples);
+        if (guitar) [detected, asHeard] = [guitar, true];
       }
       // By its sound, whether a note was played at all and on which string, where several strings are read or may be.
       if (mode === 'fingerstyle' || (kind === 'lead' && hasBacking(detected, pluckedLine(detected)))) {
-        detected = Object.assign(withOwn(withStrings(detected, samples, RATE), samples, RATE), { faint: withOwn(detected.faint, samples, RATE, detected) });
+        detected = Object.assign(withSound(detected, samples), { faint: detected.faint && withOwn(detected.faint, samples, RATE, detected) });
       }
       const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
       // A bar before the first downbeat, for notes leading into it.
@@ -201,7 +207,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
       const beat = (beats[beats.length - 1] - beats[down]) / (beats.length - 1 - down) || 60 / analysis.bpm;
       tempo = { bpm: Math.round(600 / beat) / 10, offset: beats[down] - (down - origin) * beat };
       diagnose(false, strings ? `Fingerstyle: ${beatsPerBar}/4, mehrere Saiten` : `Melodie über der Begleitung: ${melody.length} Noten`);
-      state.song = { analysis, choice: 'lead', file: file.name, grid: tempo, melody, raw: null, beats, origin, exact };
+      state.song = { analysis, choice: 'lead', file: file.name, grid: tempo, melody, raw: null, beats, origin, asHeard };
     } else if (mode === 'song') {
       // A whole song: first its beat, bars, key and hook from the whole
       // recording, then the notes of the part chosen only.
@@ -276,8 +282,13 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
       if (read) diagnose(false, `Melodie gelesen: ${read.notes.length} Noten`);
       state.song = { analysis: chosen, choice: choice.hook ?? 'all', file: file.name, grid: tempo, melody: read?.notes ?? null, raw };
     } else {
-      detected = exact ? (await transcribeOnServer(samples)).notes
-        : withoutEchoes(withRises(await recognize(samples, 0, decoded.duration, null, { slow: 2 }), samples, RATE));
+      if (exact) detected = (await transcribeOnServer(samples)).notes;
+      else {
+        const [heard, ear] = await withEar(decoded, () => recognize(samples, 0, decoded.duration, null, { slow: 2 }));
+        detected = withoutEchoes(withRises(heard, samples, RATE));
+        state.hearing = { notes: detected, ear };
+        detected = fromEar(ear, () => pluckedLine(detected), samples) ?? detected;
+      }
     }
     diagnose(false, `${detected.length} Töne gehört`);
     state.detected = detected;
@@ -325,7 +336,7 @@ function chart({ refit = false } = {}) {
     const beat = 60 / bpm, end = state.detected.reduce((m, n) => Math.max(m, n.start), 0);
     const own = song?.beats && !refit;
     const beats = own ? song.beats : Array.from({ length: Math.max(2, Math.ceil((end - state.offset) / beat) + 2) }, (_, k) => state.offset + k * beat);
-    notes = gripChart(fingerstyle(state.detected, beats, { origin: own ? song.origin : 0, ticksPerBeat, clean: !song?.exact, faint: state.detected.faint }), state.arrange);
+    notes = gripChart(fingerstyle(state.detected, beats, { origin: own ? song.origin : 0, ticksPerBeat, clean: !song?.asHeard, faint: state.detected.faint }), state.arrange);
   } else notes = chartNotes(state.detected, { bpm, offset: state.offset, ticksPerBeat, ...state.arrange, melody: song?.melody });
   return notes.map((n) => ({ ...n, fingerAuto: true }));
 }
@@ -929,6 +940,58 @@ async function recognize(all, from, to, label = null, { slow = 1, fine = false }
   } finally {
     worker.terminate();
   }
+}
+
+/** [notes] with what their sound says: which strings they fit, and whether they were played at all (timbre.js). */
+const withSound = (notes, samples) => withOwn(withStrings(notes, samples, RATE), samples, RATE);
+
+/**
+ * Runs [recognition] and, at the same time, the guitar network (ear.worker.js)
+ * on the whole recording [decoded], if any: [notes, the network's notes or
+ * null]. Without the network the Studio works as before.
+ */
+async function withEar(decoded, recognition) {
+  if (!decoded) return [await recognition(), null];
+  const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * EAR.rate), EAR.rate);
+  const source = offline.createBufferSource();
+  source.buffer = decoded;
+  source.connect(offline.destination);
+  source.start();
+  const samples = (await offline.startRendering()).getChannelData(0).slice();
+  const worker = new Worker(new URL(`./ear.worker.js${VERSION}`, import.meta.url), { type: 'module' });
+  let waiting = false, text = 'Gitarren-Modell wird gestartet …', share = 0;
+  const show = () => { if (waiting) showProgress(text, share); };
+  const ear = new Promise((resolve) => {
+    const without = (why) => { diagnose(false, `Gitarren-Modell: ${why}`); resolve(null); };
+    worker.onmessage = ({ data }) => {
+      if (data.loading != null) [text, share] = [`Lade das Gitarren-Modell (einmalig, 21 MB) … ${Math.round(data.loading * 100)} %`, data.loading];
+      else if (data.progress != null) [text, share] = [`Höre mit dem Gitarren-Modell … ${Math.round(data.progress * 100)} % · ${clock(decoded.duration)} min`, data.progress];
+      else if (data.engine) return diagnose(false, `Gitarren-Modell: ${data.engine}`);
+      else if (data.error) return without(data.error);
+      else return resolve(data.notes);
+      show();
+    };
+    worker.onerror = (e) => without(e.message || 'konnte nicht starten');
+    worker.postMessage({ samples }, [samples.buffer]);
+  });
+  try {
+    const notes = await recognition();
+    waiting = true;
+    show();
+    return [notes, await Promise.race([ear, new Promise((_, reject) => {
+      cancelRecognition = () => reject(Object.assign(new Error('Abgebrochen'), { cancelled: true }));
+    })])];
+  } finally {
+    worker.terminate();
+  }
+}
+
+/** The guitar network's notes, ready to write, where they are better than the [old] ones; else null. */
+function fromEar(ear, old, samples) {
+  if (!ear) return null;
+  const notes = betterNotes(old(), ear);
+  diagnose(false, `Gitarren-Modell: ${notes ? `${notes.length} Töne genommen` : 'nicht genommen (Akkordschläge oder Begleitung)'}`);
+  return notes && withRises(withAttacks(notes, onsetEnergy(samples, RATE)), samples, RATE);
 }
 
 /**
