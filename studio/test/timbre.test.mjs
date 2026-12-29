@@ -55,7 +55,10 @@ test('a note heard whose own overtones do not sound was not played', () => {
   // All of the E4's overtones belong to the E3 heard as well.
   assert.equal(high.own, undefined);
   const on = Array.from({ length: 9 }, (_, k) => note(k * 0.5, 60 + (k % 3)));
-  const ghost = { ...note(1.25, 50), own: { rise: -3, over: 10 } };
+  const ghost = { ...note(1.25, 50), rise: 10, own: { rise: -3, over: 10 } };
   assert.equal(withoutGhosts([...on, ghost]).length, on.length);
   assert.equal(withoutGhosts([...on, { ...ghost, own: { rise: 12, over: 10 } }]).length, on.length + 1);
+  // Loud and clearly struck it was played: in real recordings its own overtones are then only covered.
+  assert.equal(withoutGhosts([...on, { ...ghost, rise: 20 }]).length, on.length + 1);
+  assert.equal(withoutGhosts([...on, { ...ghost, rise: 20, amplitude: 0.5 }]).length, on.length);
 });
