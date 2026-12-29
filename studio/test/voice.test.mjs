@@ -100,3 +100,16 @@ test('a tune over a backing: the line above the bass, on eighths', async () => {
   const line = leadLine(notes, beats);
   assert.deepEqual(line.map((n) => [n.tick, n.midi]), [[0, 62], [2, 59], [4, 60], [6, 62], [8, 59], [10, 60], [12, 62], [14, 63]]);
 });
+
+test('over a backing, a lower note struck under one that rings on takes the line over at once', async () => {
+  const { leadLine } = await import('../sung.js');
+  const beats = Array.from({ length: 12 }, (_, i) => i * 0.5);
+  const n = (start, midi, duration, rise, amplitude = 0.7) => ({ start, midi, duration, amplitude, rise });
+  // F#4 rings into the E4 after it; then a G4.
+  const tune = [n(0, 67, 0.5, 20), n(0.5, 66, 1.2, 20), n(1, 64, 0.9, 20), n(2, 67, 0.5, 20)];
+  assert.deepEqual(leadLine(tune, beats).map((x) => [x.tick, x.midi]), [[0, 67], [4, 66], [8, 64], [16, 67]]);
+  // Soft, or not getting louder, it is the backing: the higher one sounds on.
+  for (const e of [n(1, 64, 0.6, 20, 0.4), n(1, 64, 0.6, 3)]) {
+    assert.deepEqual(leadLine([tune[0], tune[1], e, tune[3]], beats).map((x) => [x.tick, x.midi]), [[0, 67], [4, 66], [16, 67]]);
+  }
+});

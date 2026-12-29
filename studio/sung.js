@@ -9,7 +9,8 @@ import { simplify, inMaqam, polish, rhythms, structure } from './structure.js';
 /** The highest voice of polyphonic notes [{start, duration, midi, amplitude}] (s):
  * overtones (an octave or more over a note sounding with it) and stray blips
  * far above the line go; then at each moment the highest note sounds. [struck]
- * tells of a note whether it was struck anew, or, over a lower one, by itself. */
+ * tells of a note whether it was struck anew, or, over or under another one, by
+ * itself: struck under one that only rings on, it takes the line over. */
 export function skyline(notes, { step = 0.02, minAmp = 0.3, merge = 0.06, struck = null } = {}) {
   const ok = notes.filter((n) => (n.amplitude ?? 1) >= minAmp);
   const overtone = (n) => ok.some((m) => m !== n && (n.midi - m.midi) % 12 === 0 && n.midi - m.midi >= 12 && !struck?.(n, m)
@@ -20,11 +21,13 @@ export function skyline(notes, { step = 0.02, minAmp = 0.3, merge = 0.06, struck
   const centre = pitches[Math.floor(pitches.length / 2)] ?? 60;
   const voice = kept.filter((n) => n.midi <= centre + 12);
   if (!voice.length) return [];
+  const near = 0.1, onTop = struck ? voice.filter((n) => !voice.some((m) => m.midi > n.midi && Math.abs(m.start - n.start) < near)) : [];
+  const ends = new Map(voice.map((n) => [n, Math.min(n.start + n.duration, ...onTop.filter((m) => m.midi < n.midi && m.start >= n.start + near && struck(m, n)).map((m) => m.start))]));
   const first = Math.min(...voice.map((n) => n.start)), end = Math.max(...voice.map((n) => n.start + n.duration));
   const out = [];
   for (let k = 0, t = first; t < end; k++, t = first + k * step) {
     let best = null;
-    for (const n of voice) if (n.start <= t && t < n.start + n.duration && (!best || n.midi > best.midi)) best = n;
+    for (const n of voice) if (n.start <= t && t < ends.get(n) && (!best || n.midi > best.midi)) best = n;
     if (!best) continue;
     const last = out[out.length - 1];
     if (last && last.midi === best.midi && (last.of === best || !struck?.(best)) && t - (last.start + last.duration) <= merge) last.duration = t + step - last.start;
