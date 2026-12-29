@@ -142,7 +142,26 @@ export function withoutGhosts(notes) {
     const last = kept.findLast((o) => o.midi === n.midi);
     if (last && n.start < last.start + last.duration + 0.3) last.duration = Math.max(last.duration, n.start + n.duration - last.start);
   }
-  return kept;
+  return heardOnce(kept);
+}
+
+/**
+ * [notes] with each stroke once: a pitch heard twice within [apart] (s), the
+ * finger set on the string and then its pluck, is one note, where it rises
+ * more. More than two so close (within [series]) are a tremolo and stay.
+ */
+function heardOnce(notes, { apart = 0.12, series = 0.15 } = {}) {
+  const now = new Map(notes.map((n) => [n, n]));
+  for (const line of groupsOf(notes, 'midi')) {
+    const gap = (i) => (i > 0 && i < line.length ? line[i].start - line[i - 1].start : Infinity);
+    for (let i = 1; i < line.length; i++) {
+      if (!(gap(i) < apart && gap(i - 1) >= series && gap(i + 1) >= series)) continue;
+      const a = line[i - 1], b = line[i], [best, other] = a.rise > b.rise ? [a, b] : [b, a];
+      now.delete(other);
+      now.set(best, { ...best, amplitude: Math.max(a.amplitude, b.amplitude), duration: Math.max(a.start + a.duration, b.start + b.duration) - best.start });
+    }
+  }
+  return [...now.values()];
 }
 
 /**

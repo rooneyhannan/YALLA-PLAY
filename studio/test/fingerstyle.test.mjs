@@ -211,3 +211,13 @@ test('picking or chords goes by the strokes of a single string, and a chord stru
   assert.equal(chordsBetween(tune(0), beats), true);
   assert.equal(chordsBetween(tune(0.022), beats), true);
 });
+
+test('a string heard twice in one stroke is written once, a tremolo stays', () => {
+  const on = Array.from({ length: 9 }, (_, k) => ({ ...n(k * 0.5, 64 + (k % 3)), rise: 20 }));
+  const twice = [{ ...n(4.5, 71, 0.6), rise: 12 }, { ...n(4.59, 71, 0.7), rise: 25 }];
+  assert.deepEqual(withoutGhosts([...on, ...twice]).filter((x) => x.midi === 71).map((x) => x.start), [4.59]);
+  assert.equal(withoutGhosts([...on, twice[0], { ...twice[1], start: 4.7 }]).length, on.length + 2);
+  // The bass, then three times the same string.
+  const tremolo = Array.from({ length: 24 }, (_, k) => (k % 4 ? { ...n(k * 0.11, 76, 0.7, 0.1), rise: 20 } : { ...n(k * 0.11, 45 + (k % 3), 0.7, 0.4), rise: 20 }));
+  assert.equal(withoutGhosts(tremolo).length, tremolo.length);
+});
