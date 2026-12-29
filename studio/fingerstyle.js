@@ -112,7 +112,8 @@ export function pickedSingly(notes) {
  * it rang before); anything well below or
  * above it and clearly softer; a string still ringing; and overtones, mostly an octave too low, between a lower string and a
  * louder note above; and what shows in none of its own overtones (withOwn).
- * Strummed chords have such notes themselves and stay.
+ * What is loud and clearly struck stays, and so do strummed chords, which have
+ * such notes themselves.
  */
 export function withoutGhosts(notes) {
   if (!pickedSingly(notes)) return notes;
@@ -120,6 +121,8 @@ export function withoutGhosts(notes) {
     const near = notes.filter((o) => o !== n && Math.abs(o.start - n.start) < 0.1);
     // A full chord amid the picking.
     if (near.length >= 4) return false;
+    // Loud, and getting clearly louder: that is struck, whatever sounds along with it.
+    if (n.amplitude >= 0.6 && n.rise >= 15) return false;
     if (n.own && (n.own.rise < 0 || n.own.over < 0)) return true;
     if (near.some((o) => o.midi - n.midi === 12 && (n.amplitude < 0.75 * o.amplitude || n.rise < 0.7 * o.rise))) return true;
     const beside = notes.filter((o) => Math.abs(o.start - n.start) < 0.13);
