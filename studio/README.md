@@ -222,15 +222,17 @@ in plain letters (Arabic spelt in Latin ones), as the format has no Unicode.
   every place. `rhythms` does the same for rhythm alone: a rhythm (quarter, quarter, four
   eighths …) that comes again with other notes is written the same in each bar, each bar
   keeping its own notes. `structure.test.mjs`.
-- `bend.js`: bent strings. For each note heard outside a chord, `pitchTrack` follows the
+- `bend.js`: bent strings. For each note heard outside a chord, or an octave and more above
+  what is struck with it (a tune over its bass), `pitchTrack` follows the
   pitch every 10 ms over its overtones; `glides` keeps what passes everything between two
   pitches (a hammer-on, a slide over the frets or the next note jumps). `findBends` needs the
   sound, `withBends` gives the bent note at the pitch fretted with `b` (semitones) and `bend`
   (`up`, `release`, `down`), `bendsWritten` puts it on the written tab. Not for a guitar over
   a band, where voices glide too. Checked on GuitarSet's solos with 60 notes pulled up by
   computer: 36 of the 42 whose note was heard, all by the right distance, 3 false ones among
-  834 notes; 6 among 4300 notes of recordings without marked bends. Quick bends heard only where they
-  arrive are missed. In the editor <kbd>B</kbd> or **Bending** sets one by hand.
+  834 notes; 6 among 5200 notes of recordings without marked bends. The first real ones, six of a
+  reel with a second guitar, are all found: `bendsHeard` searches among the guitar network's notes too,
+  which hears a quick bend's first pitch. Over a band most are still missed. In the editor <kbd>B</kbd> or **Bending** sets one by hand.
 - `gpread.js`: the `.gp` reader (ZIP, a small XML reader, the score, one track as a song).
 - `guitarpro.js`: the `.gp5` writer, byte for byte as PyGuitarPro writes version 5.10
   (`test/*.gp5` are its reference files).
