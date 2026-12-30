@@ -290,14 +290,17 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
         const [heard, ear] = await withEar(decoded, () => recognize(samples, 0, decoded.duration, null, { slow: 2 }));
         detected = withoutEchoes(withRises(heard, samples, RATE));
         state.hearing = { notes: detected, ear };
-        detected = bent(fromEar(ear, () => pluckedLine(detected), samples) ?? detected, samples);
+        const guitar = fromEar(ear, () => pluckedLine(detected), samples);
+        asHeard = !!guitar;
+        detected = bent(guitar ?? detected, samples);
       }
     }
     diagnose(false, `${detected.length} Töne gehört`);
     state.detected = detected;
+    state.quick = asHeard && !exact; // by the guitar network, hammer-ons and all
     // The tune over a backing is a melody read on the grid, as a whole song's.
     state.arrange = { mode: mode === 'lead' ? 'song' : mode, simplify: 0, transpose: 0 };
-    const melody = pickMelody(detected, state.arrange.mode);
+    const melody = pickMelody(detected, state.arrange.mode, { quick: state.quick });
     if (!melody.length) throw new Error('In der Aufnahme wurden keine Gitarrennoten gefunden.');
     tempo ??= detectTempo(melody, { ticksPerBeat: 4 });
     state.meta = { id: meta?.id || slug(title), title, artist: meta?.artist ?? '', bpm: tempo.bpm, ticksPerBeat: 4, beatsPerBar };
@@ -357,7 +360,13 @@ function chart({ refit = false } = {}) {
     if (song?.asHeard) ({ grid, ticksPerBeat } = finestGrid(state.detected, beats, options));
     else grid = fingerstyle(state.detected, beats, options);
     notes = gripChart(grid, state.arrange);
-  } else notes = chartNotes(state.detected, { bpm, offset: state.offset, ticksPerBeat, ...state.arrange, melody: song?.melody });
+  } else {
+    const written = (ticksPerBeat, quick) => chartNotes(state.detected, { bpm, offset: state.offset, ticksPerBeat, quick, ...state.arrange, melody: song?.melody });
+    const quick = !!state.quick && state.arrange.mode === 'single';
+    if (quick) [notes, ticksPerBeat] = [written(8, true), 8];
+    // Nothing quicker than sixteenths: written on them.
+    if (!quick || notes.every((n) => n.t % 2 === 0)) [notes, ticksPerBeat] = [written(4, quick), 4];
+  }
   regrid(ticksPerBeat);
   // When a tick sounds: on the recording's own beats where they are known.
   let secondsAt = (t) => state.offset + (t * 60) / bpm / ticksPerBeat;
@@ -1403,7 +1412,7 @@ function rearrange() {
     if (next.mode !== before.mode && !state.song) {
       // Another melody may sit on another grid (a whole song's grid comes
       // from its beat, whatever the melody).
-      const tempo = detectTempo(pickMelody(state.detected, next.mode), { ticksPerBeat: state.meta.ticksPerBeat });
+      const tempo = detectTempo(pickMelody(state.detected, next.mode, { quick: state.quick }), { ticksPerBeat: 4 });
       if (tempo.bpm !== state.meta.bpm) tempoText = ` · Tempo ${tempo.bpm} BPM`;
       state.meta.bpm = tempo.bpm;
       state.offset = tempo.offset;

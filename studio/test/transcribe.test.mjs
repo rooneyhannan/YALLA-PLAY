@@ -518,3 +518,15 @@ test('over a backing a quick tune keeps its sixteenths, its octaves over the bas
   const backing = Array.from({ length: 32 }, (_, k) => n(k * 0.15, 0.15, 45 + 12 * (k % 2), 0.7, 5));
   assert.deepEqual(leadLine([...tune, ...backing], beats, { solo: true }).map((x) => [x.tick, x.midi]), tune.map((x, k) => [k, x.midi]));
 });
+
+test('two notes sharing a sixteenth stand a finer step apart where they were heard well', () => {
+  // 120 BPM: a sixteenth is 125 ms, the hammer-on takes 60.
+  const at = (start, midi) => ({ start, duration: 0.1, midi, amplitude: 0.8 });
+  const heard = [at(0, 60), at(0.25, 64), at(0.31, 65), at(0.375, 64), at(0.5, 60)];
+  const grid = { bpm: 120, offset: 0 };
+  assert.deepEqual(quantize(heard, { ...grid, ticksPerBeat: 8, quick: true }).map((n) => [n.tick, n.midi]), [[0, 60], [4, 64], [5, 65], [6, 64], [8, 60]]);
+  // Heard less surely, one note a step as before.
+  assert.deepEqual(quantize(heard, grid).map((n) => n.tick), [0, 2, 3, 4]);
+  // A grace note just before the beat stands ahead of it.
+  assert.deepEqual(quantize([at(0, 60), at(0.46, 62), at(0.51, 64)], { ...grid, ticksPerBeat: 8, quick: true }).map((n) => n.tick), [0, 7, 8]);
+});

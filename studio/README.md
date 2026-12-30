@@ -116,7 +116,8 @@ the bass and chords (notes a fifth or more under where the upper fifth of the no
 and puts its onsets on the nearest eighth of the beats, on sixteenths where the tune mostly runs that quick or two would share an eighth. A note struck clearly over its octave in the bass stays, and one struck again is two.
 Fingerstyle is written on sixteenths; where the guitar network hears hammer-ons and pull-offs quicker than that
 (`finestGrid`), the song counts eight steps a beat (`ticksPerBeat` 8). Those quick notes, a step away from one that
-counts, are believed from .45 on (`betterNotes`). On „Snow (Hey Oh)“: 98.6 instead of 97.5, all on the right string.
+counts, are believed from .45 on (`betterNotes`). A melody (`single`) is written the same way (`quantize` with
+`quick`), and notes 45 ms apart are two there, not one: the „Türkischer Marsch“ reel 96.9 → 98.3. On „Snow (Hey Oh)“: 98.6 instead of 97.5, all on the right string.
 On the reel DeepFret was compared with, it finds 87 % of DeepFret's notes in order (the earlier `single` found 70 %). Instagram often refuses servers (a login asked, or HTTP 429 „Too Many Requests“): then
 the helper says so, and *📁 Stattdessen Video-/Audiodatei öffnen* reads the reel saved or screen-recorded on
 the phone with the mode chosen. With a cookies file of an Instagram account (Netscape format) as a Render
