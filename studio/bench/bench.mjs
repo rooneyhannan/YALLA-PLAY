@@ -10,7 +10,7 @@
 // this repository: the recordings belong to others.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { agreeing, midiOf, noteName, pickMelody, pluckedLine, withoutEchoes } from '../transcribe.js';
+import { agreeing, midiOf, noteName, pickMelody, pluckedLine, withoutEchoes, detectTempo, quantize } from '../transcribe.js';
 import { leadLine } from '../sung.js';
 import { fingerstyle, finestGrid, gripTab, struckNotes } from '../fingerstyle.js';
 import { betterNotes } from '../ear.js';
@@ -29,7 +29,11 @@ export function written(piece, mode) {
   if (piece.bends) heard = withBends(heard, piece.bends);
   const bends = heard.filter((n) => n.b);
   const bent = (line) => line.map((n) => ({ ...n, b: bends.find((x) => x.midi === n.midi && Math.abs(x.start - n.start) < 0.2)?.b ?? 0 }));
-  if (mode === 'single') return bent(pickMelody(better ? heard : withoutEchoes(heard)));
+  if (mode === 'single') {
+    // What the grid of the editor leaves of the line, at the times it was heard.
+    const quick = !!better, line = pickMelody(better ? heard : withoutEchoes(heard), 'single', { quick });
+    return bent(quantize(line, { ...detectTempo(line), ticksPerBeat: quick ? 8 : 4, quick }));
+  }
   const { beats, beatsPerBar } = piece;
   const origin = Math.max(0, beats.findIndex((b) => b >= piece.first - 0.05)) - beatsPerBar;
   const beat = beats[1] - beats[0];

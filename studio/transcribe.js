@@ -436,17 +436,24 @@ export function detectTempo(melody, { ticksPerBeat = 4 } = {}) {
 
 /**
  * Puts the melody on the tick grid: {tick, length} per note, lengths
- * reaching the next note unless it starts much later.
+ * reaching the next note unless it starts much later. [quick]: on sixteenths
+ * all the same, but two notes sharing one stand a finer step apart.
  */
-export function quantize(melody, { bpm, offset, ticksPerBeat = 4 }) {
-  const tick = 60 / bpm / ticksPerBeat;
+export function quantize(melody, { bpm, offset, ticksPerBeat = 4, quick = false }) {
+  const tick = 60 / bpm / ticksPerBeat, step = quick ? ticksPerBeat / 4 : 1;
   const out = [];
   for (const n of melody) {
     // Attacks are heard a little late rather than early: round towards the
     // earlier step a bit more readily.
-    const t = Math.max(0, Math.round((n.start - offset) / tick - 0.12));
-    const note = { tick: t, midi: n.midi, length: Math.max(1, Math.round(n.duration / tick)), amplitude: n.amplitude, duration: n.duration };
+    let t = Math.max(0, Math.round((n.start - offset) / tick / step - 0.12) * step);
     const last = out[out.length - 1];
+    // The one nearer to it stands on the sixteenth, the other a step before or after.
+    if (step > 1 && last && last.midi !== n.midi && last.tick >= t && last.tick < t + step) {
+      const off = (m) => Math.abs(m.start - offset - t * tick);
+      if (off(n) < off(last) && t > 0 && last.tick === t && (out[out.length - 2]?.tick ?? -1) < t - 1) last.tick = t - 1;
+      else t = last.tick + 1;
+    }
+    const note = { tick: t, start: n.start, midi: n.midi, length: Math.max(1, Math.round(n.duration / tick)), amplitude: n.amplitude, duration: n.duration };
     // One note per step: a grace note just before the note it leads to
     // gives way to it.
     if (last && last.tick === t) {
@@ -668,13 +675,13 @@ export function fingerTab(notes) {
 /**
  * The melody by recognition mode: 'single' for one voice alone (a guitar
  * playing the tune), 'song' for a tune within accompaniment, 'all' keeps
- * every note.
+ * every note. [quick]: heard so well that notes 45 ms apart are two, not one.
  */
-export function pickMelody(detected, mode = 'single') {
+export function pickMelody(detected, mode = 'single', { quick = false } = {}) {
   if (mode === 'song') return melodyTrack(detected);
   if (mode === 'all') return [...detected].sort((a, b) => a.start - b.start);
   // A path through the strokes; quiet recordings, too faint for it, the older way.
-  const line = pluckedLine(mergeGlitches(withoutNoise(detected)));
+  const line = pluckedLine(mergeGlitches(withoutNoise(detected)), quick ? { together: 0.045 } : {});
   // The same note again without a pluck to be heard is the string ringing on,
   // where the notes around it have one (five of the six nearest). In dense
   // music no pluck stands out: there it says nothing.
@@ -754,9 +761,9 @@ export function transpose(grid, semitones = 0) {
  * mode as in pickMelody, simplify level 0–2, transpose in semitones;
  * [melody], a melody already read on the grid, is taken for mode 'song'.
  */
-export function chartNotes(detected, { bpm, offset, ticksPerBeat = 4, mode = 'single', simplify: level = 0, transpose: shift = 0, melody: read = null }) {
+export function chartNotes(detected, { bpm, offset, ticksPerBeat = 4, mode = 'single', simplify: level = 0, transpose: shift = 0, melody: read = null, quick = false }) {
   // A melody read already on the grid (melody.js) stands for 'song'.
-  const gridded = read && mode === 'song' ? read.map((n) => ({ ...n })) : quantize(pickMelody(detected, mode), { bpm, offset, ticksPerBeat });
+  const gridded = read && mode === 'song' ? read.map((n) => ({ ...n })) : quantize(pickMelody(detected, mode, { quick }), { bpm, offset, ticksPerBeat, quick });
   const grid = transpose(simplify(gridded, level, { ticksPerBeat }), shift);
   if (!grid.length) return [];
   const tab = fingerTab(assignTab(grid.map((n) => n.midi)));
