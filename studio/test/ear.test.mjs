@@ -79,6 +79,11 @@ test('the guitar network is taken where it confirms the other hearing, not over 
   // Half sure: what both heard counts, what only the network heard does not.
   assert.deepEqual(betterNotes(old, [...line(36), ...line(4, 36, 0.35), ...line(8, 40, 0.6)]).length, 40);
   assert.equal(betterNotes(old, [...old, { start: 3, midi: 30, amplitude: 1 }]).length, 40, 'lower than a guitar');
+  // Unless it is a hammer-on: quick, and a step away from a note that counts.
+  const at = old[20];
+  const late = (by, step) => ({ start: at.start + by, midi: at.midi + step, amplitude: 0.6 });
+  assert.equal(betterNotes(old, [...old, late(0.06, 2)]).length, 41);
+  assert.equal(betterNotes(old, [...old, late(0.06, 5)]).length, 40);
 });
 
 test('a graphics card is trusted only when it hears the trial right', () => {

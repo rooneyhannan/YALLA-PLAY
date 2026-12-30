@@ -126,9 +126,11 @@ export function earNotes({ onset, offset, frame, frames }, { least = 0.1, ends =
 /**
  * How sure a stroke must be to count, measured on tabs of real players (see
  * bench/): [sure] by itself; less when the other hearing has it too, more when
- * only the guitar network does, for most of those are not in the tabs.
+ * only the guitar network does, for most of those are not in the tabs. Hammered
+ * on or pulled off, a note is [quick]: Basic Pitch misses it, so the guitar
+ * network is believed sooner, next to a note a step away that counts.
  */
-const SURE = { sure: 0.45, both: 0.3, alone: 0.7 };
+const SURE = { sure: 0.45, both: 0.3, alone: 0.7, quick: 0.45 };
 
 /**
  * The guitar network's [ear] notes to write in place of the [old] ones the
@@ -143,5 +145,11 @@ export function betterNotes(old, ear, { unconfirmed = 0.2, more = 0.4, within = 
   const has = (list, n) => list.some((m) => m.midi === n.midi && Math.abs(m.start - n.start) < within);
   const share = (of, by) => of.filter((n) => !has(by, n)).length / (of.length || 1);
   if (!sure.length || share(old, sure) >= unconfirmed || share(sure, old) >= more) return null;
-  return playable.filter((n) => n.amplitude >= (has(old, n) ? SURE.both : SURE.alone));
+  const taken = new Set(playable.filter((n) => n.amplitude >= (has(old, n) ? SURE.both : SURE.alone)));
+  const quick = (n) => [...taken].some((m) => {
+    const apart = Math.abs(m.start - n.start), step = Math.abs(m.midi - n.midi);
+    return step > 0 && step <= 2 && apart > 0.025 && apart < 0.12;
+  });
+  const slurred = playable.filter((n) => !taken.has(n) && n.amplitude >= SURE.quick && quick(n));
+  return playable.filter((n) => taken.has(n) || slurred.includes(n));
 }

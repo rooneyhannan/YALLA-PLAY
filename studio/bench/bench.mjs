@@ -12,7 +12,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { agreeing, midiOf, noteName, pickMelody, pluckedLine, withoutEchoes } from '../transcribe.js';
 import { leadLine } from '../sung.js';
-import { fingerstyle, gripTab, struckNotes } from '../fingerstyle.js';
+import { fingerstyle, finestGrid, gripTab, struckNotes } from '../fingerstyle.js';
 import { betterNotes } from '../ear.js';
 import { withBends } from '../bend.js';
 
@@ -36,7 +36,9 @@ export function written(piece, mode) {
   const at = (p) => (p < 0 ? beats[0] + p * beat : p >= beats.length - 1 ? beats.at(-1) + (p - beats.length + 1) * beat
     : beats[Math.floor(p)] + (p % 1) * (beats[Math.floor(p) + 1] - beats[Math.floor(p)]));
   if (mode === 'fingerstyle') {
-    return bent(gripTab(fingerstyle(heard, beats, { origin, faint, clean: !better })).map((n) => ({ start: at(origin + n.t / 4), midi: midiOf(n.s, n.f), string: n.s })));
+    const { grid, ticksPerBeat } = better ? finestGrid(heard, beats, { origin, clean: false })
+      : { grid: fingerstyle(heard, beats, { origin, faint }), ticksPerBeat: 4 };
+    return bent(gripTab(grid).map((n) => ({ start: at(origin + n.t / ticksPerBeat), midi: midiOf(n.s, n.f), string: n.s })));
   }
   return bent(leadLine(withoutEchoes(heard), beats, { origin, solo: true }).map((n) => ({ start: at(origin + n.tick / 4), midi: n.midi })));
 }

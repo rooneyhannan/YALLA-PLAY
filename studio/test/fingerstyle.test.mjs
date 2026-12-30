@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chordsBetween, fingerstyle, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, pickedOver, severalAtOnce, pickedSingly, strokes, thinned, withFaint, withoutGhosts } from '../fingerstyle.js';
+import { chordsBetween, fingerstyle, finestGrid, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, pickedOver, severalAtOnce, pickedSingly, strokes, thinned, withFaint, withoutGhosts } from '../fingerstyle.js';
 import { gp5 } from '../guitarpro.js';
 import { fromJson, midiOf, pluckedLine, toJson, withoutEchoes, withRises } from '../transcribe.js';
 
@@ -220,4 +220,16 @@ test('a string heard twice in one stroke is written once, a tremolo stays', () =
   // The bass, then three times the same string.
   const tremolo = Array.from({ length: 24 }, (_, k) => (k % 4 ? { ...n(k * 0.11, 76, 0.7, 0.1), rise: 20 } : { ...n(k * 0.11, 45 + (k % 3), 0.7, 0.4), rise: 20 }));
   assert.equal(withoutGhosts(tremolo).length, tremolo.length);
+});
+
+test('a hammer-on quicker than sixteenths gets steps of its own', () => {
+  // Snow: eighth, eighth, then on, hammered and pulled off within one.
+  const slow = [n(0, 51), n(0.125, 54), n(0.25, 51), n(0.375, 54), n(0.5, 51), n(0.625, 54)];
+  const options = { clean: false };
+  assert.equal(finestGrid(slow, beats, options).ticksPerBeat, 4);
+  const { grid, ticksPerBeat } = finestGrid([...slow, n(0.415, 56), n(1, 47)], beats, options);
+  assert.equal(ticksPerBeat, 8);
+  assert.deepEqual(grid.map((x) => [x.tick, x.midi]), [[0, 51], [2, 54], [4, 51], [6, 54], [7, 56], [8, 51], [10, 54], [16, 47]]);
+  // A chord swept slowly is no hammer-on.
+  assert.equal(finestGrid([n(0, 40), n(0.02, 47), n(0.04, 52), n(0.06, 56)], beats, options).ticksPerBeat, 4);
 });
