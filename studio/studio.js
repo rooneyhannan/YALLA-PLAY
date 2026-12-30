@@ -12,7 +12,7 @@ import { chordsBetween, fingerstyle, gripChart, gripFingers, gripTab, loudnessOf
 import { leadLine, writeSung } from './sung.js';
 import { withOwn, withStrings } from './timbre.js';
 import { betterNotes, EAR } from './ear.js';
-import { bendable, bendCurve, bendsWritten, bendText, findBends, withBends } from './bend.js';
+import { bendable, bendCurve, bendsWritten, bendText, bendsHeard, withBends } from './bend.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
 
@@ -1009,7 +1009,8 @@ function fromEar(ear, old, samples) {
 
 /** [notes] with the strings bent among them (bend.js); the notes heard faintly on the way there go too. */
 function bent(notes, samples) {
-  const bends = findBends(notes, samples, RATE);
+  const ear = state.hearing?.ear?.filter((n) => n.amplitude >= 0.45);
+  const bends = bendsHeard(notes, ear && withAttacks(ear, onsetEnergy(samples, RATE)), samples, RATE);
   if (state.hearing) state.hearing.bends = bends; // for the bench
   if (!bends.length) return notes;
   diagnose(false, `${bends.length} Bending${bends.length > 1 ? 's' : ''} erkannt`);

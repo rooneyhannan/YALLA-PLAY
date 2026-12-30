@@ -104,14 +104,14 @@ export function glides(track, { least = 0.75, hold = 3, slow = 6 } = {}) {
  * [{start, heard (its midi), midi (the pitch fretted), b (the semitones it is
  * pulled up), bend (one of [BENDS]), end}].
  */
-export function findBends(notes, samples, rate, { lowest = 50 } = {}) {
+export function findBends(notes, samples, rate, { lowest = 50, below = 12 } = {}) {
   const fft = makeFft(SIZE), sorted = [...notes].sort((a, b) => a.start - b.start), out = [];
   let busy = -Infinity;
   const struck = (m) => m.attack >= PLUCK_DB;
   sorted.forEach((n, i) => {
     if (n.midi < lowest || (n.start < busy && !struck(n))) return;
-    // In a chord nobody bends, and what rings with it hides the pitch.
-    if (sorted.some((m) => m !== n && Math.abs(m.start - n.start) < 0.04 && Math.abs(m.midi - n.midi) > 3)) return;
+    // In a chord nobody bends, and what rings with it hides the pitch; the tune over a bass may.
+    if (sorted.some((m) => m !== n && Math.abs(m.start - n.start) < 0.04 && Math.abs(m.midi - n.midi) > 3 && n.midi - m.midi < below)) return;
     const next = sorted.slice(i + 1).find((m) => m.start > n.start + 0.05 && (struck(m) || m.midi === n.midi || Math.abs(m.midi - n.midi) > 3));
     const end = Math.min(next?.start ?? Infinity, n.start + Math.max(n.duration, 0.25) + 0.4, samples.length / rate);
     if (end - n.start < 0.12) return;
@@ -129,6 +129,16 @@ export function findBends(notes, samples, rate, { lowest = 50 } = {}) {
 }
 
 /**
+ * As [findBends], heard by two ears: what the guitar network's notes [ear] show
+ * counts for the [notes] written too, for it hears a quick bend's first pitch.
+ */
+export function bendsHeard(notes, ear, samples, rate, options) {
+  const own = findBends(notes, samples, rate, options);
+  const more = findBends(ear ?? [], samples, rate, options).filter((x) => notes.some((n) => n.midi === x.heard && Math.abs(n.start - x.start) < 0.05));
+  return [...more, ...own.filter((x) => !more.some((y) => x.start < y.end && y.start < x.end))].sort((a, b) => a.start - b.start);
+}
+
+/**
  * [notes] with the [bends] found among them: the bent note at the pitch
  * fretted, with {b, bend}. What was heard as notes of their own on the way up
  * or back belongs to it, unless struck anew. Its sound no longer says its string.
@@ -136,7 +146,7 @@ export function findBends(notes, samples, rate, { lowest = 50 } = {}) {
 export function withBends(notes, bends) {
   const gone = new Set(), bent = new Map();
   for (const x of bends) {
-    const n = notes.find((m) => m.midi === x.heard && Math.abs(m.start - x.start) < 0.03);
+    const n = notes.find((m) => m.midi === x.heard && Math.abs(m.start - x.start) < 0.05);
     if (!n) continue;
     let until = n.start + n.duration;
     for (const m of notes) {

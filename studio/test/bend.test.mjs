@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bendable, bendCurve, bendOf, bendsWritten, bendText, findBends, withBends } from '../bend.js';
+import { bendable, bendCurve, bendOf, bendsWritten, bendText, bendsHeard, findBends, withBends } from '../bend.js';
 import { compareBends, written } from '../bench/bench.mjs';
 import { fromJson, hz, toJson } from '../transcribe.js';
 import { gp5 } from '../guitarpro.js';
@@ -39,6 +39,21 @@ test('pulled up and back, and struck pulled and let down', () => {
   assert.deepEqual(found([note(0.2, 64, 1)], back), [[64, 2, 'release']]);
   const down = play([{ start: 0.2, midi: 64, seconds: 1, pull: (t) => 2 * (1 - slide(t, 0.2, 0.4)) }], 1.4);
   assert.deepEqual(found([note(0.2, 66, 1)], down), [[64, 2, 'down']]);
+});
+
+test('a tune is bent over a bass, a chord is not', () => {
+  const tune = { start: 0.2, midi: 74, seconds: 0.8, pull: (t) => 2 * slide(t, 0.06, 0.16) };
+  const over = (midi) => found([note(0.2, 74, 0.8), note(0.2, midi, 0.8)], play([tune, { start: 0.2, midi, seconds: 0.8 }], 1.2));
+  assert.deepEqual(over(45), [[74, 2, 'up']]);
+  assert.deepEqual(over(67), []);
+});
+
+test('a bend only the guitar network hears belongs to the note written', () => {
+  const sound = play([{ start: 0.2, midi: 64, seconds: 0.8, pull: (t) => 2 * slide(t, 0.1, 0.25) }], 1.2);
+  // The next note written comes before the pull is over.
+  const ear = [note(0.21, 64, 0.8)], bends = bendsHeard([note(0.2, 64, 0.1), note(0.3, 64, 0.5)], ear, sound, RATE);
+  assert.deepEqual(bends.map((x) => [x.midi, x.b, x.bend]), [[64, 2, 'up']]);
+  assert.deepEqual(bendsHeard([note(0.6, 60, 0.2)], ear, sound, RATE), []);
 });
 
 test('a hammer-on, a slide over the frets, a vibrato and a still note are none', () => {
