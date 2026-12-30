@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { betterNotes, EAR, earNotes, listen, passesTrial, samplesOf, spectra, TRIAL, trialSound } from '../ear.js';
+import { betterNotes, mendedNotes, EAR, earNotes, listen, passesTrial, samplesOf, spectra, TRIAL, trialSound } from '../ear.js';
 
 const { pitches, lowest, hop, size, rate } = EAR;
 
@@ -100,4 +100,23 @@ test('the network is there, as large as the worker says', () => {
     const { length } = readFileSync(new URL(`../models/guitar/${name}.onnx`, import.meta.url));
     assert.match(worker, new RegExp(`${name}: ${length}\\b`));
   }
+});
+
+test('strummed chords keep the old notes, put right by the network', () => {
+  const chord = (start, amplitude = 0.7) => [40, 47, 52, 55].map((midi) => ({ start, duration: 0.3, midi, amplitude, rise: 20 }));
+  const old = [0, 0.5, 1].flatMap((t) => chord(t));
+  const quiet = { start: 0.5, duration: 0.3, midi: 62, amplitude: 0.4 };
+  const faint = { ...quiet, amplitude: 0.35 };
+  const pitches = (notes) => notes?.filter((n) => n.start === 0.5).map((n) => n.midi).sort((a, b) => a - b);
+  // Quiet and unheard by the network it goes; heard by both it stays.
+  assert.deepEqual(pitches(mendedNotes([...old, quiet], old)), [40, 47, 52, 55]);
+  assert.deepEqual(pitches(mendedNotes([...old, quiet], [...old, faint])), [40, 47, 52, 55, 62]);
+  // Loud it stays, whether the network hears it or not.
+  assert.equal(mendedNotes(old, old.slice(0, 6)).length, 12);
+  // Sure and getting louder, the network's own note comes in; ringing on it does not.
+  assert.deepEqual(pitches(mendedNotes(old, [...old, { ...quiet, amplitude: 0.8, rise: 12 }])), [40, 47, 52, 55, 62]);
+  assert.deepEqual(pitches(mendedNotes(old, [...old, { ...quiet, amplitude: 0.8, rise: 1 }])), [40, 47, 52, 55]);
+  // A band is heard as many more notes, and nothing is mended.
+  assert.equal(mendedNotes(old, [...old, ...[0.2, 0.7, 1.2].flatMap((t) => chord(t))]), null);
+  assert.equal(mendedNotes(old, []), null);
 });
