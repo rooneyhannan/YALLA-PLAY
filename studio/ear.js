@@ -132,6 +132,11 @@ export function earNotes({ onset, offset, frame, frames }, { least = 0.1, ends =
  */
 const SURE = { sure: 0.45, both: 0.3, alone: 0.7, quick: 0.45 };
 
+/** Whether [list] has the pitch of [n] struck when it is; the share of the notes [of] one list that are not in the other. */
+const has = (list, n, within = 0.09) => list.some((m) => m.midi === n.midi && Math.abs(m.start - n.start) < within);
+const share = (of, by) => of.filter((n) => !has(by, n)).length / (of.length || 1);
+const playableOf = (ear) => (ear ?? []).filter((n) => n.midi >= 40 && n.midi <= 88);
+
 /**
  * The guitar network's [ear] notes to write in place of the [old] ones the
  * Studio reads out of Basic Pitch's, or null where the old ones are better.
@@ -140,10 +145,8 @@ const SURE = { sure: 0.45, both: 0.3, alone: 0.7, quick: 0.45 };
  * the old notes stay [unconfirmed]; where a band plays along it hears the band
  * too, and has many [more].
  */
-export function betterNotes(old, ear, { unconfirmed = 0.2, more = 0.4, within = 0.09 } = {}) {
-  const playable = (ear ?? []).filter((n) => n.midi >= 40 && n.midi <= 88), sure = playable.filter((n) => n.amplitude >= SURE.sure);
-  const has = (list, n) => list.some((m) => m.midi === n.midi && Math.abs(m.start - n.start) < within);
-  const share = (of, by) => of.filter((n) => !has(by, n)).length / (of.length || 1);
+export function betterNotes(old, ear, { unconfirmed = 0.2, more = 0.4 } = {}) {
+  const playable = playableOf(ear), sure = playable.filter((n) => n.amplitude >= SURE.sure);
   if (!sure.length || share(old, sure) >= unconfirmed || share(sure, old) >= more) return null;
   const taken = new Set(playable.filter((n) => n.amplitude >= (has(old, n) ? SURE.both : SURE.alone)));
   const quick = (n) => [...taken].some((m) => {
@@ -152,4 +155,18 @@ export function betterNotes(old, ear, { unconfirmed = 0.2, more = 0.4, within = 
   });
   const slurred = playable.filter((n) => !taken.has(n) && n.amplitude >= SURE.quick && quick(n));
   return playable.filter((n) => taken.has(n) || slurred.includes(n));
+}
+
+/**
+ * The [old] notes of strummed chords, where the guitar network misses too many
+ * to be taken itself, put right by its [ear] notes: a quiet one it does not
+ * hear at all goes, one it is sure of and that gets louder comes in. Null where
+ * it hears many [more], a band.
+ */
+export function mendedNotes(old, ear, { more = 0.4, quiet = 0.5, rise = 6 } = {}) {
+  const playable = playableOf(ear), sure = playable.filter((n) => n.amplitude >= SURE.sure);
+  if (!sure.length || share(sure, old) >= more) return null;
+  const heard = playable.filter((n) => n.amplitude >= SURE.both);
+  return [...old.filter((n) => n.amplitude >= quiet || has(heard, n)),
+    ...playable.filter((n) => n.amplitude >= SURE.alone && (n.rise ?? 0) >= rise && !has(old, n))].sort((a, b) => a.start - b.start);
 }

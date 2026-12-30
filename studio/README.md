@@ -114,6 +114,9 @@ second time as *Solo oder Riff über einer Band*, reads a tune with or without a
 bars come from the whole recording (as for a song), then `leadLine` (`sung.js`) takes the highest line above
 the bass and chords (notes a fifth or more under where the upper fifth of the notes lies go, then a skyline)
 and puts its onsets on the nearest eighth of the beats, on sixteenths where the tune mostly runs that quick or two would share an eighth. A note struck clearly over its octave in the bass stays, and one struck again is two.
+Where chords are strummed, the guitar network misses too many notes to be taken itself. There `mendedNotes` (`ear.js`)
+puts Basic Pitch's notes right: a quiet one the network does not hear goes, one it is sure of comes in. Settings chosen
+on four GuitarSet accompaniments, then measured on eight others: mean 78.6 → 80.0, right strings 93.5 → 97.5 %.
 Fingerstyle is written on sixteenths; where the guitar network hears hammer-ons and pull-offs quicker than that
 (`finestGrid`), the song counts eight steps a beat (`ticksPerBeat` 8). Those quick notes, a step away from one that
 counts, are believed from .45 on (`betterNotes`). A melody (`single`) is written the same way (`quantize` with

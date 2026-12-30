@@ -11,7 +11,7 @@ import { coarse, readMelody } from './melody.js';
 import { chordsBetween, fingerstyle, finestGrid, gripChart, gripFingers, gripTab, loudnessOf, pickedOver, severalAtOnce, struckNotes } from './fingerstyle.js';
 import { leadLine, writeSung } from './sung.js';
 import { withOwn, withStrings } from './timbre.js';
-import { betterNotes, EAR } from './ear.js';
+import { betterNotes, mendedNotes, EAR } from './ear.js';
 import { bendable, bendCurve, bendsWritten, bendText, bendsHeard, withBends } from './bend.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
@@ -156,7 +156,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     // instrument (a whole song is read part by part on the device).
     const exact = mode !== 'song' && !!transcriberUrl(location.search) && (precise ?? $('open-precise').checked);
     const title = meta?.title || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-    let detected, tempo, beatsPerBar = 4, part = '', asHeard = exact;
+    let detected, tempo, beatsPerBar = 4, part = '', asHeard = exact, mended = false;
     if (mode === 'lead' || mode === 'fingerstyle') {
       // A tune over a backing (a guitar reel): the beat from the whole
       // recording, then the highest line above the bass and chords, on it.
@@ -190,8 +190,17 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
         }
         if (mode === 'lead') detected = Object.assign(withoutEchoes(detected), { faint: detected.faint });
         state.hearing = { notes: detected, ear }; // both, for the bench
-        const guitar = fromEar(ear, () => (mode === 'fingerstyle' ? struckNotes(withSound(detected, samples), beats, withOwn(detected.faint, samples, RATE, detected)) : pluckedLine(dry)), samples);
+        const old = mode === 'fingerstyle' ? struckNotes(withSound(detected, samples), beats, withOwn(detected.faint, samples, RATE, detected)) : pluckedLine(dry);
+        const guitar = fromEar(ear, () => old, samples);
         if (guitar) [detected, asHeard] = [guitar, true];
+        else if (mode === 'fingerstyle' && ear) {
+          // Strummed chords: the old notes, put right by the network's.
+          const both = mendedNotes(old, withRises(withAttacks(ear, onsetEnergy(samples, RATE)), samples, RATE));
+          if (both) {
+            diagnose(false, `Akkorde aus beiden Gehören: ${both.length} Töne`);
+            [detected, mended] = [Object.assign(both, { faint: detected.faint }), true];
+          }
+        }
       }
       // By its sound, whether a note was played at all and on which string, where several strings are read or may be.
       if (mode === 'fingerstyle' || (kind === 'lead' && hasBacking(detected, pluckedLine(detected)))) {
@@ -210,7 +219,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
       const beat = (beats[beats.length - 1] - beats[down]) / (beats.length - 1 - down) || 60 / analysis.bpm;
       tempo = { bpm: Math.round(600 / beat) / 10, offset: beats[down] - (down - origin) * beat };
       diagnose(false, strings ? `Fingerstyle: ${beatsPerBar}/4, mehrere Saiten` : `Melodie über der Begleitung: ${melody.length} Noten`);
-      state.song = { analysis, choice: 'lead', file: file.name, grid: tempo, melody, raw: null, beats, origin, asHeard };
+      state.song = { analysis, choice: 'lead', file: file.name, grid: tempo, melody, raw: null, beats, origin, asHeard, mended };
     } else if (mode === 'song') {
       // A whole song: first its beat, bars, key and hook from the whole
       // recording, then the notes of the part chosen only.
@@ -354,7 +363,7 @@ function chart({ refit = false } = {}) {
     const beat = 60 / bpm, end = state.detected.reduce((m, n) => Math.max(m, n.start), 0);
     const own = song?.beats && !refit;
     const beats = own ? song.beats : Array.from({ length: Math.max(2, Math.ceil((end - state.offset) / beat) + 2) }, (_, k) => state.offset + k * beat);
-    const options = { origin: own ? song.origin : 0, clean: !song?.asHeard, faint: state.detected.faint };
+    const options = { origin: own ? song.origin : 0, clean: !song?.asHeard && !song?.mended, faint: state.detected.faint };
     let grid;
     // Only the guitar network hears hammer-ons well enough to write them finer.
     if (song?.asHeard) ({ grid, ticksPerBeat } = finestGrid(state.detected, beats, options));
