@@ -88,8 +88,19 @@ class SongChart {
       if (finger != null && (finger is! int || finger < 0 || finger > 4)) {
         throw FormatException('Note ${i + 1} has an invalid finger: $finger');
       }
+      final b = field<num>(raw, 'b', 0).toDouble();
+      final bend = Bend.values.asNameMap()[field<String>(raw, 'bend', 'up')];
+      if (bend == null ||
+          (b != 0 &&
+              (f == 0 || b < .5 || b > 4 || b * 2 != (b * 2).round()))) {
+        throw FormatException('Note ${i + 1} has an invalid bend: $raw');
+      }
       notes.add(
-        ChartNote(field<int>(raw, 't'), Note(s, f, d), finger: finger as int?),
+        ChartNote(
+          field<int>(raw, 't'),
+          Note(s, f, d, b: b, bend: bend),
+          finger: finger as int?,
+        ),
       );
     }
     if (notes.isEmpty) throw const FormatException('The song has no notes');

@@ -45,8 +45,11 @@ Each note:
 | `f` | Fret, 0 = open string, up to 24. |
 | `d` | Length in ticks, at least 1. |
 | `finger` | Optional: 1 index … 4 pinky, 0 open string. Left out, the app picks fingers by the one-finger-per-fret rule, every shift with the same finger (see `lib/features/game/data/fingering.dart`). |
+| `b` | Optional: the string is bent, by this many semitones: a multiple of 0.5 (a quarter tone) up to 4; 2 is a whole tone. Not on an open string. `f` stays the fret that is pressed. |
+| `bend` | Optional, with `b`: `up` (pulled up and held, the default), `release` (up and back down) or `down` (pulled before it is struck, then let down). |
 
 The pitch follows from string and fret; the microphone listens for that pitch.
+For a bent note the pitch it is pulled to counts as well.
 
 Each chord:
 

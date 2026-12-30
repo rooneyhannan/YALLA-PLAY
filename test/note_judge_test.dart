@@ -33,6 +33,26 @@ void main() {
     expect(noteFrequency(const Note(1, 12, 1)), closeTo(659.26, .1));
   });
 
+  test('a bent note counts at either end of the bend', () {
+    // G string, 7th fret (D4) pulled up a whole tone to E4.
+    const up = Note(3, 7, 4, b: 2);
+    expect(bentFrequency(up), closeTo(329.63, .1));
+    expect(struckFrequency(up), closeTo(293.66, .1));
+    expect(
+      struckFrequency(const Note(3, 7, 4, b: 2, bend: Bend.down)),
+      closeTo(329.63, .1),
+    );
+    expect(bentFrequency(const Note(3, 7, 4)), isNull);
+    NoteJudge judge() => NoteJudge(
+      starts: [6],
+      frequencies: [struckFrequency(up)],
+      bends: [bentFrequency(up)],
+    );
+    expect(judge().pluck(6, 293.66, ticksPerSecond: 6), 0);
+    expect(judge().pluck(6, 329.63, ticksPerSecond: 6), 0);
+    expect(judge().pluck(6, 349.23, ticksPerSecond: 6), isNull);
+  });
+
   test('pitch tolerance is ±40 cents, octave slips allowed', () {
     const a = 440.0;
     expect(pitchMatches(a * 1.02, a), isTrue); // +34 cents

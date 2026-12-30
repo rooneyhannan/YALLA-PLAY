@@ -302,9 +302,49 @@ class HighwayPainter extends CustomPainter {
     _pen(canvas, '${gameNote.note.f}', Offset(u0, y - .5 * scale),
         (gameNote.note.f < 10 ? 25 : 22)*scale,
         past && verdict == null ? const Color(0xFF918D7E) : const Color(0xFF202E25), cache: labels);
+    if (gameNote.note.b > 0) {
+      _bend(canvas, gameNote.note, Offset(u0 + radius, y), scale,
+          past && verdict == null ? const Color(0xFF918D7E) : const Color(0xFF9A3B1E));
+    }
     if (verdict == Verdict.perfect) {
       _check(canvas, Offset(u0+radius, y-6*scale), 4*scale);
     }
+  }
+
+  /// A bend as tabs show it: an arrow from the fret up to how far the
+  /// string is pulled, in whole tones; back down, or only down.
+  void _bend(Canvas canvas, Note note, Offset from, double scale, Color color) {
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8 * scale
+      ..strokeCap = StrokeCap.round
+      ..color = color;
+    final head = Paint()..color = color;
+    void arrow(Offset a, Offset b) {
+      final way = (b.dy - a.dy).sign * scale;
+      canvas.drawPath(
+        Path()
+          ..moveTo(a.dx, a.dy)
+          ..quadraticBezierTo(b.dx, a.dy, b.dx, b.dy - 3 * way),
+        line,
+      );
+      canvas.drawPath(
+        Path()
+          ..moveTo(b.dx, b.dy + 2 * way)
+          ..lineTo(b.dx - 3.5 * scale, b.dy - 4 * way)
+          ..lineTo(b.dx + 3.5 * scale, b.dy - 4 * way)
+          ..close(),
+        head,
+      );
+    }
+
+    final top = from + Offset(9, -19) * scale;
+    if (note.bend != Bend.down) arrow(from + Offset(0, -3) * scale, top);
+    if (note.bend != Bend.up) {
+      arrow(top, from + Offset(19, -3) * scale);
+    }
+    _pen(canvas, note.bendText, top + Offset(0, -8) * scale, 12 * scale, color,
+        family: 'IBM Plex Sans Arabic', cache: labels);
   }
 
   /// A check mark centered on [center], for a note played right.

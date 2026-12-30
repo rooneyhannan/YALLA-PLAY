@@ -1,6 +1,9 @@
+import 'demo_chart.dart';
 import 'start_song.dart';
 import 'dart:ui' as ui;
 import 'test_fonts.dart';
+import 'package:yalla_play/core/models/song.dart';
+import 'package:yalla_play/features/game/presentation/game_screen.dart';
 import 'package:yalla_play/features/game/presentation/hand_painter.dart';
 
 import 'package:flutter/material.dart';
@@ -131,6 +134,27 @@ void main() {
     }
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('Export bent notes', skip: !capture, (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: GameScreen(song: songs.first, chart: bendChart),
+      ),
+    );
+    await startSong(tester);
+    await tester.pump(const Duration(milliseconds: 3100));
+    await tester.pump(const Duration(milliseconds: 500));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('previews/bends.png'),
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final device in [
     ('mobile', const Size(390, 844)),
     ('desktop', const Size(1440, 900)),

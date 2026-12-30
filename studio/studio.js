@@ -12,6 +12,7 @@ import { chordsBetween, fingerstyle, gripChart, gripFingers, gripTab, loudnessOf
 import { leadLine, writeSung } from './sung.js';
 import { withOwn, withStrings } from './timbre.js';
 import { betterNotes, EAR } from './ear.js';
+import { bendable, bendCurve, bendsWritten, bendText, findBends, withBends } from './bend.js';
 import { gp5 } from './guitarpro.js';
 import { playable, readGp, songFromScore } from './gpread.js';
 
@@ -196,6 +197,8 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
       if (mode === 'fingerstyle' || (kind === 'lead' && hasBacking(detected, pluckedLine(detected)))) {
         detected = Object.assign(withSound(detected, samples), { faint: detected.faint && withOwn(detected.faint, samples, RATE, detected) });
       }
+      // A guitar alone: which strings are bent. Over a band, voices glide too.
+      if (!exact && kind !== 'band') detected = bent(detected, samples);
       const down = Math.max(0, beats.findIndex((b) => b >= first - 0.05));
       // A bar before the first downbeat, for notes leading into it.
       const strings = mode === 'fingerstyle';
@@ -287,7 +290,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
         const [heard, ear] = await withEar(decoded, () => recognize(samples, 0, decoded.duration, null, { slow: 2 }));
         detected = withoutEchoes(withRises(heard, samples, RATE));
         state.hearing = { notes: detected, ear };
-        detected = fromEar(ear, () => pluckedLine(detected), samples) ?? detected;
+        detected = bent(fromEar(ear, () => pluckedLine(detected), samples) ?? detected, samples);
       }
     }
     diagnose(false, `${detected.length} Töne gehört`);
@@ -310,7 +313,8 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     // Other instruments heard, though a guitar alone was chosen.
     const plucked = kind === 'lead' ? pluckedLine(detected) : [];
     const band = mode === 'lead' && plucked.length && hasBacking(detected, plucked) ? ' · ⚠️ Hier klingt mehr als eine Note zugleich. Nur eine Gitarre? Dann bei „Erkennung“ Fingerstyle wählen. Mit Band ist das Studio noch ungenau' : '';
-    openEditor(`${state.notes.length} Noten erkannt${part} · Tempo ${tempo.bpm} BPM` + maqam + band);
+    const pulled = state.notes.filter((n) => n.b).length;
+    openEditor(`${state.notes.length} Noten erkannt${pulled ? ` (${pulled} mit Bending)` : ''}${part} · Tempo ${tempo.bpm} BPM` + maqam + band);
   } catch (error) {
     if (error.cancelled) return hideProgress();
     console.error(error);
@@ -331,6 +335,8 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
  */
 function chart({ refit = false } = {}) {
   const { ticksPerBeat, bpm } = state.meta, song = state.song;
+  // When a tick sounds: on the recording's own beats where they are known.
+  let secondsAt = (t) => state.offset + (t * 60) / bpm / ticksPerBeat;
   let notes;
   if (state.arrange.mode === 'fingerstyle') {
     const beat = 60 / bpm, end = state.detected.reduce((m, n) => Math.max(m, n.start), 0);
@@ -338,7 +344,14 @@ function chart({ refit = false } = {}) {
     const beats = own ? song.beats : Array.from({ length: Math.max(2, Math.ceil((end - state.offset) / beat) + 2) }, (_, k) => state.offset + k * beat);
     notes = gripChart(fingerstyle(state.detected, beats, { origin: own ? song.origin : 0, ticksPerBeat, clean: !song?.asHeard, faint: state.detected.faint }), state.arrange);
   } else notes = chartNotes(state.detected, { bpm, offset: state.offset, ticksPerBeat, ...state.arrange, melody: song?.melody });
-  return notes.map((n) => ({ ...n, fingerAuto: true }));
+  if (song?.beats && !refit && state.arrange.mode !== 'single') {
+    const { beats, origin } = song, last = beats.length - 1;
+    secondsAt = (t) => {
+      const p = origin + t / ticksPerBeat, k = Math.max(0, Math.min(last - 1, Math.floor(p)));
+      return beats[k] + (p - k) * (beats[k + 1] - beats[k]);
+    };
+  }
+  return bendsWritten(notes, state.detected, secondsAt, state.arrange).map((n) => ({ ...n, fingerAuto: true }));
 }
 
 async function openJson(file) {
@@ -357,7 +370,7 @@ function loadSong(data, origin = null) {
     id: data.id ?? slug(data.title ?? 'song'), title: data.title ?? '', artist: data.artist ?? '',
     bpm: data.bpm ?? 90, ticksPerBeat: data.ticksPerBeat ?? 4, beatsPerBar: data.beatsPerBar ?? 4,
   };
-  setNotes(data.notes.map((n) => ({ t: n.t, s: n.s, f: n.f, d: n.d, finger: n.finger ?? null, fingerAuto: n.finger == null })));
+  setNotes(data.notes.map((n) => ({ t: n.t, s: n.s, f: n.f, d: n.d, finger: n.finger ?? null, fingerAuto: n.finger == null, b: n.b ?? null, bend: n.b ? n.bend ?? 'up' : null })));
   state.chords = (data.chords ?? []).map((c) => ({ t: c.t, d: c.d, name: c.name })).sort((a, b) => a.t - b.t);
   state.backing = backingOf(data.backing);
   const given = state.chords.length;
@@ -994,6 +1007,16 @@ function fromEar(ear, old, samples) {
   return notes && withRises(withAttacks(notes, onsetEnergy(samples, RATE)), samples, RATE);
 }
 
+/** [notes] with the strings bent among them (bend.js); the notes heard faintly on the way there go too. */
+function bent(notes, samples) {
+  const bends = findBends(notes, samples, RATE);
+  if (state.hearing) state.hearing.bends = bends; // for the bench
+  if (!bends.length) return notes;
+  diagnose(false, `${bends.length} Bending${bends.length > 1 ? 's' : ''} erkannt`);
+  const faint = notes.faint?.filter((n) => !bends.some((x) => n.start >= x.start - 0.05 && n.start < x.end && n.midi >= x.midi && n.midi <= x.midi + x.b));
+  return Object.assign(withBends(notes, bends), { faint });
+}
+
 /**
  * The notes of [samples] (RATE, mono) heard by MuScriptor on the transcriber
  * server: {notes, grid}. A sleeping Space takes a minute or two to wake.
@@ -1192,7 +1215,7 @@ const exportGp5 = () => gp5(state.meta, state.notes, state.chords);
 function exportJson() {
   return toJson(
     { ...state.meta, maqam: state.notes.length ? findMaqam(state.notes, state.meta).name : undefined },
-    state.notes.map((n) => ({ t: n.t, s: n.s, f: n.f, d: n.d, finger: n.finger })),
+    state.notes.map((n) => ({ t: n.t, s: n.s, f: n.f, d: n.d, finger: n.finger, b: n.b, bend: n.bend })),
     state.chords,
     state.backing,
   );
@@ -1412,6 +1435,8 @@ function showMaqam() {
 }
 
 function setNotes(notes) {
+  // An open string cannot be bent.
+  for (const n of notes) if (n.b != null) Object.assign(n, bendable(n));
   state.notes = notes.sort((a, b) => a.t - b.t || a.s - b.s);
   refinger();
 }
@@ -1482,12 +1507,15 @@ function inspect() {
     $('c-length').value = c.d;
   }
   if (!n) return;
-  $('note-name').textContent = noteName(midiOf(n.s, n.f));
+  $('note-name').textContent = noteName(midiOf(n.s, n.f)) + (n.b ? ` ⤴ ${bendText(n.b)}` : '');
   $('f-string').value = n.s;
   $('f-fret').value = n.f;
   $('f-tick').value = n.t;
   $('f-length').value = n.d;
   $('f-finger').value = n.fingerAuto ? 'auto' : n.finger;
+  $('f-bend').value = n.b ?? '';
+  $('f-bend-how').value = n.bend ?? 'up';
+  $('f-bend-how').disabled = !n.b;
 }
 
 const field = (id, apply) => $(id).addEventListener('change', () => {
@@ -1504,6 +1532,8 @@ field('f-finger', (n, v) => {
   n.fingerAuto = v === 'auto';
   if (!n.fingerAuto) n.finger = +v;
 });
+field('f-bend', (n, v) => { n.b = +v || null; n.bend = n.b ? n.bend ?? 'up' : null; });
+field('f-bend-how', (n, v) => { if (n.b) n.bend = v; });
 $('delete').addEventListener('click', () => deleteSelected());
 $('other-position').addEventListener('click', () => otherPosition(1));
 
@@ -1519,7 +1549,7 @@ function deleteSelected() {
 function otherPosition(direction) {
   const n = selected();
   if (!n) return;
-  const options = positions(midiOf(n.s, n.f));
+  const options = positions(midiOf(n.s, n.f)).filter((o) => o.f > 0 || !n.b);
   if (options.length < 2) return setStatus('Diesen Ton gibt es nur an einer Stelle.');
   const i = options.findIndex((o) => o.s === n.s);
   const next = options[(i + direction + options.length) % options.length];
@@ -1663,6 +1693,8 @@ document.addEventListener('keydown', (e) => {
     '[': () => { if (n.d > 1) n.d--; },
     ']': () => { n.d++; },
     a: () => { n.fingerAuto = true; },
+    // Half a tone, a whole one, one and a half, none.
+    b: () => { n.b = { 1: 2, 2: 3, 3: null }[n.b ?? 0] ?? (n.b ? null : 1); n.bend = n.b ? n.bend ?? 'up' : null; },
   };
   if (key === 'ArrowUp' || key === 'ArrowDown') {
     e.preventDefault();
@@ -1833,6 +1865,7 @@ function draw() {
     g.fillStyle = '#fff';
     g.font = 'bold 13px system-ui';
     g.fillText(String(n.f), x0 + 7, y + 5);
+    if (n.b) drawBend(n, x0 + (n.f < 10 ? 17 : 24), y);
   });
 
   // Handles at both ends of the selection, to drag its length.
@@ -1863,6 +1896,30 @@ function draw() {
     g.lineTo(px, h);
     g.stroke();
   }
+}
+
+/** A bend as tabs show it: an arrow up from the fret to how far, in tones; down again, or only down. */
+function drawBend(n, x0, y) {
+  const top = y - 19;
+  g.strokeStyle = g.fillStyle = '#ffe9a8';
+  g.lineWidth = 1.6;
+  const arrow = (from, x1, y0, y1) => {
+    const way = Math.sign(y1 - y0);
+    g.beginPath();
+    g.moveTo(from, y0);
+    g.quadraticCurveTo(x1, y0, x1, y1 - way * 3);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x1, y1 + way * 2);
+    g.lineTo(x1 - 3.5, y1 - way * 4);
+    g.lineTo(x1 + 3.5, y1 - way * 4);
+    g.closePath();
+    g.fill();
+  };
+  if (n.bend !== 'down') arrow(x0, x0 + 8, y, top + 4);
+  if (n.bend !== 'up') arrow(x0 + 8, x0 + 18, top + 2, y + 3);
+  g.font = 'bold 11px system-ui';
+  g.fillText(bendText(n.b), x0 + 12, top + 1);
 }
 
 function roundRect(x0, y0, width, height, r) {
@@ -2064,6 +2121,16 @@ function togglePlay() {
       const when = start + (n.t - state.playhead) * tickSeconds() / speed;
       const src = c.createBufferSource();
       src.buffer = pluck(midiOf(n.s, n.f));
+      if (n.b) {
+        // The string pulled, from where the playhead is.
+        const curve = bendCurve(n, (n.d * tickSeconds()) / speed), gone = Math.max(0, start - when);
+        const at = (t) => {
+          const k = Math.max(1, curve.findIndex(([x]) => x >= t)), [[x0, y0], [x1, y1]] = [curve[k - 1], curve[k]];
+          return y0 + (x1 > x0 ? Math.min(1, (t - x0) / (x1 - x0)) : 1) * (y1 - y0);
+        };
+        src.playbackRate.setValueAtTime(2 ** (at(gone) / 12), Math.max(start, when));
+        for (const [t, up] of curve) if (t > gone) src.playbackRate.linearRampToValueAtTime(2 ** (up / 12), when + t);
+      }
       const gain = c.createGain();
       gain.gain.setValueAtTime(0.9 * loud[i], Math.max(start, when));
       gain.gain.setTargetAtTime(0, Math.max(start, when) + n.d * tickSeconds() / speed, 0.04);

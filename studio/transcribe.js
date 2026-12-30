@@ -964,7 +964,7 @@ export function toJson(meta, notes, chords = [], backing = null) {
   };
   const lines = [...notes]
     .sort((a, b) => a.t - b.t)
-    .map((n) => '    ' + JSON.stringify({ t: n.t, s: n.s, f: n.f, d: n.d, ...(n.finger == null ? {} : { finger: n.finger }) }).replaceAll(',', ', ').replaceAll(':', ': '));
+    .map((n) => '    ' + JSON.stringify({ t: n.t, s: n.s, f: n.f, d: n.d, ...(n.finger == null ? {} : { finger: n.finger }), ...(n.b ? { b: n.b, ...(n.bend && n.bend !== 'up' ? { bend: n.bend } : {}) } : {}) }).replaceAll(',', ', ').replaceAll(':', ': '));
   // The backing on one line, as the song files have it.
   const top = JSON.stringify(head, null, 2).slice(0, -2) +
     (backing ? ',\n  "backing": ' + JSON.stringify(backingOf(backing)).replaceAll(',', ', ').replaceAll('":', '": ') : '') + '\n}';
@@ -983,6 +983,9 @@ export function fromJson(text) {
   for (const n of data.notes) {
     if (!(n.s >= 1 && n.s <= 6 && n.f >= 0 && n.f <= 24 && n.d >= 1 && n.t >= 0)) {
       throw new Error('Ungültige Note: ' + JSON.stringify(n));
+    }
+    if (n.b != null && !(n.f > 0 && n.b >= 0.5 && n.b <= 4 && Number.isInteger(n.b * 2) && ['up', 'release', 'down'].includes(n.bend ?? 'up'))) {
+      throw new Error('Ungültiges Bending: ' + JSON.stringify(n));
     }
   }
   for (const c of data.chords ?? []) {
