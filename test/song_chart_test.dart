@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yalla_play/core/models/song.dart';
 import 'package:yalla_play/features/game/data/song_chart.dart';
+import 'package:yalla_play/features/game/data/song_data.dart';
 
 import 'demo_chart.dart';
 
@@ -87,6 +88,36 @@ void main() {
     expect([for (final n in chart.notes) n.tick], [0, 8]);
     expect(chart.notes.first.finger, 2);
     expect(chart.notes.last.finger, isNull);
+  });
+
+  test('bends come through, in semitones, and are written in tones', () {
+    String song(String bend) =>
+        '{"format": "yalla-song/1", "id": "x", "title": "X", "bpm": 90,'
+        ' "notes": [{"t": 0, "s": 3, "f": 7, "d": 4$bend}]}';
+    Note note(String bend) => SongChart.parse(song(bend)).notes.single.note;
+    expect((note('').b, note('').bend), (0, Bend.up));
+    expect((note(', "b": 2').b, note(', "b": 2').bend), (2, Bend.up));
+    final back = note(', "b": 1, "bend": "release"');
+    expect((back.b, back.bend), (1, Bend.release));
+    expect(note(', "b": 0.5').bendText, '¼');
+    expect(back.bendText, '½');
+    expect(note(', "b": 2').bendText, '1');
+    expect(note(', "b": 3').bendText, '1½');
+    for (final wrong in [
+      ', "b": 5',
+      ', "b": 0.3',
+      ', "b": -1',
+      ', "b": 1, "bend": "x"',
+    ]) {
+      expect(() => note(wrong), throwsFormatException);
+    }
+    // An open string cannot be bent.
+    expect(
+      () => SongChart.parse(
+        song(', "b": 2').replaceFirst('"f": 7', '"f": 0'),
+      ),
+      throwsFormatException,
+    );
   });
 
   test('says what is wrong with a broken file', () {

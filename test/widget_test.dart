@@ -221,4 +221,28 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }
   });
+
+  testWidgets('A bent note says how far to pull the string', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(song: songs.first, chart: bendChart),
+      ),
+    );
+    await startSong(tester, 'game-start-preview');
+    await tester.pump(const Duration(milliseconds: 3100));
+    String label() =>
+        tester.widget<Text>(find.byKey(const ValueKey('finger-label'))).data!;
+    expect(label(), contains('شدّ الوتر درجة كاملة'));
+    // On to the second note, pulled up and let down again.
+    for (var i = 0; i < 100 && !label().contains('نصف درجة'); i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(label(), contains('شدّ الوتر نصف درجة ثم أرجعه'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

@@ -15,6 +15,7 @@ import '../data/ball_path.dart';
 import '../data/fingering.dart';
 import '../data/note_judge.dart';
 import '../data/song_chart.dart';
+import '../data/song_data.dart';
 import '../data/sound_engine.dart';
 import '../data/sound_scheduler.dart';
 import '../data/synth.dart';
@@ -166,7 +167,13 @@ class _GameScreenState extends State<GameScreen>
     );
     _judge = NoteJudge(
       starts: [for (final n in _notes) n.absoluteTime + _leadTicks],
-      frequencies: [for (final n in _notes) noteFrequency(n.note)],
+      frequencies: [for (final n in _notes) struckFrequency(n.note)],
+      bends: [
+        for (final n in _notes)
+          n.note.bend == Bend.down && n.note.b > 0
+              ? noteFrequency(n.note)
+              : bentFrequency(n.note),
+      ],
     );
     _scheduler = SoundScheduler(
       Arrangement.of(
@@ -696,7 +703,7 @@ class _GameScreenState extends State<GameScreen>
               child: Text(
                 note == null ? ' ' : finger == 0
                     ? '${fingerNames[0]} • الوتر ${note.note.s}'
-                    : '${fingerNames[finger]} • الوتر ${note.note.s} • العتبة ${note.note.f}',
+                    : '${fingerNames[finger]} • الوتر ${note.note.s} • العتبة ${note.note.f}${_bendHint(note.note)}',
                 key: const ValueKey('finger-label'),
                 textDirection: TextDirection.rtl,
                 maxLines: 1,
@@ -1089,6 +1096,23 @@ class _GameScreenState extends State<GameScreen>
     ],
   );
 
+  /// What to do with the string of a bent note, in words; else nothing.
+  static String _bendHint(Note note) {
+    if (note.b == 0) return '';
+    final far = switch (note.b) {
+      1 => 'نصف درجة',
+      2 => 'درجة كاملة',
+      3 => 'درجة ونصف',
+      4 => 'درجتين',
+      _ => '${note.bendText} درجة',
+    };
+    return switch (note.bend) {
+      Bend.up => ' • شدّ الوتر $far',
+      Bend.release => ' • شدّ الوتر $far ثم أرجعه',
+      Bend.down => ' • اعزفه مشدودًا $far ثم أرجعه',
+    };
+  }
+
   /// Tells which note practice waits for.
   Widget _waitingHint() {
     final note = _notes[_judge.firstOpen!].note;
@@ -1104,7 +1128,7 @@ class _GameScreenState extends State<GameScreen>
           ),
         ),
         child: Text(
-          'اعزف النغمة: الوتر ${note.s} • العتبة ${note.f}',
+          'اعزف النغمة: الوتر ${note.s} • العتبة ${note.f}${_bendHint(note)}',
           textDirection: TextDirection.rtl,
           style: const TextStyle(fontSize: 14, color: Forest.paper),
         ),

@@ -2,6 +2,7 @@
 // TuxGuitar, MuseScore and Songsterr open. Field by field as PyGuitarPro
 // writes version 5.10; pure functions, so they run under `node --test` too.
 import { findKey, midiOf } from './transcribe.js';
+import { bendCurve } from './bend.js';
 
 /** Standard tuning, string 1 = high E … 6 = low E, as MIDI notes. */
 const TUNING = [64, 59, 55, 50, 45, 40];
@@ -20,7 +21,7 @@ export function tabMeasures({ notes, chords = [], ticksPerBeat = 4, beatsPerBar 
   const at = (tick) => Math.round((tick * QUARTER) / ticksPerBeat);
   // A string plays one note at a time: the next note on it cuts the one before.
   const sounding = [...notes]
-    .map((n) => ({ s: n.s, f: n.f, finger: n.finger, from: at(n.t), to: at(n.t + n.d) }))
+    .map((n) => ({ s: n.s, f: n.f, finger: n.finger, ...(n.b ? { b: n.b, bend: n.bend ?? 'up' } : {}), from: at(n.t), to: at(n.t + n.d) }))
     .filter((n) => n.to > n.from)
     .sort((a, b) => a.from - b.from || a.s - b.s);
   for (const n of sounding) {
@@ -52,6 +53,7 @@ export function tabMeasures({ notes, chords = [], ticksPerBeat = 4, beatsPerBar 
         notes: playing.map((n) => ({
           s: n.s, f: n.f, tie: !first || n.from < from,
           finger: !first || n.from < from ? null : n.finger,
+          ...(n.b ? { b: n.b, bend: n.bend } : {}),
         })),
       });
       first = false;
@@ -252,12 +254,24 @@ function writeBeat(w, beat) {
   w.u8(notes.reduce((bits, n) => bits | (1 << (7 - n.s)), 0));
   for (const n of notes) {
     const finger = !n.tie && n.finger >= 1 && n.finger <= 4;
-    w.u8(0x20 | (finger ? 0x88 : 0));
+    // Tied on, a string pulled up stays up; one let down is down by then.
+    const bend = n.b && (!n.tie || n.bend === 'up');
+    w.u8(0x20 | (finger ? 0x88 : 0) | (bend ? 0x08 : 0));
     w.u8(n.tie ? 2 : 1);
     w.i8(n.tie ? 0 : n.f);
     if (finger) { w.i8(n.finger); w.i8(-1); }
     w.u8(0);
-    if (finger) { w.i8(0); w.i8(0); }
+    if (finger || bend) { w.i8(bend ? 0x01 : 0); w.i8(0); }
+    if (bend) writeBend(w, n);
   }
   w.i16(0);
+}
+
+/** A bend: its kind, how far, and the line it follows over 60 parts of the note; 100 is a whole tone. */
+function writeBend(w, n) {
+  const line = n.tie ? [[0, n.b], [60, n.b]] : bendCurve(n, 1).map(([t, up]) => [Math.round(t * 60), up]);
+  w.i8(n.tie ? 4 : { up: 1, release: 2, down: 5 }[n.bend] ?? 1);
+  w.i32(n.b * 50);
+  w.i32(line.length);
+  for (const [at, up] of line) { w.i32(at); w.i32(up * 50); w.bool(false); }
 }

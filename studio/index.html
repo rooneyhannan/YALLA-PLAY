@@ -263,6 +263,13 @@
         <option value="auto">automatisch</option><option value="0">0 – leere Saite</option>
         <option value="1">1 – Zeigefinger</option><option value="2">2 – Mittelfinger</option>
         <option value="3">3 – Ringfinger</option><option value="4">4 – kleiner Finger</option></select></label>
+      <label title="Die Saite nach oben ziehen, bis der Ton höher klingt">Bending <select id="f-bend">
+        <option value="">keins</option><option value="0.5">¼ Ton</option><option value="1">½ Ton</option>
+        <option value="1.5">¾ Ton</option><option value="2">1 Ton</option><option value="2.5">1¼ Töne</option>
+        <option value="3">1½ Töne</option><option value="3.5">1¾ Töne</option><option value="4">2 Töne</option></select></label>
+      <label>Art <select id="f-bend-how">
+        <option value="up">hochziehen</option><option value="release">hoch und zurück</option>
+        <option value="down">gezogen anschlagen, zurück</option></select></label>
       <button id="other-position" class="button small" title="Gleicher Ton auf einer anderen Saite (Alt + ↑/↓)">Andere Saite, gleicher Ton</button>
       <button id="delete" class="button small danger" title="Entfernen">Löschen</button>
     </div>
@@ -275,7 +282,7 @@
       <li><kbd>←</kbd> <kbd>→</kbd> Note einen Schritt verschieben · <kbd>Tab</kbd> nächste Note</li>
       <li><kbd>↑</kbd> <kbd>↓</kbd> Bund höher / tiefer · <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> gleicher Ton auf anderer Saite</li>
       <li>Ausgewählte Note: an den gelben Griffen ◂ ▸ links oder rechts ziehen, um sie länger oder kürzer zu machen</li>
-      <li><kbd>[</kbd> <kbd>]</kbd> kürzer / länger · <kbd>0</kbd>–<kbd>4</kbd> Finger · <kbd>A</kbd> Finger automatisch</li>
+      <li><kbd>[</kbd> <kbd>]</kbd> kürzer / länger · <kbd>0</kbd>–<kbd>4</kbd> Finger · <kbd>A</kbd> Finger automatisch · <kbd>B</kbd> Bending (½, 1, 1½ Ton, keins)</li>
       <li><kbd>Entf</kbd> löschen · <kbd>Strg</kbd>+<kbd>Z</kbd> rückgängig · <kbd>Strg</kbd>+<kbd>Y</kbd> wiederholen</li>
       <li>Akkord ausgewählt: <kbd>←</kbd> <kbd>→</kbd> einen Schlag verschieben · <kbd>[</kbd> <kbd>]</kbd> einen Schlag kürzer / länger</li>
     </ul>

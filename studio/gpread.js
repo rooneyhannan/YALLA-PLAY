@@ -4,6 +4,7 @@
 // and referring to the others by id. Pure functions (the ZIP is inflated
 // with the platform's DecompressionStream), so they run under `node --test`.
 import { OPEN_STRINGS, assignTab, fingerTab, parseChord, slug } from './transcribe.js';
+import { bendOf, bendable } from './bend.js';
 
 // ---------------------------------------------------------------- ZIP
 
@@ -102,7 +103,7 @@ const FINGERS = { P: null, T: null, I: 1, M: 2, A: 3, C: 4 };
  * tracks: [{name, tuning (MIDI, string 1 = highest), capo, notes, chords}]}.
  * Times are in quarter notes from the start, read bar by bar as written
  * (repeats are not unfolded). Notes: {start, length, string, fret, midi,
- * finger}; a tied note lengthens the one before on its string.
+ * finger, b and bend if bent}; a tied note lengthens the one before on its string.
  */
 export async function readGp(bytes) {
   const zip = await unzip(bytes);
@@ -174,7 +175,7 @@ export function readGpif(source) {
               continue;
             }
             const finger = FINGERS[text(child(note, 'LeftFingering'))] ?? null;
-            const entry = { start: exact(at), length: exact(length), string: pitches.length - string, fret, midi, finger };
+            const entry = { start: exact(at), length: exact(length), string: pitches.length - string, fret, midi, finger, ...bendIn(note) };
             out.notes.push(entry);
             ringing.set(string, entry);
           }
@@ -193,6 +194,16 @@ export function readGpif(source) {
     title: text(child(score, 'Title')), artist: text(child(score, 'Artist')),
     bpm: Math.round(bpm * 10) / 10, beatsPerBar: num, beatUnit: den, tracks,
   };
+}
+
+/** The bend of a note, if any, as {b, bend} (bend.js); the file counts a whole tone as 100. */
+function bendIn(note) {
+  if (!property(note, 'Bended')) return {};
+  const at = (name) => (+text(child(property(note, `Bend${name}Value`), 'Float')) || 0) / 50;
+  const from = at('Origin'), top = Math.max(from, at('Middle'), at('Destination')), b = bendOf(Math.round(top * 2) / 2);
+  if (!b) return {};
+  const down = at('Destination') < top - 0.25;
+  return { b, bend: !down ? 'up' : from > top - 0.25 ? 'down' : 'release' };
 }
 
 /** A rhythm's length in quarter notes: value, dots, tuplet. */
@@ -249,7 +260,8 @@ export function songFromScore(score, trackIndex) {
   const notes = melody.map((n, i) => ({
     t: tick(n.start), s: placed[i].s, f: placed[i].f, d: Math.max(1, tick(n.length)),
     finger: standard && n.finger != null ? n.finger : null,
-  }));
+    ...(n.b ? { b: n.b, bend: n.bend } : {}),
+  })).map((n) => bendable(n));
 
   const end = Math.max(track.end ?? 0, ...melody.map((n) => n.start + n.length));
   const chords = [];

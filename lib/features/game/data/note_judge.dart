@@ -8,6 +8,16 @@ import 'song_data.dart';
 double noteFrequency(Note note) =>
     standardTuning[note.s - 1].frequency * math.pow(2, note.f / 12);
 
+/// The pitch a bent string is pulled to, or null for a plain note.
+double? bentFrequency(Note note) =>
+    note.b == 0 ? null : noteFrequency(note) * math.pow(2, note.b / 12);
+
+/// The pitch that sounds as the string is struck: the fretted one, but the
+/// bent one where the string is already pulled.
+double struckFrequency(Note note) => note.bend == Bend.down
+    ? bentFrequency(note) ?? noteFrequency(note)
+    : noteFrequency(note);
+
 /// Wider than the tuner's ±5 cents: while playing, the right semitone is
 /// what counts.
 const playCentsTolerance = 40.0;
@@ -53,6 +63,10 @@ class NoteJudge {
   /// When each note is due, in ticks.
   final List<double> starts;
   final List<double> frequencies;
+
+  /// For bent notes the pitch at the other end of the bend, else null. A
+  /// quick bend is there before its start is heard, so either counts.
+  final List<double?>? bends;
   final List<Verdict?> verdicts;
 
   static const perfectWindow = .1, earlyWindow = .2, lateWindow = .35;
@@ -66,6 +80,7 @@ class NoteJudge {
   NoteJudge({
     required this.starts,
     required this.frequencies,
+    this.bends,
     this.patient = false,
   }) : verdicts = List.filled(starts.length, null);
 
@@ -142,7 +157,8 @@ class NoteJudge {
       final offset = (tick - starts[i]) / ticksPerSecond;
       if (offset > lateWindow && !patient) continue;
       if (offset < -earlyWindow) break;
-      if (!sounds(frequencies[i])) {
+      final bend = bends?[i];
+      if (!sounds(frequencies[i]) && !(bend != null && sounds(bend))) {
         // While practising, the notes are played strictly in order.
         if (patient) break;
         continue;
