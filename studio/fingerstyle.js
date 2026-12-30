@@ -280,15 +280,18 @@ export function fingerstyle(notes, beats, { origin = 0, ticksPerBeat = 4, clean 
   const step = ticksPerBeat / 4;
   const at = (t) => Math.round((beatAt(beats, t) - origin) * 4) * step || 0;
   const out = [];
-  let last = -1;
+  let last = -1, before = [];
   for (let i = 0; i < struck.length;) {
     // One stroke: what starts within 50 ms, at the time most of it does.
     let j = i + 1;
-    while (j < struck.length && struck[j].start - struck[i].start < 0.05) j++;
+    while (j < struck.length && struck[j].start - struck[i].start < 0.05 &&
+      !(step > 1 && struck.slice(i, j).some((m) => quick(m, struck[j])))) j++;
     const group = struck.slice(i, j);
     const p = (beatAt(beats, group[group.length >> 1].start) - origin) * 2;
     let tick = Math.abs(p - Math.round(p)) < 0.34 ? Math.round(p) * 2 * step || 0 : at(group[group.length >> 1].start);
     if (tick <= last) tick = Math.max(last, at(group[group.length >> 1].start));
+    if (step > 1 && tick === last && before.some((m) => group.some((n) => quick(m, n)))) tick++;
+    before = group;
     last = tick;
     i = j;
     if (tick < 0) continue;
@@ -300,6 +303,22 @@ export function fingerstyle(notes, beats, { origin = 0, ticksPerBeat = 4, clean 
     }
   }
   return out.sort((a, b) => a.tick - b.tick || a.midi - b.midi);
+}
+
+/**
+ * [m] hammered on or pulled off to [n]: a step away and too late to be struck
+ * together with it.
+ */
+const quick = (m, n) => n.start - m.start >= 0.025 && n.midi !== m.midi && Math.abs(n.midi - m.midi) <= 2;
+
+/**
+ * {grid, ticksPerBeat}: the notes as [fingerstyle] puts them on sixteenths, or
+ * on thirty-seconds where hammer-ons and pull-offs run quicker than that.
+ */
+export function finestGrid(notes, beats, options = {}) {
+  const grid = fingerstyle(notes, beats, { ...options, ticksPerBeat: 8 });
+  if (grid.some((n) => n.tick % 2)) return { grid, ticksPerBeat: 8 };
+  return { grid: fingerstyle(notes, beats, { ...options, ticksPerBeat: 4 }), ticksPerBeat: 4 };
 }
 
 /** The notes of each stroke, first to last. */

@@ -8,7 +8,7 @@ import {
 import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
-import { chordsBetween, fingerstyle, gripChart, gripFingers, gripTab, loudnessOf, pickedOver, severalAtOnce, struckNotes } from './fingerstyle.js';
+import { chordsBetween, fingerstyle, finestGrid, gripChart, gripFingers, gripTab, loudnessOf, pickedOver, severalAtOnce, struckNotes } from './fingerstyle.js';
 import { leadLine, writeSung } from './sung.js';
 import { withOwn, withStrings } from './timbre.js';
 import { betterNotes, EAR } from './ear.js';
@@ -328,22 +328,39 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
   }
 }
 
+/** Counts the song in [ticksPerBeat] steps: chords and view stay where they are. */
+function regrid(ticksPerBeat) {
+  const by = ticksPerBeat / state.meta.ticksPerBeat;
+  if (by === 1) return;
+  state.meta.ticksPerBeat = ticksPerBeat;
+  // Chords the Studio chose are chosen anew for the notes.
+  if (!state.chordsAuto) state.chords = state.chords.map((c) => ({ ...c, t: Math.round(c.t * by), d: Math.max(1, Math.round(c.d * by)) }));
+  state.scroll *= by;
+  peaks = null;
+}
+
 /**
  * The notes of what was heard, as [state.arrange] wants them. Several strings
  * at once follow the recording's own beats, unless they are to [refit] the
  * tempo typed in.
  */
 function chart({ refit = false } = {}) {
-  const { ticksPerBeat, bpm } = state.meta, song = state.song;
-  // When a tick sounds: on the recording's own beats where they are known.
-  let secondsAt = (t) => state.offset + (t * 60) / bpm / ticksPerBeat;
-  let notes;
+  const { bpm } = state.meta, song = state.song;
+  let notes, ticksPerBeat = 4;
   if (state.arrange.mode === 'fingerstyle') {
     const beat = 60 / bpm, end = state.detected.reduce((m, n) => Math.max(m, n.start), 0);
     const own = song?.beats && !refit;
     const beats = own ? song.beats : Array.from({ length: Math.max(2, Math.ceil((end - state.offset) / beat) + 2) }, (_, k) => state.offset + k * beat);
-    notes = gripChart(fingerstyle(state.detected, beats, { origin: own ? song.origin : 0, ticksPerBeat, clean: !song?.asHeard, faint: state.detected.faint }), state.arrange);
+    const options = { origin: own ? song.origin : 0, clean: !song?.asHeard, faint: state.detected.faint };
+    let grid;
+    // Only the guitar network hears hammer-ons well enough to write them finer.
+    if (song?.asHeard) ({ grid, ticksPerBeat } = finestGrid(state.detected, beats, options));
+    else grid = fingerstyle(state.detected, beats, options);
+    notes = gripChart(grid, state.arrange);
   } else notes = chartNotes(state.detected, { bpm, offset: state.offset, ticksPerBeat, ...state.arrange, melody: song?.melody });
+  regrid(ticksPerBeat);
+  // When a tick sounds: on the recording's own beats where they are known.
+  let secondsAt = (t) => state.offset + (t * 60) / bpm / ticksPerBeat;
   if (song?.beats && !refit && state.arrange.mode !== 'single') {
     const { beats, origin } = song, last = beats.length - 1;
     secondsAt = (t) => {
@@ -1451,7 +1468,7 @@ function refinger() {
 /** Applies an edit so that it can be undone. */
 const snapshot = () => JSON.stringify({
   notes: state.notes, chords: state.chords, chordsAuto: state.chordsAuto, selected: state.selected, selectedChord: state.selectedChord,
-  arrange: state.arrange, bpm: state.meta.bpm, offset: state.offset,
+  arrange: state.arrange, bpm: state.meta.bpm, ticksPerBeat: state.meta.ticksPerBeat, offset: state.offset,
 });
 
 function change(edit) {
@@ -1483,6 +1500,7 @@ function restore(from, to) {
   state.selectedChord = Math.min(saved.selectedChord ?? -1, state.chords.length - 1);
   state.arrange = saved.arrange;
   state.meta.bpm = saved.bpm;
+  state.meta.ticksPerBeat = saved.ticksPerBeat;
   state.offset = saved.offset;
   writeArrange();
   state.edited = true;
