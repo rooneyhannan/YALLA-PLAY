@@ -167,10 +167,12 @@ export function pluckedLine(notes, { together = 0.09, minAmp = 0.35 } = {}) {
     .sort((a, b) => a.start - b.start);
   // Per note: the best path ending there, and the note before on it.
   const paths = [];
-  let end = -1;
+  let end = -1, far = -1, next = 0;
   struck.forEach((n, i) => {
     const gain = n.amplitude - 0.3 + 0.02 * (n.midi - 60);
-    paths[i] = { value: gain, before: -1 };
+    // After a long rest the line goes on from the best one before it.
+    for (; n.start - struck[next].start >= 4; next++) if (far < 0 || paths[next].value > paths[far].value) far = next;
+    paths[i] = { value: gain + Math.max(0, paths[far]?.value ?? 0), before: paths[far]?.value > 0 ? far : -1 };
     for (let j = i - 1; j >= 0 && n.start - struck[j].start < 4; j--) {
       if (n.start - struck[j].start < together) continue;
       const value = paths[j].value + gain - 0.01 * Math.max(0, Math.abs(n.midi - struck[j].midi) - 2);

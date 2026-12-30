@@ -460,6 +460,11 @@ test('a guitar alone whose strings ring on: what is plucked is the line, whateve
   assert.equal(hasBacking(heard, pluckedLine(heard)), false);
   const beats = Array.from({ length: 40 }, (_, i) => 0.6 * i);
   const lead = leadLine(heard, beats, { solo: true });
+
+test('the line goes on after a long rest', () => {
+  const heard = [0, 0.5, 1, 6, 6.5, 20, 20.5].map((start, i) => ({ start, duration: 0.4, midi: 60 + (i % 3), amplitude: 0.8 }));
+  assert.deepEqual(pluckedLine(heard).map((n) => n.start), heard.map((n) => n.start));
+});
   assert.deepEqual(lead.map((n) => n.midi), line);
   assert.deepEqual(lead.slice(0, 4).map((n) => n.tick), [0, 2, 4, 6]);
 });
