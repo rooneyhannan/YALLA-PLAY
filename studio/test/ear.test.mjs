@@ -113,9 +113,10 @@ test('strummed chords keep the old notes, put right by the network', () => {
   assert.deepEqual(pitches(mendedNotes([...old, quiet], [...old, faint])), [40, 47, 52, 55, 62]);
   // Loud it stays, whether the network hears it or not.
   assert.equal(mendedNotes(old, old.slice(0, 6)).length, 12);
-  // Sure and getting louder, the network's own note comes in; ringing on it does not.
-  assert.deepEqual(pitches(mendedNotes(old, [...old, { ...quiet, amplitude: 0.8, rise: 12 }])), [40, 47, 52, 55, 62]);
-  assert.deepEqual(pitches(mendedNotes(old, [...old, { ...quiet, amplitude: 0.8, rise: 1 }])), [40, 47, 52, 55]);
+  // Where it is sure, the network's own note comes in, a chord struck again right after too.
+  assert.deepEqual(pitches(mendedNotes(old, [...old, { ...quiet, amplitude: 0.65 }])), [40, 47, 52, 55, 62]);
+  assert.deepEqual(pitches(mendedNotes(old, [...old, { ...quiet, amplitude: 0.55 }])), [40, 47, 52, 55]);
+  assert.equal(mendedNotes(old, [...old, ...chord(0.58)]).length, 16);
   // A band is heard as many more notes, and nothing is mended.
   assert.equal(mendedNotes(old, [...old, ...[0.2, 0.7, 1.2].flatMap((t) => chord(t))]), null);
   assert.equal(mendedNotes(old, []), null);
