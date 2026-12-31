@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chordsBetween, fingerstyle, finestGrid, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, pickedOver, severalAtOnce, pickedSingly, strokes, thinned, withFaint, withoutGhosts } from '../fingerstyle.js';
+import { chordsBetween, fingerstyle, finestGrid, gripChart, gripFingers, gripTab, inRhythm, loudnessOf, pickedOver, severalAtOnce, pickedSingly, strokes, strummedNotes, thinned, withFaint, withoutGhosts } from '../fingerstyle.js';
 import { gp5 } from '../guitarpro.js';
 import { fromJson, midiOf, pluckedLine, toJson, withoutEchoes, withRises } from '../transcribe.js';
 
@@ -232,4 +232,13 @@ test('a hammer-on quicker than sixteenths gets steps of its own', () => {
   assert.deepEqual(grid.map((x) => [x.tick, x.midi]), [[0, 51], [2, 54], [4, 51], [6, 54], [7, 56], [8, 51], [10, 54], [16, 47]]);
   // A chord swept slowly is no hammer-on.
   assert.equal(finestGrid([n(0, 40), n(0.02, 47), n(0.04, 52), n(0.06, 56)], beats, options).ticksPerBeat, 4);
+});
+
+test('chords struck quickly are strummed, though few notes are left of them', () => {
+  // Every other time only one string gets louder, as in a picked tab.
+  const single = Array.from({ length: 20 }, (_, k) => ({ ...n(k * 0.25, 52 + (k % 3)), rise: 20 }));
+  const chords = single.flatMap((x) => [0, 5, 9].map((up) => ({ ...x, midi: x.midi + up })));
+  assert.equal(strummedNotes(single, beats, null, single), null, 'the network hears single notes too');
+  assert.equal(strummedNotes(single, beats, null, chords).length, 20);
+  assert.ok(strummedNotes(chords, beats, null, chords));
 });

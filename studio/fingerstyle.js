@@ -273,10 +273,15 @@ export const struckNotes = (notes, beats, faint = null) => withFaint(withoutGhos
 /**
  * The same to be put right by the guitar network (mendedNotes): of strummed
  * chords all strokes, for what cleans a picked tab takes real notes from them.
+ * Null where strings are picked one by one, by the network's [ear] too: chords
+ * struck quickly lose so many notes that they look picked.
  */
-export function strummedNotes(notes, beats, faint = null) {
-  const struck = struckNotes(notes, beats, faint);
-  return pickedSingly(struck) ? struck : withFaint(strokes(notes), faint);
+export function strummedNotes(notes, beats, faint = null, ear = []) {
+  if (pickedSingly(struckNotes(notes, beats, faint))) {
+    const groups = together(ear.filter((n) => n.amplitude >= 0.45).sort((a, b) => a.start - b.start), 0.06);
+    if (!groups.length || groups.filter((g) => g.length === 1).length > 0.3 * groups.length) return null;
+  }
+  return withFaint(strokes(notes), faint);
 }
 
 /**

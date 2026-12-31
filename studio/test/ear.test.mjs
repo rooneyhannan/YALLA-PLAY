@@ -117,7 +117,10 @@ test('strummed chords keep the old notes, put right by the network', () => {
   assert.deepEqual(pitches(mendedNotes(old, [...old, { ...quiet, amplitude: 0.65 }])), [40, 47, 52, 55, 62]);
   assert.deepEqual(pitches(mendedNotes(old, [...old, { ...quiet, amplitude: 0.55 }])), [40, 47, 52, 55]);
   assert.equal(mendedNotes(old, [...old, ...chord(0.58)]).length, 16);
-  // A band is heard as many more notes, and nothing is mended.
-  assert.equal(mendedNotes(old, [...old, ...[0.2, 0.7, 1.2].flatMap((t) => chord(t))]), null);
+  // Many more notes are chords struck quickly; a band where the old ones are not heard either.
+  const more = [0.2, 0.7, 1.2].flatMap((t) => chord(t));
+  assert.equal(mendedNotes(old, [...old, ...more]).length, 24);
+  assert.equal(mendedNotes(old, [...old.slice(0, 6), ...more]), null);
+  assert.equal(mendedNotes(null, old), null, 'picked one by one');
   assert.equal(mendedNotes(old, []), null);
 });
