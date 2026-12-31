@@ -118,6 +118,7 @@ Where chords are strummed, the guitar network misses too many notes to be taken 
 puts Basic Pitch's notes right: a quiet one the network does not hear goes, one it is sure of comes in. It starts from
 all strokes (`strummedNotes`), for the steps that clean a picked tab take real notes from a strummed one. Settings chosen
 on ten GuitarSet accompaniments (76.7 with Basic Pitch alone, 84.6 now), then measured on six others that take this way: +1.3.
+A note the network is less sure of (from .3) counts too where Basic Pitch heard it at that moment, however softly.
 Many more notes in the network alone are chords struck quickly; a band also leaves many of Basic Pitch's own unconfirmed
 (over half, against a fifth), and is left alone. So are strings picked one by one, by both hearings.
 Fingerstyle is written on sixteenths; where the guitar network hears hammer-ons and pull-offs quicker than that

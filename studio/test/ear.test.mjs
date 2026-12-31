@@ -116,6 +116,10 @@ test('strummed chords keep the old notes, put right by the network', () => {
   // Where it is sure, the network's own note comes in, a chord struck again right after too.
   assert.deepEqual(pitches(mendedNotes(old, [...old, { ...quiet, amplitude: 0.65 }])), [40, 47, 52, 55, 62]);
   assert.deepEqual(pitches(mendedNotes(old, [...old, { ...quiet, amplitude: 0.55 }])), [40, 47, 52, 55]);
+  // One the network is less sure of counts where Basic Pitch heard it softly at that moment.
+  const unsure = { ...quiet, amplitude: 0.35 };
+  assert.deepEqual(pitches(mendedNotes(old, [...old, unsure], [{ ...quiet, amplitude: 0.3 }])), [40, 47, 52, 55, 62]);
+  assert.deepEqual(pitches(mendedNotes(old, [...old, unsure], [{ ...quiet, start: quiet.start + 0.08 }])), [40, 47, 52, 55]);
   assert.equal(mendedNotes(old, [...old, ...chord(0.58)]).length, 16);
   // Many more notes are chords struck quickly; a band where the old ones are not heard either.
   const more = [0.2, 0.7, 1.2].flatMap((t) => chord(t));
