@@ -530,3 +530,11 @@ test('two notes sharing a sixteenth stand a finer step apart where they were hea
   // A grace note just before the beat stands ahead of it.
   assert.deepEqual(quantize([at(0, 60), at(0.46, 62), at(0.51, 64)], { ...grid, ticksPerBeat: 8, quick: true }).map((n) => n.tick), [0, 7, 8]);
 });
+
+test('the tempo heard in the sound decides where the notes fit it as well', () => {
+  // Quarters and eighths at 142 BPM fit 71 too; nothing in them lies on 100.
+  const melody = [0, 1, 1.5, 2, 3, 4, 5, 5.5, 6, 7, 8].map((b, i) => ({ start: 0.5 + (b * 60) / 142, duration: 0.2, midi: 60 + i, amplitude: 0.7 }));
+  assert.equal(Math.round(detectTempo(melody).bpm), 71);
+  assert.equal(Math.round(detectTempo(melody, { heard: 141 }).bpm), 142);
+  assert.equal(Math.round(detectTempo(melody, { heard: 100 }).bpm), 71);
+});

@@ -477,7 +477,7 @@ function line(xs, ys) {
 
 /**
  * Everything the Studio learns from a whole song before reading its melody:
- * {duration, bpm, beatsPerBar, metreConfidence, beats (s), bars [{start,
+ * {duration, bpm, heardTempo (before the beats were followed), beatsPerBar, metreConfidence, beats (s), bars [{start,
  * end}], key, hooks [{…, start, end, pick: the occurrence to transcribe}],
  * steadiness (how far beats stray from a steady tempo, s)}.
  */
@@ -504,7 +504,8 @@ export function analyzeFeatures(features, { tempo = null, beatsPerBar = null, de
   // bass, chords) together: hi-hats in eighths alone do not make the beat.
   const low = onsetCurve(features.lowFlux, frame);
   const pulse = onset.map((x, t) => x + low[t]);
-  const period = 60 / (tempo ?? tempoOf(pulse.subarray(first, last + 1), frame)) / frame;
+  const heardTempo = tempo ?? tempoOf(pulse.subarray(first, last + 1), frame);
+  const period = 60 / heardTempo / frame;
   const beatFrames = trackBeats(pulse, period).filter((t) => t >= first - period / 2 && t <= last);
   const info = beatFeatures(features, beatFrames);
   const metre = beatFrames.length >= 8 ? findMetre(info, { beatsPerBar }) : { beatsPerBar: beatsPerBar ?? 4, first: 0, confidence: 0 };
@@ -545,6 +546,7 @@ export function analyzeFeatures(features, { tempo = null, beatsPerBar = null, de
   return {
     duration: n * frame,
     bpm,
+    heardTempo,
     beatsPerBar: m,
     metreConfidence: metre.confidence,
     beats,
