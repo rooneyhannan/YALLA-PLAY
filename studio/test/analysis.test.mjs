@@ -102,3 +102,12 @@ test('strumming that accents every third stroke keeps its tempo', () => {
   assert.ok(Math.abs(strummed(90, 4) - 90) < 1, 'not 120');
   assert.ok(Math.abs(strummed(142, 2) - 142) < 1.5, 'not 95');
 });
+
+test('the tempo whose eighths the strokes lie on wins over one they only cross', () => {
+  const frame = 0.0116, onset = new Float32Array(Math.round(20 / frame)), strokes = '3101101311311110';
+  for (let k = 0, t = 0; t < onset.length - 1; k++, t = Math.round((k * 60) / 131 / 2 / frame)) {
+    onset[t] += Number(strokes[k % 16]);
+    onset[t + 1] += Number(strokes[k % 16]) / 2;
+  }
+  assert.ok(Math.abs(tempoOf(onset, frame) - 131) < 1.5, 'not 87');
+});
