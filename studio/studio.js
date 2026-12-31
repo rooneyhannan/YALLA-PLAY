@@ -156,7 +156,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     // instrument (a whole song is read part by part on the device).
     const exact = mode !== 'song' && !!transcriberUrl(location.search) && (precise ?? $('open-precise').checked);
     const title = meta?.title || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-    let detected, tempo, beatsPerBar = 4, part = '', asHeard = exact, mended = false;
+    let detected, tempo, beatsPerBar = 4, part = '', asHeard = exact, mended = false, heardTempo = null;
     if (mode === 'lead' || mode === 'fingerstyle') {
       // A tune over a backing (a guitar reel): the beat from the whole
       // recording, then the highest line above the bass and chords, on it.
@@ -305,6 +305,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
         asHeard = !!guitar;
         detected = bent(guitar ?? detected, samples);
       }
+      heardTempo = (await analyze(samples)).heardTempo;
     }
     diagnose(false, `${detected.length} Töne gehört`);
     state.detected = detected;
@@ -313,7 +314,8 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
     state.arrange = { mode: mode === 'lead' ? 'song' : mode, simplify: 0, transpose: 0 };
     const melody = pickMelody(detected, state.arrange.mode, { quick: state.quick });
     if (!melody.length) throw new Error('In der Aufnahme wurden keine Gitarrennoten gefunden.');
-    tempo ??= detectTempo(melody, { ticksPerBeat: 4 });
+    state.heardTempo = heardTempo;
+    tempo ??= detectTempo(melody, { ticksPerBeat: 4, heard: heardTempo });
     state.meta = { id: meta?.id || slug(title), title, artist: meta?.artist ?? '', bpm: tempo.bpm, ticksPerBeat: 4, beatsPerBar };
     state.offset = tempo.offset;
     setNotes(chart());
@@ -1423,7 +1425,7 @@ function rearrange() {
     if (next.mode !== before.mode && !state.song) {
       // Another melody may sit on another grid (a whole song's grid comes
       // from its beat, whatever the melody).
-      const tempo = detectTempo(pickMelody(state.detected, next.mode, { quick: state.quick }), { ticksPerBeat: 4 });
+      const tempo = detectTempo(pickMelody(state.detected, next.mode, { quick: state.quick }), { ticksPerBeat: 4, heard: state.heardTempo });
       if (tempo.bpm !== state.meta.bpm) tempoText = ` · Tempo ${tempo.bpm} BPM`;
       state.meta.bpm = tempo.bpm;
       state.offset = tempo.offset;

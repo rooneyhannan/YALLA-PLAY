@@ -346,15 +346,17 @@ function mergeGlitches(notes) {
  * circular mean, so stray notes and a player's small wobbles count little).
  * The slowest tempo that fits about as well as the best is taken, since
  * every faster multiple fits too; then it is folded into 70–140 BPM.
+ * A tempo [heard] in the sound itself (tempoOf) is taken instead where the
+ * notes sit on its eighths or sixteenths about as well.
  * Returns {bpm, offset}: the time of the first note, on the grid.
  */
-export function detectTempo(melody, { ticksPerBeat = 4 } = {}) {
+export function detectTempo(melody, { ticksPerBeat = 4, heard = null } = {}) {
   const starts = melody.map((n) => n.start);
   if (starts.length < 3) return { bpm: 90, offset: starts[0] ?? 0 };
   const weights = melody.map((n) => n.amplitude ?? 1);
   const total = weights.reduce((a, b) => a + b);
-  const fit = (bpm) => {
-    const grid = 60 / bpm / 2;
+  const fit = (bpm, parts = 2) => {
+    const grid = 60 / bpm / parts;
     let re = 0, im = 0;
     starts.forEach((t, i) => {
       const angle = (2 * Math.PI * t) / grid;
@@ -374,6 +376,19 @@ export function detectTempo(melody, { ticksPerBeat = 4 } = {}) {
   let bpm = peaks[0].bpm;
   while (bpm < 70) bpm *= 2;
   while (bpm > 140) bpm /= 2;
+  if (heard && Math.abs(heard / bpm - 1) > 0.04) {
+    // Within 2 % of each: neither is exact yet.
+    const closest = (near) => {
+      let best = { bpm: near, score: 0 };
+      for (let b = near * 0.98; b <= near * 1.02; b *= 1.0007) {
+        const score = Math.max(fit(b), fit(b, 4));
+        if (score > best.score) best = { bpm: b, score };
+      }
+      return best;
+    };
+    const other = closest(heard);
+    if (other.score >= 0.9 * closest(bpm).score) bpm = other.bpm;
+  }
   const beat = 60 / bpm;
 
   // Fit grid and start note by note (least squares over the notes so far),
