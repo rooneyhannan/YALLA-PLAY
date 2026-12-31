@@ -13,7 +13,8 @@ Open <https://rooneyhannan.github.io/YALLA-PLAY/studio/> in a desktop browser:
    - the **beat**: the tempo the onsets repeat with (all of them and those of kick, snare,
      bass and chords; with the half bar and the bar repeating too; against 2/3, 3/4, 4/3 and 3/2 of it by the half beat, for
      strumming accents every third stroke, and by how closely the onsets lie on eighths and sixteenths), then each beat on the
-     strong onsets about one beat apart (dynamic programming, after Ellis);
+     strong onsets about one beat apart (dynamic programming, after Ellis), or halfway between those
+     where the bass and the chords change more (`onTheBeat`): strumming is as strong on the off-beats;
    - the **bars**: 3 or 4 beats, and where they begin: chords change and the bass strikes
      mostly on the one;
    - the **key**: the maqam scale (Ajam, Nahawand, Kurd, Hijaz) that fits what sounds, its
