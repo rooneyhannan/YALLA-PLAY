@@ -41,6 +41,7 @@ Open <https://rooneyhannan.github.io/YALLA-PLAY/studio/> in a desktop browser:
    The melody may be a voice, strings, an oud, a synth: whatever carries the line.
    *Ganzes Lied* reads the whole song the same way, along its beats.
    Recordings made with 🎙 are read as one voice without a fixed beat (`single`), as a whole.
+   Their tempo comes from the notes (`detectTempo`), or from the sound (`tempoOf`) where the notes sit on that about as well.
    Basic Pitch (Spotify,
    runs in the browser) finds the notes; the Studio keeps the melody, finds the tempo,
    puts the notes on the grid and chooses strings, frets and fingers: every shift with
