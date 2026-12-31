@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyzeFeatures, analyzeSong, frameFeatures, gridOf, report, tempoOf } from '../analysis.js';
+import { analyzeFeatures, analyzeSong, frameFeatures, gridOf, onTheBeat, report, tempoOf, trackBeats } from '../analysis.js';
 import { riffSong, stringsSong, voiceSong } from './melodies.mjs';
 import { hijazSong, popSong, waltz } from './synth.mjs';
 
@@ -110,4 +110,29 @@ test('the tempo whose eighths the strokes lie on wins over one they only cross',
     onset[t + 1] += Number(strokes[k % 16]) / 2;
   }
   assert.ok(Math.abs(tempoOf(onset, frame) - 131) < 1.5, 'not 87');
+});
+
+test('the beats do not slip onto the off-beats of a syncopated guitar', () => {
+  // 32 beats; in the middle eight only the off-beats are struck.
+  const period = 50, onset = new Float32Array(32 * period + 60);
+  for (let b = 0; b < 32; b++) onset[20 + b * period + (b >= 12 && b < 20 ? period / 2 : 0)] = 4;
+  const off = (tightness) => trackBeats(onset, period, { tightness }).filter((t) => Math.abs(((t - 20) / period) % 1 - 0.5) < 0.2).length;
+  assert.equal(off(800), 0);
+  assert.ok(off(100) > 4);
+});
+
+test('beats counted on the off-beats move to where the bass changes', () => {
+  const period = 40, count = 16, n = (count + 1) * period;
+  const features = { n, frame: 0.0116, chroma: new Float32Array(n * 12), bass: new Float32Array(n * 12), bassFlux: new Float32Array(n), energy: new Float32Array(n) };
+  // A new bass note and chord on every beat, from frame 20 on.
+  for (let t = 20; t < n; t++) {
+    const beat = Math.floor((t - 20) / period), into = (t - 20) % period;
+    features.bass[t * 12 + ((beat * 5) % 12)] = 1;
+    features.chroma[t * 12 + ((beat * 5 + 4) % 12)] = 1;
+    features.energy[t] = Math.exp(-into / 15);
+    if (!into) features.bassFlux[t] = 5;
+  }
+  const on = Array.from({ length: count }, (_, b) => 20 + b * period), off = on.map((t) => t + period / 2);
+  assert.deepEqual(onTheBeat(on, features, period), on);
+  assert.deepEqual(onTheBeat(off, features, period).slice(0, count), on);
 });

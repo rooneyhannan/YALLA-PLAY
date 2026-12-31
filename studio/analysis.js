@@ -240,9 +240,11 @@ export function tempoOf(onset, frame, { min = 55, max = 200, centre = 110 } = {}
 
 /**
  * The beats: the times that sit on strong onsets and lie about one beat
- * period apart (dynamic programming, after Ellis 2007). Returns frames.
+ * period apart (dynamic programming, after Ellis 2007). Held too loosely
+ * ([tightness]), they slip onto the off-beats of a syncopated guitar midway.
+ * Returns frames.
  */
-export function trackBeats(onset, period, { tightness = 100 } = {}) {
+export function trackBeats(onset, period, { tightness = 800 } = {}) {
   const n = onset.length;
   const score = new Float64Array(n), back = new Int32Array(n).fill(-1);
   for (let t = 0; t < n; t++) {
@@ -260,6 +262,40 @@ export function trackBeats(onset, period, { tightness = 100 } = {}) {
   const beats = [];
   for (; t >= 0; t = back[t]) beats.push(t);
   return beats.reverse();
+}
+
+/**
+ * The [beats] (frames), or the moments halfway between them where those are the
+ * beats: there the bass and the chords change more, the bass is struck harder
+ * and more sounds afterwards. The onsets alone do not tell, for strumming is as
+ * strong on the off-beats.
+ */
+export function onTheBeat(beats, features, period) {
+  const { n, frame, chroma, bass, energy } = features;
+  if (beats.length < 8) return beats;
+  const struck = onsetCurve(features.bassFlux, frame);
+  const reach = Math.round(0.45 * period);
+  const heard = (from, a, b) => {
+    const v = new Array(12).fill(0);
+    for (let t = Math.max(0, a); t < Math.min(n, b); t++) for (let p = 0; p < 12; p++) v[p] += from[t * 12 + p];
+    const length = Math.hypot(...v) || 1;
+    return v.map((x) => x / length);
+  };
+  const change = (from) => (t) => 1 - dot(heard(from, t - reach, t - 1), heard(from, t + 2, t + reach));
+  const signs = [
+    change(bass),
+    change(chroma),
+    (t) => Math.max(...[-3, -2, -1, 0, 1, 2, 3].map((d) => struck[t + d] ?? 0)),
+    (t) => mean(Array.from(energy.slice(t, t + Math.round(0.3 * period)))),
+  ];
+  const between = beats.slice(1).map((t, i) => Math.round((t + beats[i]) / 2));
+  const lead = signs.reduce((sum, sign) => {
+    const on = mean(beats.map(sign)), off = mean(between.map(sign));
+    return sum + (on - off) / (on + off + 1e-9);
+  }, 0);
+  if (lead >= 0) return beats;
+  const half = Math.round(period / 2), first = beats[0] - half, last = beats.at(-1) + half;
+  return [...(first >= 0 ? [first] : []), ...between, ...(last < n ? [last] : [])];
 }
 
 // ---------------------------------------------------------------- bars
@@ -506,7 +542,8 @@ export function analyzeFeatures(features, { tempo = null, beatsPerBar = null, de
   const pulse = onset.map((x, t) => x + low[t]);
   const heardTempo = tempo ?? tempoOf(pulse.subarray(first, last + 1), frame);
   const period = 60 / heardTempo / frame;
-  const beatFrames = trackBeats(pulse, period).filter((t) => t >= first - period / 2 && t <= last);
+  const followed = trackBeats(pulse, period).filter((t) => t >= first - period / 2 && t <= last);
+  const beatFrames = onTheBeat(followed, features, period).filter((t) => t <= last);
   const info = beatFeatures(features, beatFrames);
   const metre = beatFrames.length >= 8 ? findMetre(info, { beatsPerBar }) : { beatsPerBar: beatsPerBar ?? 4, first: 0, confidence: 0 };
   const m = metre.beatsPerBar;
