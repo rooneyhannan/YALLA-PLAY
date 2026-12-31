@@ -161,14 +161,15 @@ export function betterNotes(old, ear, { unconfirmed = 0.2, more = 0.4 } = {}) {
  * The [old] notes of strummed chords, where the guitar network misses too many
  * to be taken itself, put right by its [ear] notes: a quiet one it does not
  * hear at all goes, one it is [sure] of comes in, also soon after the same
- * note, struck again. Null where it hears many [more] and leaves many of the old
+ * note, struck again, and one it is less sure of where Basic Pitch heard it too,
+ * however softly ([soft], all it heard). Null where it hears many [more] and leaves many of the old
  * ones [unconfirmed], a band; many more alone are chords struck quickly.
  */
-export function mendedNotes(old, ear, { more = 0.4, unconfirmed = 0.4, quiet = 0.5, sure: own = 0.6 } = {}) {
+export function mendedNotes(old, ear, soft = [], { more = 0.4, unconfirmed = 0.4, quiet = 0.5, sure: own = 0.6 } = {}) {
   if (!old) return null;
   const playable = playableOf(ear), sure = playable.filter((n) => n.amplitude >= SURE.sure);
   const heard = playable.filter((n) => n.amplitude >= SURE.both);
   if (!sure.length || (share(sure, old) >= more && share(old, heard) >= unconfirmed)) return null;
   return [...old.filter((n) => n.amplitude >= quiet || has(heard, n)),
-    ...playable.filter((n) => n.amplitude >= own && !has(old, n, 0.06))].sort((a, b) => a.start - b.start);
+    ...playable.filter((n) => (n.amplitude >= own || (n.amplitude >= SURE.both && has(soft, n, 0.04))) && !has(old, n, 0.06))].sort((a, b) => a.start - b.start);
 }

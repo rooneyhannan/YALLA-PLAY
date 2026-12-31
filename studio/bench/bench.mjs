@@ -40,7 +40,7 @@ export function written(piece, mode) {
   const at = (p) => (p < 0 ? beats[0] + p * beat : p >= beats.length - 1 ? beats.at(-1) + (p - beats.length + 1) * beat
     : beats[Math.floor(p)] + (p % 1) * (beats[Math.floor(p) + 1] - beats[Math.floor(p)]));
   if (mode === 'fingerstyle') {
-    const mended = !better && piece.ear && mendedNotes(strummedNotes(heard, beats, faint, notesOf(piece.ear)), notesOf(piece.ear));
+    const mended = !better && piece.ear && mendedNotes(strummedNotes(heard, beats, faint, notesOf(piece.ear)), notesOf(piece.ear), [...heard, ...faint ?? []]);
     const { grid, ticksPerBeat } = better ? finestGrid(heard, beats, { origin, clean: false })
       : { grid: fingerstyle(mended || heard, beats, { origin, faint, clean: !mended }), ticksPerBeat: 4 };
     return bent(gripTab(grid).map((n) => ({ start: at(origin + n.t / ticksPerBeat), midi: midiOf(n.s, n.f), string: n.s })));
