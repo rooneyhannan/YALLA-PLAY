@@ -8,7 +8,7 @@ import {
 import { resample } from './voice.js';
 import { analyzeFeatures, frameFeatures, gridOf, report } from './analysis.js';
 import { coarse, readMelody } from './melody.js';
-import { chordsBetween, fingerstyle, finestGrid, gripChart, gripFingers, gripTab, loudnessOf, pickedOver, severalAtOnce, struckNotes } from './fingerstyle.js';
+import { chordsBetween, fingerstyle, finestGrid, gripChart, gripFingers, gripTab, loudnessOf, pickedOver, severalAtOnce, struckNotes, strummedNotes } from './fingerstyle.js';
 import { leadLine, writeSung } from './sung.js';
 import { withOwn, withStrings } from './timbre.js';
 import { betterNotes, mendedNotes, EAR } from './ear.js';
@@ -190,12 +190,13 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
         }
         if (mode === 'lead') detected = Object.assign(withoutEchoes(detected), { faint: detected.faint });
         state.hearing = { notes: detected, ear }; // both, for the bench
-        const old = mode === 'fingerstyle' ? struckNotes(withSound(detected, samples), beats, withOwn(detected.faint, samples, RATE, detected)) : pluckedLine(dry);
+        const heardNotes = mode === 'fingerstyle' && [withSound(detected, samples), beats, withOwn(detected.faint, samples, RATE, detected)];
+        const old = heardNotes ? struckNotes(...heardNotes) : pluckedLine(dry);
         const guitar = fromEar(ear, () => old, samples);
         if (guitar) [detected, asHeard] = [guitar, true];
-        else if (mode === 'fingerstyle' && ear) {
+        else if (heardNotes && ear) {
           // Strummed chords: the old notes, put right by the network's.
-          const both = mendedNotes(old, withRises(withAttacks(ear, onsetEnergy(samples, RATE)), samples, RATE));
+          const both = mendedNotes(strummedNotes(...heardNotes), withRises(withAttacks(ear, onsetEnergy(samples, RATE)), samples, RATE));
           if (both) {
             diagnose(false, `Akkorde aus beiden Gehören: ${both.length} Töne`);
             [detected, mended] = [Object.assign(both, { faint: detected.faint }), true];

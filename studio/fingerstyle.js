@@ -271,6 +271,15 @@ export function chordsBetween(notes, beats) {
 export const struckNotes = (notes, beats, faint = null) => withFaint(withoutGhosts(inRhythm(strokes(notes), beats)), faint);
 
 /**
+ * The same to be put right by the guitar network (mendedNotes): of strummed
+ * chords all strokes, for what cleans a picked tab takes real notes from them.
+ */
+export function strummedNotes(notes, beats, faint = null) {
+  const struck = struckNotes(notes, beats, faint);
+  return pickedSingly(struck) ? struck : withFaint(strokes(notes), faint);
+}
+
+/**
  * [{tick, midi, length, amplitude}] on the beat grid from beat [origin] in
  * [ticksPerBeat] steps: notes struck together share a tick, on an eighth, or
  * on a sixteenth where they lie clearly off it or two strokes would share one.
