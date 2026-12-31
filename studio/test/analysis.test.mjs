@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyzeFeatures, analyzeSong, frameFeatures, gridOf, report } from '../analysis.js';
+import { analyzeFeatures, analyzeSong, frameFeatures, gridOf, report, tempoOf } from '../analysis.js';
 import { riffSong, stringsSong, voiceSong } from './melodies.mjs';
 import { hijazSong, popSong, waltz } from './synth.mjs';
 
@@ -86,4 +86,19 @@ test('the hook where verse and chorus end alike: it begins on a line of four bar
     assert.deepEqual(analysis.hooks[0].occurrences, song.truth.hookStarts);
     assert.equal(analysis.hooks[0].bars, song.truth.hookBars);
   }
+});
+
+test('strumming that accents every third stroke keeps its tempo', () => {
+  const frame = 0.0116;
+  // Eight strokes, louder on 1, 4 and 7; [strokes] to the beat.
+  const strummed = (bpm, strokes) => {
+    const onset = new Float32Array(Math.round(20 / frame));
+    for (let k = 0, t = 0; t < onset.length - 1; k++, t = Math.round((k * 60) / bpm / strokes / frame)) {
+      onset[t] += k % 8 % 3 ? 0.3 : 3;
+      onset[t + 1] += k % 8 % 3 ? 0.15 : 1.5;
+    }
+    return tempoOf(onset, frame);
+  };
+  assert.ok(Math.abs(strummed(90, 4) - 90) < 1, 'not 120');
+  assert.ok(Math.abs(strummed(142, 2) - 142) < 1.5, 'not 95');
 });
