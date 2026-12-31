@@ -196,7 +196,7 @@ async function openAudio(file, { asked = false, mode: given = null, meta = null,
         if (guitar) [detected, asHeard] = [guitar, true];
         else if (heardNotes && ear) {
           // Strummed chords: the old notes, put right by the network's.
-          const both = mendedNotes(strummedNotes(...heardNotes), withRises(withAttacks(ear, onsetEnergy(samples, RATE)), samples, RATE));
+          const both = mendedNotes(strummedNotes(...heardNotes, ear), withRises(withAttacks(ear, onsetEnergy(samples, RATE)), samples, RATE));
           if (both) {
             diagnose(false, `Akkorde aus beiden Gehören: ${both.length} Töne`);
             [detected, mended] = [Object.assign(both, { faint: detected.faint }), true];
