@@ -183,7 +183,9 @@ export function onsetCurve(flux, frame) {
  * repeating too, preferring
  * tempos around 110 BPM, as listeners do. A strummed rhythm often accents every
  * third eighth or sixteenth; so the tempos those would be mistaken for are tried
- * too, and taken where their beat also falls in halves clearly better. Returns BPM.
+ * too, and taken where their beat also falls in halves clearly better, or where
+ * the onsets lie far more closely on its eighths or sixteenths (a shuffle lies
+ * somewhat more closely on those of 3/2 its tempo). Returns BPM.
  */
 export function tempoOf(onset, frame, { min = 55, max = 200, centre = 110 } = {}) {
   const n = onset.length;
@@ -201,6 +203,22 @@ export function tempoOf(onset, frame, { min = 55, max = 200, centre = 110 } = {}
   };
   // Half a beat is few frames long: the highest value next to it.
   const half = (lag) => Math.max(...[-1, -0.5, 0, 0.5, 1].map((d) => at(lag / 2 + d)));
+  // How closely the onsets lie on [parts] of a beat: 1 is on the dot, 0 anywhere.
+  // Over six seconds at a time, for no player keeps one tempo for long.
+  const closeness = (bpm, parts) => {
+    const span = Math.round(6 / frame), turn = (2 * Math.PI * bpm * parts * frame) / 60;
+    let on = 0, all = 0;
+    for (let from = 0; from < n; from += span >> 1) {
+      let re = 0, im = 0;
+      for (let t = from; t < Math.min(n, from + span); t++) {
+        re += onset[t] * Math.cos(turn * t);
+        im += onset[t] * Math.sin(turn * t);
+        all += onset[t];
+      }
+      on += Math.hypot(re, im);
+    }
+    return on / (all || 1);
+  };
   const search = (from, to, halves = false) => {
     let best = { bpm: centre, score: -Infinity };
     for (let bpm = Math.max(min, from); bpm <= Math.min(max, to); bpm += 0.25) {
@@ -212,12 +230,12 @@ export function tempoOf(onset, frame, { min = 55, max = 200, centre = 110 } = {}
     return best;
   };
   const { bpm } = search(min, max);
-  let best = { bpm, score: 1.05 * search(bpm, bpm, true).score };
-  for (const times of [2 / 3, 3 / 4, 4 / 3, 3 / 2]) {
-    const other = search(bpm * times * 0.98, bpm * times * 1.02, true);
-    if (other.score > best.score) best = other;
-  }
-  return best.bpm;
+  const tried = [{ bpm, score: 1.05 * search(bpm, bpm, true).score },
+    ...[2 / 3, 3 / 4, 4 / 3, 3 / 2].map((times) => search(bpm * times * 0.98, bpm * times * 1.02, true)).filter((o) => o.score > 0)];
+  for (const o of tried) o.close = o.score * Math.max(closeness(o.bpm, 2), closeness(o.bpm, 4));
+  const most = (of) => tried.reduce((a, b) => (b[of] > a[of] ? b : a));
+  const found = most('score'), closest = most('close');
+  return (closest.close > 2 * found.close ? closest : found).bpm;
 }
 
 /**
