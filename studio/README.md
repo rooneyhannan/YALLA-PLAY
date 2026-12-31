@@ -11,7 +11,8 @@ Open <https://rooneyhannan.github.io/YALLA-PLAY/studio/> in a desktop browser:
    **Ganzer Song** first listens to the whole recording (`analysis.js`, a few seconds, on a
    phone too) and finds what the melody is read against:
    - the **beat**: the tempo the onsets repeat with (all of them and those of kick, snare,
-     bass and chords; with the half bar and the bar repeating too), then each beat on the
+     bass and chords; with the half bar and the bar repeating too; against 2/3, 3/4, 4/3 and 3/2 of it by the half beat, for
+     strumming accents every third stroke), then each beat on the
      strong onsets about one beat apart (dynamic programming, after Ellis);
    - the **bars**: 3 or 4 beats, and where they begin: chords change and the bass strikes
      mostly on the one;

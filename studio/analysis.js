@@ -181,7 +181,9 @@ export function onsetCurve(flux, frame) {
  * The tempo: the beat period that the onset curve repeats with most
  * (autocorrelation), with two and four such beats (half a bar, a bar)
  * repeating too, preferring
- * tempos around 110 BPM, as listeners do. Returns BPM.
+ * tempos around 110 BPM, as listeners do. A strummed rhythm often accents every
+ * third eighth or sixteenth; so the tempos those would be mistaken for are tried
+ * too, and taken where their beat also falls in halves clearly better. Returns BPM.
  */
 export function tempoOf(onset, frame, { min = 55, max = 200, centre = 110 } = {}) {
   const n = onset.length;
@@ -197,14 +199,25 @@ export function tempoOf(onset, frame, { min = 55, max = 200, centre = 110 } = {}
     const i = Math.floor(lag), f = lag - i;
     return ac[i] * (1 - f) + ac[i + 1] * f;
   };
-  let best = centre, bestScore = -Infinity;
-  for (let bpm = min; bpm <= max; bpm += 0.25) {
-    const lag = 60 / bpm / frame;
-    const prior = Math.exp(-0.5 * (Math.log2(bpm / centre) / 0.9) ** 2);
-    const score = prior * (at(lag) + 0.5 * at(2 * lag) + 0.5 * at(4 * lag));
-    if (score > bestScore) { bestScore = score; best = bpm; }
+  // Half a beat is few frames long: the highest value next to it.
+  const half = (lag) => Math.max(...[-1, -0.5, 0, 0.5, 1].map((d) => at(lag / 2 + d)));
+  const search = (from, to, halves = false) => {
+    let best = { bpm: centre, score: -Infinity };
+    for (let bpm = Math.max(min, from); bpm <= Math.min(max, to); bpm += 0.25) {
+      const lag = 60 / bpm / frame;
+      const prior = Math.exp(-0.5 * (Math.log2(bpm / centre) / 0.9) ** 2);
+      const score = prior * (at(lag) + 0.5 * at(2 * lag) + (halves ? at(4 * lag) + 0.75 * half(lag) : 0.5 * at(4 * lag)));
+      if (score > best.score) best = { bpm, score };
+    }
+    return best;
+  };
+  const { bpm } = search(min, max);
+  let best = { bpm, score: 1.05 * search(bpm, bpm, true).score };
+  for (const times of [2 / 3, 3 / 4, 4 / 3, 3 / 2]) {
+    const other = search(bpm * times * 0.98, bpm * times * 1.02, true);
+    if (other.score > best.score) best = other;
   }
-  return best;
+  return best.bpm;
 }
 
 /**
