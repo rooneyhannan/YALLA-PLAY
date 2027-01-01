@@ -136,3 +136,13 @@ test('beats counted on the off-beats move to where the bass changes', () => {
   assert.deepEqual(onTheBeat(on, features, period), on);
   assert.deepEqual(onTheBeat(off, features, period).slice(0, count), on);
 });
+
+test('the tempo is measured finely enough to follow over a whole piece', () => {
+  // Two minutes of eighths: a quarter BPM off would be half a beat at the end.
+  const frame = 0.0116, heard = (bpm) => {
+    const onset = new Float32Array(Math.round(120 / frame));
+    for (let k = 0; k * 30 / bpm < 119; k++) onset[Math.round(k * 30 / bpm / frame)] = k % 2 ? 2 : 4;
+    return tempoOf(onset, frame);
+  };
+  for (const bpm of [97.3, 113.6, 131]) assert.ok(Math.abs(heard(bpm) - bpm) < 0.1, `${bpm}: ${heard(bpm)}`);
+});

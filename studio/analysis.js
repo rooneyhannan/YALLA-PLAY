@@ -185,7 +185,8 @@ export function onsetCurve(flux, frame) {
  * third eighth or sixteenth; so the tempos those would be mistaken for are tried
  * too, and taken where their beat also falls in halves clearly better, or where
  * the onsets lie far more closely on its eighths or sixteenths (a shuffle lies
- * somewhat more closely on those of 3/2 its tempo). Returns BPM.
+ * somewhat more closely on those of 3/2 its tempo). Then it is measured finely,
+ * for the beats to follow it over a whole piece. Returns BPM.
  */
 export function tempoOf(onset, frame, { min = 55, max = 200, centre = 110 } = {}) {
   const n = onset.length;
@@ -235,7 +236,13 @@ export function tempoOf(onset, frame, { min = 55, max = 200, centre = 110 } = {}
   for (const o of tried) o.close = o.score * Math.max(closeness(o.bpm, 2), closeness(o.bpm, 4));
   const most = (of) => tried.reduce((a, b) => (b[of] > a[of] ? b : a));
   const found = most('score'), closest = most('close');
-  return (closest.close > 2 * found.close ? closest : found).bpm;
+  const near = (closest.close > 2 * found.close ? closest : found).bpm;
+  let fine = { bpm: near, close: 0 };
+  for (let b = near * 0.985; b <= near * 1.015; b += 0.1) {
+    const close = Math.max(closeness(b, 2), closeness(b, 4));
+    if (close > fine.close) fine = { bpm: b, close };
+  }
+  return fine.bpm;
 }
 
 /**
@@ -244,7 +251,7 @@ export function tempoOf(onset, frame, { min = 55, max = 200, centre = 110 } = {}
  * ([tightness]), they slip onto the off-beats of a syncopated guitar midway.
  * Returns frames.
  */
-export function trackBeats(onset, period, { tightness = 800 } = {}) {
+export function trackBeats(onset, period, { tightness = 1600 } = {}) {
   const n = onset.length;
   const score = new Float64Array(n), back = new Int32Array(n).fill(-1);
   for (let t = 0; t < n; t++) {
