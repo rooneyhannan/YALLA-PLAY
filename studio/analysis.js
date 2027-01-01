@@ -274,10 +274,11 @@ export function trackBeats(onset, period, { tightness = 1600 } = {}) {
 /**
  * The [beats] (frames), or the moments halfway between them where those are the
  * beats: there the bass and the chords change more, the bass is struck harder
- * and more sounds afterwards. The onsets alone do not tell, for strumming is as
- * strong on the off-beats.
+ * and more sounds afterwards. The onsets ([pulse]) alone do not tell, for
+ * strumming is as strong on the off-beats, unless they swing: then the off-beat
+ * comes late, two thirds into the beat.
  */
-export function onTheBeat(beats, features, period) {
+export function onTheBeat(beats, features, period, pulse = null) {
   const { n, frame, chroma, bass, energy } = features;
   if (beats.length < 8) return beats;
   const struck = onsetCurve(features.bassFlux, frame);
@@ -296,13 +297,47 @@ export function onTheBeat(beats, features, period) {
     (t) => mean(Array.from(energy.slice(t, t + Math.round(0.3 * period)))),
   ];
   const between = beats.slice(1).map((t, i) => Math.round((t + beats[i]) / 2));
-  const lead = signs.reduce((sum, sign) => {
+  // How strong the onsets are at each of 48 places within the beat.
+  const places = new Array(48).fill(0);
+  if (pulse) {
+    for (let i = 0; i + 1 < beats.length; i++) {
+      for (let k = 0; k < 48; k++) places[k] += pulse[Math.round(beats[i] + (k / 48) * (beats[i + 1] - beats[i]))];
+    }
+  }
+  // Only a clear swing counts: a slight one is chance.
+  const swing = swingOf(places), clear = Math.sign(swing) * Math.max(0, Math.abs(swing) - 0.1);
+  const lead = 4 * clear + signs.reduce((sum, sign) => {
     const on = mean(beats.map(sign)), off = mean(between.map(sign));
     return sum + (on - off) / (on + off + 1e-9);
   }, 0);
   if (lead >= 0) return beats;
-  const half = Math.round(period / 2), first = beats[0] - half, last = beats.at(-1) + half;
-  return [...(first >= 0 ? [first] : []), ...between, ...(last < n ? [last] : [])];
+  // Not quite halfway if it swings: where the onsets are strongest.
+  let to = 24, most = 0;
+  for (let k = 14; k <= 34; k++) {
+    const here = places[k - 1] + 2 * places[k] + places[k + 1];
+    if (here > most) { most = here; to = k; }
+  }
+  const moved = beats.slice(1).map((t, i) => Math.round(beats[i] + (to / 48) * (t - beats[i])));
+  const first = Math.round(beats[0] - (1 - to / 48) * period), last = Math.round(beats.at(-1) + (to / 48) * period);
+  return [...(first >= 0 ? [first] : []), ...moved, ...(last < n ? [last] : [])];
+}
+
+/**
+ * How much more is struck two thirds into the beat than one third, from -1 to 1,
+ * given the onsets' strength at equal [places] within it. Counted on the
+ * off-beats, a swing is heard the other way round.
+ */
+function swingOf(places) {
+  const least = Math.min(...places), count = places.length;
+  let late = 0, early = 0, all = 0;
+  places.forEach((v, k) => {
+    const at = k / count, x = v - least;
+    all += x;
+    if (at >= 0.6 && at <= 0.73) late += x;
+    if (at >= 0.27 && at <= 0.4) early += x;
+  });
+  const both = late + early;
+  return ((late - early) / (both + 1e-9)) * Math.min(1, (2 * both) / (all - both + 1e-9));
 }
 
 // ---------------------------------------------------------------- bars
@@ -550,7 +585,7 @@ export function analyzeFeatures(features, { tempo = null, beatsPerBar = null, de
   const heardTempo = tempo ?? tempoOf(pulse.subarray(first, last + 1), frame);
   const period = 60 / heardTempo / frame;
   const followed = trackBeats(pulse, period).filter((t) => t >= first - period / 2 && t <= last);
-  const beatFrames = onTheBeat(followed, features, period).filter((t) => t <= last);
+  const beatFrames = onTheBeat(followed, features, period, pulse).filter((t) => t <= last);
   const info = beatFeatures(features, beatFrames);
   const metre = beatFrames.length >= 8 ? findMetre(info, { beatsPerBar }) : { beatsPerBar: beatsPerBar ?? 4, first: 0, confidence: 0 };
   const m = metre.beatsPerBar;

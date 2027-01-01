@@ -146,3 +146,18 @@ test('the tempo is measured finely enough to follow over a whole piece', () => {
   };
   for (const bpm of [97.3, 113.6, 131]) assert.ok(Math.abs(heard(bpm) - bpm) < 0.1, `${bpm}: ${heard(bpm)}`);
 });
+
+test('a swing tells the beats from its late off-beats', () => {
+  const period = 48, count = 24, n = (count + 2) * period;
+  const features = { n, frame: 0.0116, chroma: new Float32Array(n * 12).fill(1), bass: new Float32Array(n * 12).fill(1), bassFlux: new Float32Array(n), energy: new Float32Array(n).fill(1) };
+  const on = Array.from({ length: count }, (_, b) => 40 + b * period), late = on.map((t) => t + 32);
+  // The off-beats two thirds into the beat, struck as hard as the beats.
+  const pulse = new Float32Array(n);
+  for (const t of [...on, ...late]) pulse[t] = 4;
+  // On the off-beats the bass is even struck a little harder: only the swing tells.
+  for (const t of on) features.bassFlux[t] = 4;
+  for (const t of late) features.bassFlux[t] = 4.4;
+  assert.deepEqual(onTheBeat(on, features, period, pulse), on);
+  const moved = onTheBeat(late, features, period, pulse);
+  assert.ok(on.slice(1).every((t) => moved.some((m) => Math.abs(m - t) <= 1)), 'onto the beats, not halfway');
+});

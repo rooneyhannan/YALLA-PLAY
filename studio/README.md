@@ -15,7 +15,7 @@ Open <https://rooneyhannan.github.io/YALLA-PLAY/studio/> in a desktop browser:
      strumming accents every third stroke, and by how closely the onsets lie on eighths and sixteenths), then each beat on the
      strong onsets about one beat apart (dynamic programming, after Ellis; the tempo is measured to a
      tenth of a BPM first, so that they can keep to it), or halfway between those
-     where the bass and the chords change more (`onTheBeat`): strumming is as strong on the off-beats;
+     where the bass and the chords change more (`onTheBeat`): strumming is as strong on the off-beats. A clear swing tells too: its off-beats come late;
    - the **bars**: 3 or 4 beats, and where they begin: chords change and the bass strikes
      mostly on the one;
    - the **key**: the maqam scale (Ajam, Nahawand, Kurd, Hijaz) that fits what sounds, its
