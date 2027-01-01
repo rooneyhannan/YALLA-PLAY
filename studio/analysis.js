@@ -397,7 +397,8 @@ export function findMetre(beatInfo, { beatsPerBar = null } = {}) {
     return best;
   };
   const four = fit(4), three = fit(3);
-  const waltz = beatsPerBar ? beatsPerBar === 3 : three.score > 1.2 * four.score && three.score > 0.3;
+  // Real waltzes reach 0.9 and more; below 0.65 it is chance in a guitar's 4/4.
+  const waltz = beatsPerBar ? beatsPerBar === 3 : three.score > 1.2 * four.score && three.score > 0.7;
   const chosen = waltz ? three : four;
   return {
     beatsPerBar: waltz ? 3 : 4,
