@@ -97996,7 +97996,7 @@ p=t.p
 o=A.bX(A.f2(B.bI,A.b([new A.i3(a.e,l),B.Qj,A.qu(l,this.Om("\u0627\u0644\u062c\u0644\u0633\u0629 \u0627\u0644\u064a\u0648\u0645\u064a\u0629",20),l,l,12,l,12,l)],p),B.T,B.hN,l),144,l)
 n=A.dm(A.cH(A.b([A.aZ(a.b+" \u2014 \u062a\u0645\u0631\u064a\u0646 \u0627\u0644\u064a\u0648\u0645",l,1,B.ar,l,B.ahj,l,l),B.kz,A.aZ(a.c+"  \u2022  "+a.f,l,l,l,l,B.Jk,l,l)],p),B.bK,l,B.v,B.H),1)
 m=A.fn(B.D,2)
-return A.cN(l,A.cH(A.b([o,new A.bs(B.Rn,A.cH(A.b([A.cx(A.b([n,B.dZ,A.cN(B.a4,A.u4(A.aZ(A.m(r)+"\nBPM",l,l,l,l,B.agU,B.bR,B.h),B.i7),B.t,l,l,new A.bK(l,l,m,l,l,l,l,B.d7),l,46,l,l,l,l,l,46)],p),B.x,l,B.v,B.H,0),B.kx,A.aFy(B.T3,B.aky,B.aiA,new A.a8E(this,a),A.abD(l,l,B.acl,B.qO,new A.cS(A.cs(16),B.w),l,l,l))],p),B.cL,l,B.v,B.H),l)],p),B.x,l,B.v,B.H),B.b_,l,l,new A.bK(B.ej,l,k,q,B.Wj,l,l,B.X),l,l,l,l,l,l,l,l)},
+return A.cN(l,A.cH(A.b([o,new A.bs(B.Rn,A.cH(A.b([A.cx(A.b([n,B.dZ,A.cN(B.a4,A.u4(A.aZ(A.m(r)+"\nBPM",l,l,l,l,B.agU,B.bR,B.h),B.i7),B.t,l,l,new A.bK(l,l,m,l,l,l,l,B.d7),l,46,l,l,l,l,l,46)],p),B.x,l,B.v,B.H,0),B.kx,A.aFy(B.T3,B.aky,B.aiz,new A.a8E(this,a),A.abD(l,l,B.acl,B.qO,new A.cS(A.cs(16),B.w),l,l,l))],p),B.cL,l,B.v,B.H),l)],p),B.x,l,B.v,B.H),B.b_,l,l,new A.bK(B.ej,l,k,q,B.Wj,l,l,B.X),l,l,l,l,l,l,l,l)},
 Om(a,b){var s=null,r=A.cs(b)
 return A.cN(s,A.aZ(a,s,s,s,s,B.ag8,s,s),B.t,s,s,new A.bK(B.D,s,s,r,s,s,s,B.X),s,s,s,s,B.RH,s,s,s)},
 a9h(a){var s=null,r=A.fn(B.bw,1),q=A.cs(16),p=t.p,o=A.b([new A.i3(a.e,s),B.Qk],p),n=a.d
@@ -98107,7 +98107,7 @@ A.awz.prototype={
 $0(){return this.a.yo(this.b)},
 $S:0}
 A.awx.prototype={
-$0(){return A.b4K(this.a,"\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a \u0648\u0627\u0644\u0625\u0646\u062c\u0627\u0632\u0627\u062a \u0633\u062a\u062a\u0648\u0641\u0631 \u0642\u0631\u064a\u0628\u0627\u064b. \u0627\u0633\u062a\u0643\u0634\u0641 \u0627\u0644\u0623\u063a\u0627\u0646\u064a \u0648\u0627\u0628\u062f\u0623 \u0627\u0644\u0639\u0632\u0641 \u0627\u0644\u0622\u0646.\n\n\u0627\u0644\u0625\u0635\u062f\u0627\u0631 2026-12-31.2102","\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a")},
+$0(){return A.b4K(this.a,"\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a \u0648\u0627\u0644\u0625\u0646\u062c\u0627\u0632\u0627\u062a \u0633\u062a\u062a\u0648\u0641\u0631 \u0642\u0631\u064a\u0628\u0627\u064b. \u0627\u0633\u062a\u0643\u0634\u0641 \u0627\u0644\u0623\u063a\u0627\u0646\u064a \u0648\u0627\u0628\u062f\u0623 \u0627\u0644\u0639\u0632\u0641 \u0627\u0644\u0622\u0646.\n\n\u0627\u0644\u0625\u0635\u062f\u0627\u0631 2027-01-01.0301","\u0645\u0644\u0641\u0643 \u0627\u0644\u0634\u062e\u0635\u064a")},
 $S:0}
 A.awy.prototype={
 $0(){return A.aI9(this.a)},
@@ -99016,7 +99016,7 @@ o=A.bX(A.e7(A.aZ(p,B.akL,2,B.ar,l,A.d0(l,l,o,l,l,l,l,l,l,l,l,15,l,l,B.da,l,l,!0,
 if(e)p=A.aLN(B.T7,B.JG,B.aiO,new A.aC8(i),A.aLP(l,l,l,l,l,l,l,l,l,B.D,l,l,l,l,l,B.L2,l,l,l,l))
 else{p=A.abD(B.D,B.bc,l,l,l,l,l,l)
 p=A.aFy(B.SR,B.JG,B.aiF,i.r===B.lg?l:i.galp(),p)}e=e&&i.a.d
-n=A.bX(new A.bs(B.Rr,A.cH(A.b([g,B.kz,f,s,B.fa,d,B.IL,q,B.fa,o,B.fa,p,B.kx,A.dm(new A.dl(B.Ld,new A.A9(h,r,e,A.dW(i.f,t.S),i.gajN(),B.bc,l),l),1),B.fa,B.aix],c),B.x,l,B.v,B.H),l),j,b.b*j/k)
+n=A.bX(new A.bs(B.Rr,A.cH(A.b([g,B.kz,f,s,B.fa,d,B.IL,q,B.fa,o,B.fa,p,B.kx,A.dm(new A.dl(B.Ld,new A.A9(h,r,e,A.dW(i.f,t.S),i.gajN(),B.bc,l),l),1),B.fa,B.aiA],c),B.x,l,B.v,B.H),l),j,b.b*j/k)
 return j===k?n:A.u4(n,B.i7)},
 $S:638}
 A.aC6.prototype={
@@ -102570,8 +102570,8 @@ B.RM=new A.u2(1,B.h1,B.PN,null)
 B.a8=new A.fW(700)
 B.Jn=new A.n(!0,null,null,null,null,null,12,B.a8,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null)
 B.aiT=new A.cK("\u0627\u0633\u062a\u0648\u0631\u062f \u0623\u063a\u0646\u064a\u0629 \u0628\u0631\u0627\u0628\u0637",null,B.Jn,null,null,null,null,null,null)
-B.aiz=new A.cK("YouTube \u0623\u0648 Instagram \u2190 \u062a\u062d\u0648\u064a\u0644 \u0625\u0644\u0649 Tab",null,B.op,null,null,null,null,null,null)
-B.Yn=s([B.aiT,B.aiz],t.p)
+B.aiy=new A.cK("YouTube \u0623\u0648 Instagram \u2190 \u062a\u062d\u0648\u064a\u0644 \u0625\u0644\u0649 Tab",null,B.op,null,null,null,null,null,null)
+B.Yn=s([B.aiT,B.aiy],t.p)
 B.PO=new A.mQ(B.ay,B.v,B.H,B.bK,null,B.cp,null,0,B.Yn,null)
 B.RN=new A.u2(1,B.h1,B.PO,null)
 B.RO=new A.zM(null,null,null,null,null,null,null,null,null,null,null,null,null)
@@ -105602,9 +105602,9 @@ B.ap3=new A.kp(4,"remove")
 B.acL=new A.kp(5,"timeout")
 B.acM=new A.r1(null,null,null,null,null,null,null,null,null,null,null,null,null,null)
 B.acN=new A.r1(null,null,null,null,null,null,B.oh,null,null,null,null,null,null,null)
-B.aiy=new A.cK("\u062a\u0639\u0630\u0651\u0631 \u062a\u0634\u063a\u064a\u0644 \u0627\u0644\u0645\u064a\u0643\u0631\u0648\u0641\u0648\u0646. \u0633\u062a\u0639\u0645\u0644 \u0627\u0644\u0623\u063a\u0646\u064a\u0629 \u062f\u0648\u0646 \u062a\u0642\u064a\u064a\u0645.",null,null,null,null,null,null,null,null)
+B.aix=new A.cK("\u062a\u0639\u0630\u0651\u0631 \u062a\u0634\u063a\u064a\u0644 \u0627\u0644\u0645\u064a\u0643\u0631\u0648\u0641\u0648\u0646. \u0633\u062a\u0639\u0645\u0644 \u0627\u0644\u0623\u063a\u0646\u064a\u0629 \u062f\u0648\u0646 \u062a\u0642\u064a\u064a\u0645.",null,null,null,null,null,null,null,null)
 B.QU=new A.aW(4e6)
-B.acO=new A.r0(B.aiy,null,null,null,null,null,null,null,null,null,null,null,null,B.QU,!1,null,null,null,B.T,null)
+B.acO=new A.r0(B.aix,null,null,null,null,null,null,null,null,null,null,null,null,B.QU,!1,null,null,null,B.T,null)
 B.IS=new A.Di(0,"permissive")
 B.acP=new A.Di(1,"normal")
 B.acQ=new A.Di(2,"forced")
@@ -106014,9 +106014,9 @@ B.aef=new A.n(!0,B.n,null,".AppleSystemUIFont",null,null,null,null,null,null,nul
 B.aiu=new A.dR(B.ag4,B.aeX,B.ag5,B.agz,B.aeE,B.aeM,B.afh,B.agt,B.afv,B.ah0,B.ae6,B.aeq,B.agY,B.ahm,B.aef)
 B.aiv=new A.cK("\u0644\u0627 \u062a\u0648\u062c\u062f \u0646\u062a\u0627\u0626\u062c",null,B.Jh,null,null,null,null,null,null)
 B.aiw=new A.cK("\u0625\u0644\u063a\u0627\u0621",null,null,null,null,null,null,null,null)
+B.aiz=new A.cK("\u0627\u0628\u062f\u0623 \u0627\u0644\u0639\u0632\u0641",null,B.oq,null,null,null,null,null,null)
 B.akD=new A.aH("tuner-footer",t.O)
-B.aix=new A.cK("E \xb7 A \xb7 D \xb7 G \xb7 H \xb7 E   \xb7   v2026-12-31.2102",null,B.Jk,null,B.h,null,null,null,B.akD)
-B.aiA=new A.cK("\u0627\u0628\u062f\u0623 \u0627\u0644\u0639\u0632\u0641",null,B.oq,null,null,null,null,null,null)
+B.aiA=new A.cK("E \xb7 A \xb7 D \xb7 G \xb7 H \xb7 E   \xb7   v2027-01-01.0301",null,B.Jk,null,B.h,null,null,null,B.akD)
 B.agA=new A.n(!0,null,null,null,null,null,11,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null)
 B.aiB=new A.cK("\u0642\u0631\u064a\u0628\u0627\u064b",null,B.agA,null,null,null,null,null,null)
 B.aiD=new A.cK("\xb7",null,null,null,null,null,null,null,null)
