@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyzeFeatures, analyzeSong, frameFeatures, gridOf, onTheBeat, report, tempoOf, trackBeats } from '../analysis.js';
+import { analyzeFeatures, analyzeSong, findMetre, frameFeatures, gridOf, onTheBeat, report, tempoOf, trackBeats } from '../analysis.js';
 import { riffSong, stringsSong, voiceSong } from './melodies.mjs';
 import { hijazSong, popSong, waltz } from './synth.mjs';
 
@@ -160,4 +160,20 @@ test('a swing tells the beats from its late off-beats', () => {
   assert.deepEqual(onTheBeat(on, features, period, pulse), on);
   const moved = onTheBeat(late, features, period, pulse);
   assert.ok(on.slice(1).every((t) => moved.some((m) => Math.abs(m - t) <= 1)), 'onto the beats, not halfway');
+});
+
+test('a slight leaning to threes is chance, not a waltz', () => {
+  // Strokes of uneven strength, every third a little harder by chance; or a real waltz, its chords changing with the bar.
+  const metre = (from, waltz) => {
+    let seed = from * 7919;
+    return findMetre(Array.from({ length: 48 }, (_, i) => {
+      seed = (seed * 16807) % 2147483647;
+      const chroma = new Array(12).fill(0);
+      chroma[(waltz ? Math.floor(i / 3) : seed >> 8) % 2 ? 7 : 0] = 1;
+      return { chroma, hit: seed / 2147483647 + (i % 3 ? 0 : waltz ? 1 : 0.3) };
+    })).beatsPerBar;
+  };
+  const threes = (waltz) => Array.from({ length: 100 }, (_, k) => metre(k + 1, waltz)).filter((m) => m === 3).length;
+  assert.ok(threes(false) <= 5, `${threes(false)} of 100`);
+  assert.equal(threes(true), 100);
 });

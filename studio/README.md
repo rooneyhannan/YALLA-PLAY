@@ -17,7 +17,7 @@ Open <https://rooneyhannan.github.io/YALLA-PLAY/studio/> in a desktop browser:
      tenth of a BPM first, so that they can keep to it), or halfway between those
      where the bass and the chords change more (`onTheBeat`): strumming is as strong on the off-beats. A clear swing tells too: its off-beats come late;
    - the **bars**: 3 or 4 beats, and where they begin: chords change and the bass strikes
-     mostly on the one;
+     mostly on the one (3/4 only where that is clear);
    - the **key**: the maqam scale (Ajam, Nahawand, Kurd, Hijaz) that fits what sounds, its
      tonic where the bass stays and ends; quarter tones count as their nearest semitone;
    - the **hook**, the song's signature: the stretch of 4, 8 or 16 bars that comes back most,
